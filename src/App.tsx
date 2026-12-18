@@ -11,7 +11,7 @@ export default function App() {
     <div className="shell">
       <Sidebar route={route} onNavigate={setRoute} />
       <main className="main">
-        <div className="main__titlebar drag" />
+        <div className="main__titlebar" data-tauri-drag-region />
         {route === "home" && <HomePage onNewNote={() => setRoute("note")} />}
         {route === "note" && <NotePage />}
         {route === "customer-calls" && (

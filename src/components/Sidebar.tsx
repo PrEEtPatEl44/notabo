@@ -12,8 +12,8 @@ const NAV: { route: Route; label: string; icon: ReactNode }[] = [
 
 export function Sidebar({ route, onNavigate }: { route: Route; onNavigate: (r: Route) => void }) {
   return (
-    <nav className="sidebar drag" aria-label="Main">
-      <button className="sidebar__search no-drag" aria-label="Search notes">
+    <nav className="sidebar" aria-label="Main" data-tauri-drag-region="deep">
+      <button className="sidebar__search" aria-label="Search notes">
         <SearchIcon />
         <span>Search</span>
         <kbd>⌘K</kbd>
@@ -21,7 +21,7 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate: (r: R
       {NAV.map((item) => (
         <button
           key={item.route}
-          className="nav-item no-drag"
+          className="nav-item"
           aria-current={route === item.route ? "page" : undefined}
           onClick={() => onNavigate(item.route)}
         >
@@ -31,7 +31,7 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate: (r: R
       ))}
       <div className="sidebar__spacer" />
       <button
-        className="nav-item no-drag"
+        className="nav-item"
         aria-current={route === "settings" ? "page" : undefined}
         onClick={() => onNavigate("settings")}
       >
