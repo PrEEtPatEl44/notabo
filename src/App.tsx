@@ -1,51 +1,35 @@
 import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
-import "./App.css";
+import { Sidebar, type Route } from "./components/Sidebar";
+import { HomeIcon } from "./components/icons";
+import { HomePage } from "./pages/HomePage";
+import { NotePage } from "./pages/NotePage";
+import { Placeholder } from "./pages/Placeholder";
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
-
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
-  }
+export default function App() {
+  const [route, setRoute] = useState<Route>("home");
+  // The note page is full width, like Granola: no sidebar, a back pill to Home.
+  const focus = route === "note";
 
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
-
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
+    <div className={focus ? "shell shell--focus" : "shell"}>
+      {!focus && <Sidebar route={route} onNavigate={setRoute} />}
+      <main className="main">
+        <div className="main__titlebar" data-tauri-drag-region>
+          {focus && (
+            <button className="backpill" onClick={() => setRoute("home")} aria-label="Back to Home">
+              ‹ <HomeIcon />
+            </button>
+          )}
+        </div>
+        {route === "home" && <HomePage onNewNote={() => setRoute("note")} />}
+        {route === "note" && <NotePage />}
+        {route === "customer-calls" && (
+          <Placeholder title="Customer calls" body="External sales and customer calls will be listed here, grouped by company." />
+        )}
+        {route === "people" && <Placeholder title="People" body="People and companies you meet will appear here." />}
+        {route === "recipes" && <Placeholder title="Recipes" body="Saved prompts you can run with / in chat." />}
+        {route === "settings" && <Placeholder title="Settings" body="Transcription, AI models, consent message and detection settings." />}
+      </main>
+    </div>
   );
 }
-
-export default App;
