@@ -23,16 +23,21 @@ export interface MeetingSummary {
   deleted_at: string | null;
 }
 
+export type SourceRef =
+  | { kind: "transcript"; start_ms: number; end_ms: number }
+  | { kind: "raw_note"; line: number };
+
 export interface NoteBlock {
   text: string;
   ai_generated: boolean;
-  sources: unknown[];
+  sources: SourceRef[];
 }
 
 export interface MeetingRecord {
   meeting: Meeting;
   raw_notes: string;
   enhanced_notes: NoteBlock[] | null;
+  enhanced_edited: boolean;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;

@@ -17,6 +17,7 @@ const WRAPPERS: &[&str] = &[
     include_str!("../../src/lib/store.ts"),
     include_str!("../../src/lib/settings.ts"),
     include_str!("../../src/lib/recording.ts"),
+    include_str!("../../src/lib/notes.ts"),
 ];
 
 /// `(command, argument names)` for each `invoke<…>("command", { a, b })`.
@@ -94,6 +95,7 @@ fn store_ts_matches_the_rust_commands() {
         "limit" => json!(10),
         "offset" => json!(0),
         "paused" => json!(true),
+        "blocks" => json!([{ "text": "- a", "ai_generated": true, "sources": [] }]),
         other => panic!("store.ts sends `{other}`: add a sample value for it here"),
     };
 
@@ -111,6 +113,7 @@ fn store_ts_matches_the_rust_commands() {
         // must fail with a readable message rather than a missing command.
         if let Some(expect) = match cmd.as_str() {
             "start_recording" => Some("server"),
+            "enhance_notes" => Some("server"),
             "pause_recording" | "stop_recording" | "discard_recording" => {
                 Some("Nothing is recording")
             }

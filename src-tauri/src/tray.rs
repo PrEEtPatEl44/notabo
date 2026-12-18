@@ -20,7 +20,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             "stop" => {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    let _ = crate::commands::stop_session(&app).await;
+                    let _ = crate::commands::stop_and_enhance(&app).await;
                 });
             }
             _ => {}

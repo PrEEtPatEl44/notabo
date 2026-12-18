@@ -84,6 +84,41 @@ test("home: notes by day, search with highlights, trash and restore", async ({ p
   await expect(page.getByRole("region", { name: "Today" }).getByRole("button", { name: /^Acme renewal/ })).toBeVisible();
 });
 
+test("enhanced notes: written after Stop, sources open the transcript, edits warn before regenerating", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New note" }).click();
+  await page.getByRole("textbox", { name: "My notes" }).fill("ask about discount");
+  await page.getByRole("button", { name: "Start transcribing" }).click();
+  await expect(page.getByText("pricing is my main question.")).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+
+  const notes = page.getByLabel("Enhanced notes");
+  await expect(notes.getByText("Pricing is the main open question")).toBeVisible();
+  await expect(notes).toHaveAttribute("aria-busy", "false");
+  await expect(notes.getByText("[T2]")).toHaveCount(0);
+  // My own point stays black; AI lines are grey.
+  await expect(notes.locator('[data-ai="false"]')).toContainText("ask about discount");
+  await expect(notes.locator('[data-ai="true"]').filter({ hasText: "Reviewed the renewal" })).toBeVisible();
+
+  await notes.getByRole("button", { name: /Source: transcript/ }).last().click();
+  await expect(page.locator(".tline--source")).toContainText("pricing is my main question.");
+
+  await page.getByRole("tab", { name: "My notes" }).click();
+  await expect(page.getByRole("textbox", { name: "My notes" })).toHaveText("ask about discount");
+  await page.getByRole("tab", { name: "Enhanced" }).click();
+
+  const line = notes.locator(".nb__text").filter({ hasText: "Reviewed the renewal" });
+  await line.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" (signed)");
+  await notes.locator(".nb__text").first().click();
+  await page.getByRole("button", { name: "Regenerate" }).click();
+  await expect(page.getByText("This replaces your edits")).toBeVisible();
+  await page.getByRole("button", { name: "Regenerate anyway" }).click();
+  await expect(notes.getByText("Reviewed the renewal (signed)")).toHaveCount(0);
+  await expect(notes.getByText("Reviewed the renewal")).toBeVisible();
+});
+
 test("started by mistake: discard moves the note to the trash", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "New note" }).click();

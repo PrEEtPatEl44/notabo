@@ -3401,6 +3401,7 @@ dependencies = [
  "getrandom 0.4.4",
  "porridge-audio",
  "porridge-core",
+ "porridge-llm",
  "porridge-store",
  "porridge-stt",
  "reqwest",
@@ -3435,6 +3436,20 @@ dependencies = [
  "chrono",
  "serde",
  "uuid",
+]
+
+[[package]]
+name = "porridge-llm"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "porridge-core",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]

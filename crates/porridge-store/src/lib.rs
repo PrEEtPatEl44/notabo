@@ -25,6 +25,7 @@ use uuid::Uuid;
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_initial.sql"),
     include_str!("../migrations/0002_settings.sql"),
+    include_str!("../migrations/0003_enhanced_edited.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -73,6 +74,8 @@ pub struct MeetingRecord {
     pub meeting: Meeting,
     pub raw_notes: String,
     pub enhanced_notes: Option<Vec<NoteBlock>>,
+    /// The user edited the enhanced notes since they were generated.
+    pub enhanced_edited: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
@@ -146,7 +149,8 @@ impl Store {
         self.conn
             .query_row(
                 "SELECT id, title, started_at, ended_at, platform, kind, calendar_event_id,
-                        template_id, raw_notes, enhanced_notes, created_at, updated_at, deleted_at
+                        template_id, raw_notes, enhanced_notes, created_at, updated_at, deleted_at,
+                        enhanced_edited
                  FROM meetings WHERE id = ?1",
                 [id.to_string()],
                 |r| Ok(read_record(r)),
@@ -188,10 +192,21 @@ impl Store {
         self.reindex(id, "notes", notes)
     }
 
-    /// AI-enhanced notes, replacing any earlier version.
-    pub fn set_enhanced_notes(&self, id: MeetingId, blocks: &[NoteBlock]) -> Result<()> {
+    /// AI-enhanced notes, replacing any earlier version. `edited` says the
+    /// user changed them since they were generated.
+    pub fn set_enhanced_notes(
+        &self,
+        id: MeetingId,
+        blocks: &[NoteBlock],
+        edited: bool,
+    ) -> Result<()> {
         let json = serde_json::to_string(blocks).map_err(|e| StoreError::Invalid(e.to_string()))?;
-        self.update(id, "enhanced_notes = ?2", &json)?;
+        let set = if edited {
+            "enhanced_notes = ?2, enhanced_edited = 1"
+        } else {
+            "enhanced_notes = ?2, enhanced_edited = 0"
+        };
+        self.update(id, set, &json)?;
         let text: Vec<&str> = blocks.iter().map(|b| b.text.as_str()).collect();
         self.reindex(id, "enhanced", &text.join("\n"))
     }
@@ -683,6 +698,7 @@ fn read_record(r: &Row<'_>) -> Result<MeetingRecord> {
         created_at: parse_ts(&required(10)?)?,
         updated_at: parse_ts(&required(11)?)?,
         deleted_at: get(12)?.as_deref().map(parse_ts).transpose()?,
+        enhanced_edited: r.get::<_, i64>(13)? != 0,
     })
 }
 
