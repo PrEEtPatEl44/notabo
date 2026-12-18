@@ -82,3 +82,28 @@ impl SecretStore for Memory {
         Ok(())
     }
 }
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    /// Touches the real login Keychain (a test-only service name, removed at
+    /// the end), so it's opt-in: `cargo test -p porridge -- --ignored keychain`.
+    #[test]
+    #[ignore]
+    fn keychain_round_trip() {
+        let k = Keychain {
+            service: "dev.porridge.app.test",
+            account: "device-token-test",
+        };
+        k.delete().unwrap();
+        assert_eq!(k.get().unwrap(), None);
+        k.set("pdt_one").unwrap();
+        assert_eq!(k.get().unwrap().as_deref(), Some("pdt_one"));
+        k.set("pdt_two").unwrap();
+        assert_eq!(k.get().unwrap().as_deref(), Some("pdt_two"), "overwrites");
+        k.delete().unwrap();
+        assert_eq!(k.get().unwrap(), None);
+        k.delete().unwrap();
+    }
+}
