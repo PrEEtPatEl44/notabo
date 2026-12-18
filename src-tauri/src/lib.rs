@@ -56,7 +56,10 @@ pub fn run() {
             app.manage(secret_store());
             app.manage(dev_env());
             app.manage(commands::Recorder::default());
-            tray::install(app.handle())?;
+            // The menu-bar icon is a nicety; never let it stop the app starting.
+            if let Err(e) = tray::install(app.handle()) {
+                eprintln!("porridge: menu-bar icon unavailable: {e}");
+            }
             Ok(())
         })
         // Closing the window while recording only hides it: the recording
