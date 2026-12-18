@@ -1,0 +1,185 @@
+//! App settings. Non-secret values are stored as one JSON document in the
+//! local database; the device token is in the Keychain (see `secrets`).
+//! Unknown or missing fields fall back to defaults, so older and newer
+//! builds can read each other's settings.
+
+use porridge_core::{DEFAULT_CHAT_MODEL, DEFAULT_TRANSCRIPTION_MODEL};
+use porridge_store::Store;
+use serde::{Deserialize, Serialize};
+
+const KEY: &str = "app";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TranscriptionProvider {
+    #[default]
+    Deepgram,
+    Openrouter,
+    Local,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Transcription {
+    pub provider: TranscriptionProvider,
+    pub model: String,
+    /// BCP-47 language, or "multi" for automatic.
+    pub language: String,
+}
+
+impl Default for Transcription {
+    fn default() -> Self {
+        Self {
+            provider: TranscriptionProvider::Deepgram,
+            model: DEFAULT_TRANSCRIPTION_MODEL.into(),
+            language: "en".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ai {
+    /// OpenRouter model id that writes enhanced notes.
+    pub notes_model: String,
+    /// OpenRouter model id for chat.
+    pub chat_model: String,
+}
+
+impl Default for Ai {
+    fn default() -> Self {
+        Self {
+            notes_model: DEFAULT_CHAT_MODEL.into(),
+            chat_model: DEFAULT_CHAT_MODEL.into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Consent {
+    /// Post a message in the meeting chat when transcription starts.
+    pub enabled: bool,
+    pub message: String,
+}
+
+impl Default for Consent {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            message: "I'm using Porridge to transcribe this meeting and take notes.".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Detection {
+    /// Notice Zoom and Google Meet calls and offer to start a note.
+    pub detect_meetings: bool,
+    /// Stop transcribing when the call ends.
+    pub auto_stop: bool,
+}
+
+impl Default for Detection {
+    fn default() -> Self {
+        Self {
+            detect_meetings: true,
+            auto_stop: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Settings {
+    /// Base URL of the user's porridge-server, e.g. https://….lambda-url….on.aws
+    pub server_url: Option<String>,
+    pub transcription: Transcription,
+    pub ai: Ai,
+    pub consent: Consent,
+    pub detection: Detection,
+}
+
+impl Settings {
+    pub fn load(store: &Store) -> Result<Self, String> {
+        match store.setting(KEY).map_err(|e| e.to_string())? {
+            // Unreadable settings (e.g. hand-edited) fall back to defaults
+            // rather than blocking the app.
+            Some(json) => Ok(serde_json::from_str(&json).unwrap_or_default()),
+            None => Ok(Self::default()),
+        }
+    }
+
+    pub fn save(&self, store: &Store) -> Result<(), String> {
+        let mut clean = self.clone();
+        clean.server_url = clean
+            .server_url
+            .map(|u| u.trim().trim_end_matches('/').to_string())
+            .filter(|u| !u.is_empty());
+        if let Some(url) = &clean.server_url
+            && !(url.starts_with("https://") || is_local(url))
+        {
+            return Err(
+                "The server URL must start with https:// (http:// only for localhost)".into(),
+            );
+        }
+        let json = serde_json::to_string(&clean).map_err(|e| e.to_string())?;
+        store.set_setting(KEY, &json).map_err(|e| e.to_string())
+    }
+}
+
+fn is_local(url: &str) -> bool {
+    ["http://localhost", "http://127.0.0.1", "http://[::1]"]
+        .iter()
+        .any(|p| url.starts_with(p))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_and_round_trip() {
+        let store = Store::open_in_memory().unwrap();
+        let s = Settings::load(&store).unwrap();
+        assert_eq!(s.ai.chat_model, "openai/gpt-6-sol");
+        assert_eq!(s.transcription.model, "nova-3");
+        assert_eq!(s.server_url, None);
+
+        let mut s2 = s.clone();
+        s2.server_url = Some("  https://porridge.example.com/ ".into());
+        s2.ai.chat_model = "openai/gpt-6.2-sol".into();
+        s2.save(&store).unwrap();
+        let back = Settings::load(&store).unwrap();
+        assert_eq!(
+            back.server_url.as_deref(),
+            Some("https://porridge.example.com")
+        );
+        assert_eq!(back.ai.chat_model, "openai/gpt-6.2-sol");
+    }
+
+    #[test]
+    fn rejects_plain_http_except_localhost() {
+        let store = Store::open_in_memory().unwrap();
+        let mut s = Settings {
+            server_url: Some("http://porridge.example.com".into()),
+            ..Default::default()
+        };
+        assert!(s.save(&store).is_err());
+        s.server_url = Some("http://127.0.0.1:8080".into());
+        s.save(&store).unwrap();
+    }
+
+    #[test]
+    fn missing_and_unknown_fields_fall_back_to_defaults() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .set_setting(KEY, r#"{"ai":{"chat_model":"x"},"future_field":1}"#)
+            .unwrap();
+        let s = Settings::load(&store).unwrap();
+        assert_eq!(s.ai.chat_model, "x");
+        assert_eq!(s.ai.notes_model, "openai/gpt-6-sol");
+        assert!(s.consent.enabled);
+    }
+}

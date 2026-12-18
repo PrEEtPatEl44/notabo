@@ -1,14 +1,21 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Sidebar, type Route } from "./components/Sidebar";
 import { HomeIcon } from "./components/icons";
 import { HomePage } from "./pages/HomePage";
 import { NotePage } from "./pages/NotePage";
 import { Placeholder } from "./pages/Placeholder";
+import { SettingsPage } from "./pages/SettingsPage";
+import { settingsApi, type AppStatus } from "./lib/settings";
 
 export default function App() {
   const [route, setRoute] = useState<Route>("home");
   // The note page is full width, like Granola: no sidebar, a back pill to Home.
   const focus = route === "note";
+  const [status, setStatus] = useState<AppStatus | null>(null);
+  const refreshStatus = useCallback(() => {
+    settingsApi.appStatus().then(setStatus, () => setStatus(null));
+  }, []);
+  useEffect(refreshStatus, [refreshStatus]);
 
   return (
     <div className={focus ? "shell shell--focus" : "shell"}>
@@ -21,14 +28,25 @@ export default function App() {
             </button>
           )}
         </div>
-        {route === "home" && <HomePage onNewNote={() => setRoute("note")} />}
+        {status?.db_error && (
+          <div className="banner" role="alert">
+            Porridge couldn't open its local database, so notes can't be saved right now. {status.db_error}
+          </div>
+        )}
+        {route === "home" && (
+          <HomePage
+            onNewNote={() => setRoute("note")}
+            serverConnected={status?.server_connected ?? true}
+            onOpenSettings={() => setRoute("settings")}
+          />
+        )}
         {route === "note" && <NotePage />}
         {route === "customer-calls" && (
           <Placeholder title="Customer calls" body="External sales and customer calls will be listed here, grouped by company." />
         )}
         {route === "people" && <Placeholder title="People" body="People and companies you meet will appear here." />}
         {route === "recipes" && <Placeholder title="Recipes" body="Saved prompts you can run with / in chat." />}
-        {route === "settings" && <Placeholder title="Settings" body="Transcription, AI models, consent message and detection settings." />}
+        {route === "settings" && <SettingsPage onChanged={refreshStatus} />}
       </main>
     </div>
   );
