@@ -17,7 +17,7 @@ jobs:
       - run: cargo fmt --all --check
       # The Tauri shell needs the built frontend, so CI checks the core crates here
       # and builds the full app in the `app` job.
-      - run: cargo clippy --workspace --exclude porridge -- -D warnings
+      - run: cargo clippy --workspace --exclude porridge --all-targets --all-features -- -D warnings
       - run: cargo test --workspace --exclude porridge
 
   app:
@@ -60,3 +60,14 @@ jobs:
           name: playwright-traces
           path: test-results/
           retention-days: 7
+
+  infra:
+    name: Terraform + Dockerfile check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform -chdir=infra/aws fmt -check
+      - run: terraform -chdir=infra/aws init -backend=false -input=false
+      - run: terraform -chdir=infra/aws validate
+      - run: docker build --check .

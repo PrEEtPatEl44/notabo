@@ -33,3 +33,12 @@ dist-ssr
 # Playwright
 test-results/
 playwright-report/
+
+# porridge-server / infra
+server.env
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform.tfstate.lock.info

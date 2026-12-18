@@ -1,0 +1,13 @@
+# Only the Rust workspace is needed to build porridge-server.
+.git
+target
+node_modules
+dist
+src
+public
+reference
+infra
+docs
+*.env
+.env*
+!server.env.example
