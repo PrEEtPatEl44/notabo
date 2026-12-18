@@ -2902,10 +2902,12 @@ name = "porridge-stt"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "axum",
  "dotenvy",
  "futures-util",
  "hound",
  "porridge-core",
+ "reqwest",
  "rustls",
  "serde",
  "serde_json",

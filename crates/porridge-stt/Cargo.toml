@@ -18,8 +18,10 @@ url = "2.5.9"
 serde_json.workspace = true
 tracing = "0.1.45"
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 
 [dev-dependencies]
+axum = "0.8.9"
 dotenvy = "0.15.7"
 hound = "3.5.1"
 tokio = { workspace = true, features = ["full"] }
