@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 porridge-audio = { path = "crates/porridge-audio" }
 porridge-core = { path = "crates/porridge-core" }
+porridge-llm = { path = "crates/porridge-llm" }
 porridge-store = { path = "crates/porridge-store" }
 porridge-stt = { path = "crates/porridge-stt" }
 serde = { version = "1", features = ["derive"] }
