@@ -8,6 +8,13 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// Default model for chat with meetings (OpenRouter model id). Users can pick
+/// another in the model picker.
+pub const DEFAULT_CHAT_MODEL: &str = "openai/gpt-6-sol";
+
+/// Default live transcription model (Deepgram). Granola's default is the same.
+pub const DEFAULT_TRANSCRIPTION_MODEL: &str = "nova-3";
+
 pub type MeetingId = Uuid;
 pub type PersonId = Uuid;
 
