@@ -47,6 +47,7 @@ fn app() -> (tauri::App<MockRuntime>, WebviewWindow<MockRuntime>) {
         )))
         .manage::<super::secrets::Secrets>(Box::new(super::secrets::Memory::default()))
         .manage(super::commands::DevEnv::default())
+        .manage(super::commands::Recorder::default())
         .build(mock_context(noop_assets()))
         .unwrap();
     let webview = WebviewWindowBuilder::new(&app, "main", Default::default())
