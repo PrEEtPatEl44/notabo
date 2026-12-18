@@ -205,3 +205,25 @@ input, textarea, select { font: inherit; color: inherit; }
 .tline[data-channel="mic"] { align-self: flex-end; background: var(--bg-selected); }
 .tline--interim { opacity: 0.6; }
 .tline__who { display: block; font-size: 11px; color: var(--fg-tertiary); margin-bottom: 2px; }
+
+/* Home: search, notes by day, trash (PRE-64) */
+.search { position: relative; margin: 18px 0 4px; }
+.search__input { width: 100%; height: 38px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); color: var(--fg); font: inherit; font-size: var(--text-md); outline: none; }
+.search__input:focus { border-color: var(--border-strong); }
+.notelist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.notelist__item { display: flex; align-items: center; gap: 6px; }
+.noterow { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 9px 12px; border: 0; border-radius: var(--radius-md); background: none; color: var(--fg); font: inherit; cursor: pointer; min-width: 0; }
+.notelist__item .noterow { flex-direction: row; justify-content: space-between; align-items: center; }
+.noterow:hover { background: var(--bg-hover); }
+.noterow--muted { color: var(--fg-secondary); cursor: default; }
+.noterow--muted:hover { background: none; }
+.noterow__title { font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.noterow__time { color: var(--fg-tertiary); font-size: var(--text-sm); flex-shrink: 0; }
+.noterow__snippet { color: var(--fg-secondary); font-size: var(--text-sm); }
+.noterow__snippet mark { background: color-mix(in srgb, var(--live) 28%, transparent); color: var(--fg); border-radius: 3px; padding: 0 1px; }
+.noterow__field { color: var(--fg-tertiary); margin-right: 6px; }
+.noterow__action { opacity: 0; border: 0; background: none; color: var(--fg-tertiary); width: 28px; height: 28px; border-radius: 50%; cursor: pointer; }
+.notelist__item:hover .noterow__action, .noterow__action:focus-visible { opacity: 1; }
+.noterow__action:hover { background: var(--bg-hover); color: var(--fg); }
+.trash { margin-top: 28px; font-size: var(--text-sm); color: var(--fg-secondary); }
+.trash .notelist { margin-top: 8px; }

@@ -11,6 +11,22 @@ import { store } from "./lib/store";
 export default function App() {
   const [route, setRoute] = useState<Route>("home");
   const [noteId, setNoteId] = useState<string | null>(null);
+  // Bumped to ask Home to focus its search box (sidebar Search, ⌘K anywhere).
+  const [searchRequest, setSearchRequest] = useState(0);
+  const openSearch = useCallback(() => {
+    setRoute("home");
+    setSearchRequest((n) => n + 1);
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        openSearch();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openSearch]);
   // The note page is full width, like Granola: no sidebar, a back pill to Home.
   const focus = route === "note";
   const [status, setStatus] = useState<AppStatus | null>(null);
@@ -21,7 +37,7 @@ export default function App() {
 
   return (
     <div className={focus ? "shell shell--focus" : "shell"}>
-      {!focus && <Sidebar route={route} onNavigate={setRoute} />}
+      {!focus && <Sidebar route={route} onNavigate={setRoute} onSearch={openSearch} />}
       <main className="main">
         <div className="main__titlebar" data-tauri-drag-region>
           {focus && (
@@ -40,6 +56,11 @@ export default function App() {
             onNewNote={async () => {
               const m = await store.createMeeting("New note");
               setNoteId(m.id);
+              setRoute("note");
+            }}
+            searchRequest={searchRequest}
+            onOpenNote={(id) => {
+              setNoteId(id);
               setRoute("note");
             }}
             serverConnected={status?.server_connected ?? true}

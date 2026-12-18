@@ -51,6 +51,39 @@ test("new note: transcribe live, pause, stop, keep the transcript", async ({ pag
   await expect(transcript.locator(".tline")).toHaveCount(2);
 });
 
+test("home: notes by day, search with highlights, trash and restore", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New note" }).click();
+  await page.getByRole("textbox", { name: "Note title" }).fill("Acme renewal");
+  await page.getByRole("textbox", { name: "Note title" }).blur();
+  await page.getByRole("button", { name: "Start transcribing" }).click();
+  await expect(page.getByText("pricing is my main question.")).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  // ⌘K works from the note page too: it goes Home and focuses search.
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByRole("searchbox", { name: "Search notes and transcripts" })).toBeFocused();
+  await page.keyboard.press("Escape");
+
+  const today = page.getByRole("region", { name: "Today" });
+  await expect(today.getByRole("button", { name: /^Acme renewal/ })).toBeVisible();
+
+  await page.getByRole("button", { name: "Search notes", exact: true }).click();
+  await expect(page.getByRole("searchbox", { name: "Search notes and transcripts" })).toBeFocused();
+  await page.keyboard.type("pricing");
+  const results = page.getByRole("list", { name: "Search results" });
+  await expect(results.locator("mark")).toHaveText("pricing");
+  await expect(results.getByText("Transcript")).toBeVisible();
+  await results.getByRole("button", { name: /^Acme renewal/ }).click();
+  await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue("Acme renewal");
+
+  await page.getByRole("button", { name: "Back to Home" }).click();
+  await page.getByRole("button", { name: "Move Acme renewal to trash" }).click();
+  await expect(page.getByRole("region", { name: "Today" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Trash (1)" }).click();
+  await page.getByRole("list", { name: "Trash" }).getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByRole("region", { name: "Today" }).getByRole("button", { name: /^Acme renewal/ })).toBeVisible();
+});
+
 test("started by mistake: discard moves the note to the trash", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "New note" }).click();
