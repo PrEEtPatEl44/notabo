@@ -369,10 +369,18 @@ pub async fn start_recording<R: tauri::Runtime>(
         ),
     }
 
+    // Resuming a note continues its timeline after what's already saved.
+    let offset_ms = with(&db, |s| s.transcript(id))?
+        .iter()
+        .map(|seg| seg.end_ms)
+        .max()
+        .map_or(0, |end| end + 1_000);
     let save_app = app.clone();
     let sink_app = app.clone();
+    let fail_app = app.clone();
     let session = Session::start(
         id,
+        offset_ms,
         sources,
         provider,
         Arc::new(move |seg| {
@@ -381,6 +389,14 @@ pub async fn start_recording<R: tauri::Runtime>(
             }
         }),
         Arc::new(move |e| emit_live(&sink_app, &e)),
+        // The provider gave up or the capture died: stop cleanly so the
+        // pill, menu-bar icon and close behaviour don't claim it's live.
+        Arc::new(move || {
+            let app = fail_app.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = stop_session(&app).await;
+            });
+        }),
     )
     .await?;
     *slot = Some(session);

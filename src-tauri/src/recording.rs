@@ -78,6 +78,9 @@ pub enum RecordingState {
 
 pub type Sink = Arc<dyn Fn(LiveEvent) + Send + Sync>;
 pub type Saver = Arc<dyn Fn(&TranscriptSegment) + Send + Sync>;
+/// Called once if the session ends on its own (provider gave up, capture
+/// died), so the owner can tear it down as if the user pressed Stop.
+pub type OnFailed = Arc<dyn Fn() + Send + Sync>;
 
 /// One audio channel: its chunks, plus whatever must stay alive while they
 /// flow (the capture handle; dropping it stops the capture).
@@ -107,13 +110,24 @@ pub struct Session {
 }
 
 impl Session {
+    /// `offset_ms` shifts every timestamp, so a resumed note's new lines
+    /// come after the ones already saved.
+    #[allow(clippy::too_many_arguments)]
     pub async fn start(
         meeting_id: MeetingId,
+        offset_ms: u64,
         sources: Vec<Source>,
         provider: Arc<dyn SttProvider>,
         save: Saver,
         sink: Sink,
+        on_failed: OnFailed,
     ) -> Result<Self, String> {
+        let failed_once = Arc::new(AtomicBool::new(false));
+        let on_failed: OnFailed = Arc::new(move || {
+            if !failed_once.swap(true, Ordering::Relaxed) {
+                on_failed();
+            }
+        });
         let paused = Arc::new(AtomicBool::new(false));
         let (stop, stop_rx) = watch::channel(false);
         let started = Instant::now();
@@ -136,9 +150,11 @@ impl Session {
                 heard.clone(),
                 started,
                 sink.clone(),
+                on_failed.clone(),
             )));
             readers.push(tokio::spawn(read(
                 meeting_id,
+                offset_ms,
                 events,
                 system_recent.clone(),
                 save.clone(),
@@ -208,6 +224,7 @@ impl Session {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn pump(
     mut source: Source,
     audio: porridge_stt::AudioSender,
@@ -216,13 +233,20 @@ async fn pump(
     heard: Arc<AtomicU64>,
     started: Instant,
     sink: Sink,
+    on_failed: OnFailed,
 ) {
     loop {
         let chunk = tokio::select! {
             _ = stop.changed() => break,
             c = source.chunks.recv() => match c {
                 Some(c) => c,
-                None => break,
+                None => {
+                    sink(LiveEvent::Error {
+                        message: "The audio source stopped unexpectedly".into(),
+                    });
+                    on_failed();
+                    break;
+                }
             },
         };
         let db = porridge_audio::level_dbfs(&chunk);
@@ -243,6 +267,7 @@ async fn pump(
             sink(LiveEvent::Error {
                 message: "Transcription stopped unexpectedly".into(),
             });
+            on_failed();
             break;
         }
     }
@@ -251,6 +276,7 @@ async fn pump(
 
 async fn read(
     meeting_id: MeetingId,
+    offset_ms: u64,
     mut events: porridge_stt::EventReceiver,
     system_recent: Arc<Mutex<VecDeque<TranscriptSegment>>>,
     save: Saver,
@@ -271,8 +297,8 @@ async fn read(
             channel: e.channel,
             speaker: e.speaker,
             person_id: None,
-            start_ms: e.start_ms,
-            end_ms: e.end_ms,
+            start_ms: e.start_ms + offset_ms,
+            end_ms: e.end_ms + offset_ms,
             text: e.text,
             is_final: e.is_final,
         };
@@ -384,6 +410,7 @@ mod tests {
     }
 
     struct Harness {
+        failed: Arc<Mutex<u32>>,
         events: Arc<Mutex<Vec<LiveEvent>>>,
         saved: Arc<Mutex<Vec<TranscriptSegment>>>,
         mic: mpsc::Sender<Vec<i16>>,
@@ -392,6 +419,12 @@ mod tests {
     }
 
     async fn harness(provider: FakeProvider) -> Harness {
+        harness_at(provider, 0).await
+    }
+
+    async fn harness_at(provider: FakeProvider, offset_ms: u64) -> Harness {
+        let failed: Arc<Mutex<u32>> = Arc::default();
+        let fl = failed.clone();
         let events: Arc<Mutex<Vec<LiveEvent>>> = Arc::default();
         let saved: Arc<Mutex<Vec<TranscriptSegment>>> = Arc::default();
         let (mic, mic_rx) = mpsc::channel(16);
@@ -400,6 +433,7 @@ mod tests {
         let sv = saved.clone();
         let session = Session::start(
             MeetingId::nil(),
+            offset_ms,
             vec![
                 Source {
                     channel: Channel::System,
@@ -415,10 +449,12 @@ mod tests {
             Arc::new(provider),
             Arc::new(move |s| sv.lock().unwrap().push(s.clone())),
             Arc::new(move |e| ev.lock().unwrap().push(e)),
+            Arc::new(move || *fl.lock().unwrap() += 1),
         )
         .await
         .unwrap();
         Harness {
+            failed,
             events,
             saved,
             mic,
@@ -516,6 +552,37 @@ mod tests {
         let saved = h.saved.lock().unwrap().clone();
         assert_eq!(saved.len(), 1, "{saved:?}");
         assert_eq!(saved[0].channel, Channel::System);
+    }
+
+    #[tokio::test]
+    async fn resumed_notes_continue_the_timeline() {
+        let h = harness_at(
+            FakeProvider {
+                mic_text: "second take",
+                system_text: "",
+            },
+            60_000,
+        )
+        .await;
+        h.mic.send(loud()).await.unwrap();
+        settle().await;
+        h.session.stop().await;
+        let saved = h.saved.lock().unwrap().clone();
+        assert_eq!((saved[0].start_ms, saved[0].end_ms), (60_000, 60_100));
+    }
+
+    #[tokio::test]
+    async fn a_dead_source_reports_failure_once() {
+        let h = harness(FakeProvider {
+            mic_text: "a",
+            system_text: "b",
+        })
+        .await;
+        drop(h.mic);
+        drop(h.system);
+        settle().await;
+        assert_eq!(*h.failed.lock().unwrap(), 1);
+        h.session.stop().await;
     }
 
     #[tokio::test(start_paused = true)]
