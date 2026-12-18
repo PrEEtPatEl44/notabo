@@ -25,6 +25,9 @@ pub struct Transcription {
     pub model: String,
     /// BCP-47 language, or "multi" for automatic.
     pub language: String,
+    /// Keep the meeting audio after it's transcribed. Off by default: audio
+    /// is deleted once the transcript is saved.
+    pub keep_recordings: bool,
 }
 
 impl Default for Transcription {
@@ -33,6 +36,7 @@ impl Default for Transcription {
             provider: TranscriptionProvider::Deepgram,
             model: DEFAULT_TRANSCRIPTION_MODEL.into(),
             language: "en".into(),
+            keep_recordings: false,
         }
     }
 }
@@ -146,6 +150,10 @@ mod tests {
         assert_eq!(s.ai.chat_model, "openai/gpt-6-sol");
         assert_eq!(s.transcription.model, "nova-3");
         assert_eq!(s.server_url, None);
+        assert!(
+            !s.transcription.keep_recordings,
+            "audio is deleted by default"
+        );
 
         let mut s2 = s.clone();
         s2.server_url = Some("  https://porridge.example.com/ ".into());
@@ -181,5 +189,7 @@ mod tests {
         assert_eq!(s.ai.chat_model, "x");
         assert_eq!(s.ai.notes_model, "openai/gpt-6-sol");
         assert!(s.consent.enabled);
+        // Settings saved before keep_recordings existed keep the safe default.
+        assert!(!s.transcription.keep_recordings);
     }
 }

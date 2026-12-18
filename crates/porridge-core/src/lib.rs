@@ -8,6 +8,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub mod echo;
+
 /// Default model for chat with meetings (OpenRouter model id). Users can pick
 /// another in the model picker.
 pub const DEFAULT_CHAT_MODEL: &str = "openai/gpt-6-sol";
