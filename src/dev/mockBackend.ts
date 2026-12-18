@@ -5,10 +5,16 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import type { LiveEvent } from "../lib/recording";
-import type { Meeting, MeetingSummary } from "../lib/store";
+import type { Meeting, MeetingSummary, NoteBlock } from "../lib/store";
+import type { EnhanceEvent } from "../lib/notes";
 import type { ConnectionReport, Settings } from "../lib/settings";
 
-const meetings: (Meeting & { raw_notes: string; deleted_at: string | null })[] = [];
+const meetings: (Meeting & {
+  raw_notes: string;
+  deleted_at: string | null;
+  enhanced?: NoteBlock[] | null;
+  enhanced_edited?: boolean;
+})[] = [];
 const transcripts: Record<string, { channel: "mic" | "system"; text: string; start_ms: number }[]> = {};
 
 // A scripted call: interim then final lines, levels, as the real recorder emits.
@@ -34,6 +40,39 @@ function startScript(id: string) {
     );
   }
 }
+// Scripted enhanced notes, streamed like the real model (tags included).
+const NOTES = "Renewal and pricing check-in.\n### Renewal\n- Reviewed the renewal [T1]\n- Pricing is the main open question [T2]\n";
+function enhance(id: string): Promise<NoteBlock[]> {
+  const m = meetings.find((x) => x.id === id);
+  const fire = (e: EnhanceEvent) => void emit("enhance", e);
+  if (!m) return Promise.reject("This note no longer exists");
+  fire({ type: "started", meeting_id: id });
+  const parts = NOTES.match(/.{1,18}/gs) ?? [];
+  return new Promise((resolve) => {
+    parts.forEach((text, i) => setTimeout(() => fire({ type: "delta", meeting_id: id, text }), 40 * (i + 1)));
+    setTimeout(() => {
+      const t = transcripts[id] ?? [];
+      const blocks: NoteBlock[] = [
+        { text: "Renewal and pricing check-in.", ai_generated: true, sources: [] },
+        { text: "### Renewal", ai_generated: true, sources: [] },
+        ...t.map((line, i) => ({
+          text: i === 0 ? "- Reviewed the renewal" : "- Pricing is the main open question",
+          ai_generated: true,
+          sources: [{ kind: "transcript" as const, start_ms: line.start_ms, end_ms: line.start_ms + 300 }],
+        })),
+        ...m.raw_notes
+          .split("\n")
+          .filter((l) => l.trim())
+          .map((l, line) => ({ text: `- ${l.trim()}`, ai_generated: false, sources: [{ kind: "raw_note" as const, line }] })),
+      ];
+      m.enhanced = blocks;
+      m.enhanced_edited = false;
+      fire({ type: "done", meeting_id: id, blocks });
+      resolve(blocks);
+    }, 40 * (parts.length + 2));
+  });
+}
+
 function stopScript() {
   if (!live) throw "Nothing is recording";
   const id = live.id;
@@ -100,7 +139,15 @@ export function install() {
       case "get_meeting": {
         const m = meetings.find((x) => x.id === a.id);
         return m
-          ? { meeting: m, raw_notes: m.raw_notes, enhanced_notes: null, created_at: m.started_at, updated_at: m.started_at, deleted_at: m.deleted_at }
+          ? {
+              meeting: m,
+              raw_notes: m.raw_notes,
+              enhanced_notes: m.enhanced ?? null,
+              enhanced_edited: m.enhanced_edited ?? false,
+              created_at: m.started_at,
+              updated_at: m.started_at,
+              deleted_at: m.deleted_at,
+            }
           : null;
       }
       case "rename_meeting": {
@@ -127,9 +174,21 @@ export function install() {
         live.paused = a.paused;
         send({ type: "state", meeting_id: live.id, state: a.paused ? "paused" : "recording" });
         return null;
-      case "stop_recording":
-        stopScript();
+      case "stop_recording": {
+        const id = stopScript();
+        void enhance(id);
         return null;
+      }
+      case "enhance_notes":
+        return enhance(a.id);
+      case "save_enhanced_notes": {
+        const m = meetings.find((x) => x.id === a.id);
+        if (m) {
+          m.enhanced = a.blocks;
+          m.enhanced_edited = true;
+        }
+        return null;
+      }
       case "discard_recording": {
         const id = stopScript();
         const m = meetings.find((x) => x.id === id);
