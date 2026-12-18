@@ -1,8 +1,10 @@
 mod commands;
 mod connection;
 mod google_sign_in;
+mod recording;
 mod secrets;
 mod settings;
+mod tray;
 
 use porridge_store::Store;
 use tauri::{Manager, Runtime};
@@ -27,6 +29,11 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::test_connection,
         commands::sign_in_with_google,
         commands::sign_out,
+        commands::start_recording,
+        commands::pause_recording,
+        commands::stop_recording,
+        commands::discard_recording,
+        commands::recording_status,
     ])
 }
 
@@ -48,10 +55,35 @@ pub fn run() {
             app.manage(commands::Db::new(store));
             app.manage(secret_store());
             app.manage(dev_env());
+            app.manage(commands::Recorder::default());
+            tray::install(app.handle())?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        // Closing the window while recording only hides it: the recording
+        // keeps going, with the menu-bar icon to bring it back or stop.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && window
+                    .app_handle()
+                    .state::<commands::Recorder>()
+                    .active
+                    .load(std::sync::atomic::Ordering::Relaxed)
+            {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // Clicking the Dock icon brings a hidden window back.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                tray::show_main(app);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
 }
 
 #[cfg(test)]
