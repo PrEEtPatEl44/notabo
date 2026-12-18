@@ -51,5 +51,5 @@ Body font weight "book" is 430.
 ## Features to match
 
 The full feature inventory, with sources, is in the fn-flow notetaker PRD (vault:
-`Projects/fn-flow/Plans/notetaker-prd.md`, section 3.1.1). Screen-by-screen UI capture is
-its own story (see BACKLOG).
+`Projects/fn-flow/Plans/notetaker-prd.md`, section 3.1.1). The screen-by-screen layout and
+component spec is in [`ui-spec.md`](ui-spec.md).
