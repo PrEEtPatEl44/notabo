@@ -1,6 +1,7 @@
 /*
  * Porridge design tokens.
  * Palette values follow the reference app's "oats" scale (see docs/granola-reference.md).
+ * Semantic colours follow the simple light/dark themes in docs/ui-spec.md; they are not an exact match.
  * Fonts are the open-source fallbacks only: Inter, IBM Plex Serif, JetBrains Mono.
  */
 :root {
@@ -32,9 +33,9 @@
   --blue-300: #4691e2;
 
   /* Semantic: light */
-  --bg: var(--neutral-50);
-  --bg-window: var(--neutral-100);
-  --bg-sidebar: var(--neutral-100);
+  --bg: #f8f7f3;
+  --bg-window: #f1f0ea;
+  --bg-sidebar: #f1f0ea;
   --bg-elevated: #fff;
   --bg-hover: color-mix(in srgb, var(--neutral-900) 5%, transparent);
   --bg-selected: color-mix(in srgb, var(--neutral-900) 8%, transparent);
@@ -49,7 +50,7 @@
   --border-strong: #56512e1f;
   --border-stronger: #47432a33;
   --live: var(--grass-500);
-  --danger: var(--red-300);
+  --danger: #d9502f;
   --shadow-pop: 0 1px 2px #47432a14, 0 8px 24px #47432a14;
 
   /* Type */
@@ -63,35 +64,36 @@
   --text-sm: 12.5px;
   --text-md: 14px;
   --text-lg: 16px;
-  --text-title: 28px;
+  --text-title: 30px;
 
   /* Shape and space */
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
+  --radius-card: 16px;
   --radius-pill: 999px;
-  --sidebar-width: 240px;
+  --sidebar-width: 200px;
   --titlebar-height: 44px;
-  --content-width: 680px;
+  --content-width: 620px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: var(--neutral-950);
-    --bg-window: var(--neutral-900);
-    --bg-sidebar: #1c1d1cbf;
-    --bg-elevated: var(--neutral-800);
-    --bg-hover: #ffffff0a;
-    --bg-selected: #ffffff0f;
+    --bg: #2a2a2a;
+    --bg-window: #212121;
+    --bg-sidebar: #212121;
+    --bg-elevated: #353535;
+    --bg-hover: #ffffff0d;
+    --bg-selected: #ffffff14;
     --bg-accent: color-mix(in srgb, var(--green-400) 12%, transparent);
-    --fg: var(--neutral-100);
+    --fg: #ececec;
     --fg-strong: #fff;
-    --fg-secondary: var(--neutral-400);
+    --fg-secondary: #9e9e99;
     --fg-tertiary: var(--neutral-600);
-    --fg-ai: var(--neutral-450);
+    --fg-ai: #a8a8a3;
     --fg-accent: var(--green-300);
-    --border: #ffffff26;
-    --border-strong: #fff3;
+    --border: #ffffff14;
+    --border-strong: #ffffff26;
     --border-stronger: #fff3;
     --shadow-pop: 0 1px 2px #0006, 0 8px 24px #0006;
   }

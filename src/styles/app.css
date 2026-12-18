@@ -22,6 +22,18 @@ input, textarea { font: inherit; color: inherit; }
 
 /* Shell */
 .shell { display: grid; grid-template-columns: var(--sidebar-width) 1fr; height: 100%; }
+/* Note page: Granola hides the sidebar and shows a back pill to Home. */
+.shell--focus { --sidebar-width: 0px; grid-template-columns: 1fr; }
+.shell--focus .main { border-left: 0; }
+.main__titlebar { display: flex; align-items: center; }
+.backpill {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 28px; padding: 0 10px; margin-left: 84px; /* clear the traffic lights */
+  border-radius: var(--radius-pill); border: 1px solid var(--border-strong);
+  color: var(--fg-secondary);
+}
+.backpill:hover { background: var(--bg-hover); color: var(--fg); }
+.backpill svg { width: 14px; height: 14px; }
 /* Window dragging uses Tauri's data-tauri-drag-region attribute (WKWebView ignores -webkit-app-region). */
 
 .sidebar {
@@ -80,7 +92,7 @@ input, textarea { font: inherit; color: inherit; }
 /* Empty states */
 .empty {
   border: 1px dashed var(--border-stronger);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
   padding: 28px 24px; text-align: center;
   color: var(--fg-secondary); font-size: var(--text-md);
 }
