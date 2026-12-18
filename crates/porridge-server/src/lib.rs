@@ -184,6 +184,19 @@ fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
 }
 
+/// Code clients use to tell a server misconfiguration (retrying won't help)
+/// from a temporary failure.
+pub const CODE_NOT_CONFIGURED: &str = "not_configured";
+
+/// The server is set up wrongly: no key, or a key that lacks permissions.
+fn not_configured(message: &str) -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({ "error": message, "code": CODE_NOT_CONFIGURED })),
+    )
+        .into_response()
+}
+
 async fn require_device(
     State(state): State<Arc<AppState>>,
     mut req: Request,
@@ -215,10 +228,7 @@ async fn deepgram_token(State(state): State<Arc<AppState>>, req: Request) -> Res
         .map(|d| d.0.clone())
         .unwrap_or_default();
     let Some(key) = &state.config.deepgram_api_key else {
-        return error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Deepgram is not configured on this server",
-        );
+        return not_configured("Deepgram is not configured on this server");
     };
     let ttl = state.config.deepgram_token_ttl;
     let resp = state
@@ -242,8 +252,7 @@ async fn deepgram_token(State(state): State<Arc<AppState>>, req: Request) -> Res
     let status = resp.status();
     if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
         tracing::error!(%device, %status, "deepgram refused to issue a token");
-        return error(
-            StatusCode::BAD_GATEWAY,
+        return not_configured(
             "Deepgram refused to issue a token: the server's Deepgram key needs the Member role or higher",
         );
     }
@@ -268,10 +277,7 @@ async fn chat_completions(State(state): State<Arc<AppState>>, req: Request) -> R
         .map(|d| d.0.clone())
         .unwrap_or_default();
     let Some(key) = state.config.openrouter_api_key.clone() else {
-        return error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "OpenRouter is not configured on this server",
-        );
+        return not_configured("OpenRouter is not configured on this server");
     };
     let body = match axum::body::to_bytes(req.into_body(), MAX_CHAT_BODY).await {
         Ok(b) => b,

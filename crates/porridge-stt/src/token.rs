@@ -25,6 +25,12 @@ pub trait TokenSource: Send + Sync {
 }
 
 #[derive(Deserialize)]
+struct ServerError {
+    error: String,
+    code: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct TokenResponse {
     token: String,
     expires_in: u64,
@@ -78,6 +84,13 @@ impl TokenSource for ServerTokenSource {
         }
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();
+            // The server marks misconfigurations (no key, key lacking
+            // permissions): retrying won't help, so stop and show the message.
+            if let Ok(err) = serde_json::from_str::<ServerError>(&body)
+                && err.code.as_deref() == Some("not_configured")
+            {
+                return Err(SttError::NotConfigured(err.error));
+            }
             let detail = body.chars().take(200).collect::<String>();
             return Err(if status.is_server_error() {
                 SttError::Connection(format!("Porridge server error ({status}): {detail}"))
