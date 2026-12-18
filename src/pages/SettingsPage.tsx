@@ -111,6 +111,11 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
             ))}
           </select>
         </Field>
+        <Toggle
+          label="Keep recordings after transcription"
+          checked={s.transcription.keep_recordings}
+          onChange={(v) => update((d) => (d.transcription.keep_recordings = v))}
+        />
       </section>
 
       <section className="settings__section">

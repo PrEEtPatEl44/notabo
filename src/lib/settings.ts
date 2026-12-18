@@ -7,7 +7,7 @@ export type TranscriptionProvider = "deepgram" | "openrouter" | "local";
 
 export interface Settings {
   server_url: string | null;
-  transcription: { provider: TranscriptionProvider; model: string; language: string };
+  transcription: { provider: TranscriptionProvider; model: string; language: string; keep_recordings: boolean };
   ai: { notes_model: string; chat_model: string };
   consent: { enabled: boolean; message: string };
   detection: { detect_meetings: boolean; auto_stop: boolean };
