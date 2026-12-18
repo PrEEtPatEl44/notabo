@@ -5,17 +5,9 @@ use std::sync::Mutex;
 use porridge_store::Store;
 use tauri::{Manager, Runtime};
 
-/// Template demo command, still used by the starter `App.tsx` on this branch.
-/// Remove once the app shell (PRE-53) replaces it.
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {name}! You've been greeted from Rust!")
-}
-
 /// Registers every command the UI can call (shared with the contract test).
 fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
-        greet,
         commands::create_meeting,
         commands::get_meeting,
         commands::list_meetings,
