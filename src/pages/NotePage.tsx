@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { store, type Channel, type TranscriptSegment } from "../lib/store";
+import { store, type Channel, type NoteBlock, type SourceRef, type TranscriptSegment } from "../lib/store";
 import { onLive, recording, type RecordingState } from "../lib/recording";
+import { notes as notesApi, onEnhance, stripTags } from "../lib/notes";
 
 interface Line {
   channel: Channel;
   text: string;
   start_ms: number;
+  end_ms: number;
 }
+
+/** A transcript span to highlight (a note's source). */
+type Span = { start_ms: number; end_ms: number };
 
 /** How long "Started by mistake? Discard" stays offered. */
 const DISCARD_WINDOW_MS = 30_000;
@@ -23,6 +28,12 @@ export function NotePage({ meetingId }: { meetingId: string }) {
   const [showTranscript, setShowTranscript] = useState(false);
   const [canDiscard, setCanDiscard] = useState(false);
   const [discarded, setDiscarded] = useState(false);
+  const [enhanced, setEnhanced] = useState<NoteBlock[] | null>(null);
+  const [edited, setEdited] = useState(false);
+  const [writing, setWriting] = useState<string | null>(null);
+  const [view, setView] = useState<"enhanced" | "mine">("mine");
+  const [confirmRegenerate, setConfirmRegenerate] = useState(false);
+  const [highlight, setHighlight] = useState<Span | null>(null);
 
   // Load the note, its saved transcript, and whether it's recording now.
   useEffect(() => {
@@ -31,9 +42,13 @@ export function NotePage({ meetingId }: { meetingId: string }) {
       if (!live || !r) return;
       setTitle(r.meeting.title);
       setNotes(r.raw_notes);
+      setEnhanced(r.enhanced_notes);
+      setEdited(r.enhanced_edited);
+      if (r.enhanced_notes?.length) setView("enhanced");
     });
     store.getTranscript(meetingId).then((segs: TranscriptSegment[]) => {
-      if (live) setLines(segs.map((s) => ({ channel: s.channel, text: s.text, start_ms: s.start_ms })));
+      if (live)
+        setLines(segs.map((s) => ({ channel: s.channel, text: s.text, start_ms: s.start_ms, end_ms: s.end_ms })));
     });
     recording.status().then((s) => {
       if (live && s?.meeting_id === meetingId) setState(s.paused ? "paused" : "recording");
@@ -51,7 +66,8 @@ export function NotePage({ meetingId }: { meetingId: string }) {
           if (e.meeting_id !== meetingId) return;
           if (e.is_final) {
             setInterim((i) => ({ ...i, [e.channel]: undefined }));
-            if (e.text.trim()) setLines((l) => [...l, { channel: e.channel, text: e.text, start_ms: e.start_ms }]);
+            if (e.text.trim())
+              setLines((l) => [...l, { channel: e.channel, text: e.text, start_ms: e.start_ms, end_ms: e.end_ms }]);
           } else {
             setInterim((i) => ({ ...i, [e.channel]: e.text }));
           }
@@ -73,6 +89,36 @@ export function NotePage({ meetingId }: { meetingId: string }) {
           break;
         case "error":
           setError(e.message);
+          break;
+      }
+    });
+    return () => {
+      unlisten.then((f) => f());
+    };
+  }, [meetingId]);
+
+  // Enhanced notes being written for this note (after Stop, or Regenerate).
+  useEffect(() => {
+    const unlisten = onEnhance((e) => {
+      if (e.meeting_id !== meetingId) return;
+      switch (e.type) {
+        case "started":
+          setWriting("");
+          setView("enhanced");
+          setError(null);
+          break;
+        case "delta":
+          setWriting((w) => (w ?? "") + e.text);
+          break;
+        case "done":
+          setWriting(null);
+          setEnhanced(e.blocks);
+          setEdited(false);
+          setView("enhanced");
+          break;
+        case "error":
+          setWriting(null);
+          setError(`Couldn't write notes: ${e.message}`);
           break;
       }
     });
@@ -104,7 +150,31 @@ export function NotePage({ meetingId }: { meetingId: string }) {
       setCanDiscard(true);
     });
 
+  const generate = () =>
+    run(async () => {
+      setConfirmRegenerate(false);
+      await notesApi.enhance(meetingId);
+    });
+
+  const editBlock = (i: number, text: string) => {
+    if (!enhanced || enhanced[i].text === text) return;
+    const next = enhanced.map((b, j) => (j === i ? { ...b, text } : b));
+    setEnhanced(next);
+    setEdited(true);
+    notesApi.saveEnhanced(meetingId, next).catch((e) => setError(String(e)));
+  };
+
+  const openSource = (src: SourceRef) => {
+    if (src.kind === "transcript") {
+      setHighlight({ start_ms: src.start_ms, end_ms: src.end_ms });
+      setShowTranscript(true);
+    } else {
+      setView("mine");
+    }
+  };
+
   const live = state !== "stopped";
+  const canGenerate = !live && writing === null && (lines.length > 0 || Boolean(notes?.trim()));
   const hearing = state === "recording" && Math.max(levels.mic, levels.system) > 0.15;
 
   if (discarded) {
@@ -131,9 +201,60 @@ export function NotePage({ meetingId }: { meetingId: string }) {
       <div className="note__meta">
         <span className="chip">Today</span>
         <span className="chip">Me</span>
+        {(enhanced || writing !== null) && (
+          <div className="segmented" role="tablist" aria-label="Notes view">
+            <button role="tab" aria-selected={view === "mine"} onClick={() => setView("mine")}>
+              My notes
+            </button>
+            <button role="tab" aria-selected={view === "enhanced"} onClick={() => setView("enhanced")}>
+              Enhanced
+            </button>
+          </div>
+        )}
       </div>
-      {notes !== null && (
-        <Notepad initial={notes} onSave={(text) => store.setRawNotes(meetingId, text)} />
+      {view === "enhanced" && (enhanced || writing !== null) ? (
+        <div className="enhanced" aria-label="Enhanced notes" aria-busy={writing !== null}>
+          {writing !== null ? (
+            <Streaming text={writing} />
+          ) : (
+            enhanced!.map((b, i) => <Block key={i} block={b} onEdit={(t) => editBlock(i, t)} onSource={openSource} />)
+          )}
+          {writing === null && canGenerate && (
+            <div className="enhanced__actions">
+              {confirmRegenerate ? (
+                <span role="alert">
+                  This replaces your edits to these notes.{" "}
+                  <button className="linkbtn" onClick={generate}>
+                    Regenerate anyway
+                  </button>{" "}
+                  ·{" "}
+                  <button className="linkbtn" onClick={() => setConfirmRegenerate(false)}>
+                    Cancel
+                  </button>
+                </span>
+              ) : (
+                <button className="btn btn--soft" onClick={() => (edited ? setConfirmRegenerate(true) : generate())}>
+                  Regenerate
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        notes !== null && (
+          <Notepad
+            initial={notes}
+            onSave={(text) => {
+              setNotes(text);
+              store.setRawNotes(meetingId, text);
+            }}
+          />
+        )
+      )}
+      {!enhanced && writing === null && canGenerate && (
+        <button className="btn btn--soft note__generate" onClick={generate}>
+          Generate notes
+        </button>
       )}
 
       {(warning || error) && (
@@ -143,7 +264,16 @@ export function NotePage({ meetingId }: { meetingId: string }) {
       )}
 
       {showTranscript && (
-        <TranscriptPanel lines={lines} interim={interim} live={live} onClose={() => setShowTranscript(false)} />
+        <TranscriptPanel
+          lines={lines}
+          interim={interim}
+          live={live}
+          highlight={highlight}
+          onClose={() => {
+            setShowTranscript(false);
+            setHighlight(null);
+          }}
+        />
       )}
 
       <div className="bottombar">
@@ -217,12 +347,14 @@ function Bars({ levels, hearing, paused }: { levels: Record<Channel, number>; he
 function Notepad({ initial, onSave }: { initial: string; onSave: (text: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Set once on mount; later saves don't reset the cursor.
   useEffect(() => {
     if (ref.current) {
       ref.current.innerText = initial;
       ref.current.focus();
     }
-  }, [initial]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const save = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => ref.current && onSave(ref.current.innerText), 500);
@@ -233,6 +365,8 @@ function Notepad({ initial, onSave }: { initial: string; onSave: (text: string) 
       className="notepad"
       contentEditable
       data-placeholder="Write notes…"
+      role="textbox"
+      aria-multiline="true"
       aria-label="My notes"
       suppressContentEditableWarning
       onInput={save}
@@ -245,15 +379,24 @@ function TranscriptPanel({
   lines,
   interim,
   live,
+  highlight,
   onClose,
 }: {
   lines: Line[];
   interim: Partial<Record<Channel, string>>;
   live: boolean;
+  highlight: Span | null;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [follow, setFollow] = useState(true);
+  const inSpan = (l: Line) => !!highlight && l.start_ms < highlight.end_ms && highlight.start_ms < l.end_ms;
+  // Jump to a note's source.
+  useEffect(() => {
+    if (!highlight) return;
+    setFollow(false);
+    ref.current?.querySelector(".tline--source")?.scrollIntoView({ block: "center" });
+  }, [highlight]);
   // Follow new lines unless the user scrolled up to read.
   useEffect(() => {
     if (follow && ref.current) ref.current.scrollTop = ref.current.scrollHeight;
@@ -279,7 +422,7 @@ function TranscriptPanel({
           <p className="muted">{live ? "Listening…" : "No transcript yet."}</p>
         )}
         {lines.map((l, i) => (
-          <p key={i} className="tline" data-channel={l.channel}>
+          <p key={i} className={inSpan(l) ? "tline tline--source" : "tline"} data-channel={l.channel}>
             <span className="tline__who">{l.channel === "mic" ? "Me" : "Them"}</span>
             {l.text}
           </p>
@@ -293,4 +436,82 @@ function TranscriptPanel({
       </div>
     </section>
   );
+}
+
+/** Notes as they stream in, with source tags hidden. */
+function Streaming({ text }: { text: string }) {
+  const shown = stripTags(text);
+  return (
+    <div className="enhanced__streaming">
+      {shown ? shown.split("\n").filter((l) => l.trim()).map((l, i) => <Markdownish key={i} text={l} ai />) : (
+        <p className="muted">Writing notes…</p>
+      )}
+    </div>
+  );
+}
+
+function kindOf(text: string): { kind: "h" | "li" | "p"; body: string; indent: number } {
+  const indent = Math.min(3, Math.floor((text.length - text.trimStart().length) / 2));
+  const t = text.trim();
+  if (/^#{1,6}\s/.test(t)) return { kind: "h", body: t.replace(/^#{1,6}\s+/, ""), indent: 0 };
+  if (/^[-*•]\s/.test(t)) return { kind: "li", body: t.replace(/^[-*•]\s+/, ""), indent };
+  return { kind: "p", body: t, indent: 0 };
+}
+
+function Markdownish({ text, ai }: { text: string; ai: boolean }) {
+  const { kind, body, indent } = kindOf(text);
+  const cls = `nb nb--${kind}${ai ? " nb--ai" : ""}`;
+  return (
+    <div className={cls} style={indent ? { marginLeft: indent * 18 } : undefined}>
+      {body.replace(/\*\*/g, "")}
+    </div>
+  );
+}
+
+/** One enhanced line: editable, grey if AI-written, with its sources. */
+function Block({
+  block,
+  onEdit,
+  onSource,
+}: {
+  block: NoteBlock;
+  onEdit: (text: string) => void;
+  onSource: (s: SourceRef) => void;
+}) {
+  const { kind, body, indent } = kindOf(block.text);
+  const prefix = block.text.slice(0, block.text.length - block.text.trimStart().length) +
+    (kind === "h" ? block.text.trim().match(/^#{1,6}\s+/)![0] : kind === "li" ? block.text.trim().match(/^[-*•]\s+/)![0] : "");
+  return (
+    <div
+      className={`nb nb--${kind}${block.ai_generated ? " nb--ai" : ""}`}
+      style={indent ? { marginLeft: indent * 18 } : undefined}
+      data-ai={block.ai_generated}
+    >
+      <span
+        className="nb__text"
+        contentEditable
+        suppressContentEditableWarning
+        onBlur={(e) => onEdit(prefix + (e.currentTarget.textContent ?? "").trim())}
+      >
+        {body}
+      </span>
+      {block.sources.length > 0 && (
+        <button
+          className="nb__source"
+          title={block.sources.map(sourceLabel).join(", ")}
+          aria-label={`Source: ${sourceLabel(block.sources[0])}`}
+          onClick={() => onSource(block.sources[0])}
+        >
+          {block.sources[0].kind === "transcript" ? "↗" : "✎"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function sourceLabel(s: SourceRef): string {
+  if (s.kind === "raw_note") return `my note, line ${s.line + 1}`;
+  const m = Math.floor(s.start_ms / 60_000);
+  const sec = Math.floor((s.start_ms % 60_000) / 1000);
+  return `transcript at ${m}:${String(sec).padStart(2, "0")}`;
 }
