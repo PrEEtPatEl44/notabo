@@ -9,6 +9,7 @@ license = "UNLICENSED"
 publish = false
 
 [workspace.dependencies]
+porridge-audio = { path = "crates/porridge-audio" }
 porridge-core = { path = "crates/porridge-core" }
 porridge-store = { path = "crates/porridge-store" }
 porridge-stt = { path = "crates/porridge-stt" }
