@@ -1,5 +1,6 @@
 mod commands;
 mod connection;
+mod google_sign_in;
 mod secrets;
 mod settings;
 
@@ -23,9 +24,9 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::app_status,
         commands::get_settings,
         commands::save_settings,
-        commands::set_device_token,
-        commands::clear_device_token,
         commands::test_connection,
+        commands::sign_in_with_google,
+        commands::sign_out,
     ])
 }
 

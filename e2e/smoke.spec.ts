@@ -39,7 +39,7 @@ test("new note opens the note page with the live pill", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Transcribing" })).toHaveAttribute("aria-pressed", "true");
 });
 
-test("settings: connect a server, save a token, test the connection", async ({ page }) => {
+test("settings: connect a server, sign in with Google, test the connection", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Open Settings" }).click();
@@ -65,20 +65,28 @@ test("settings: connect a server, save a token, test the connection", async ({ p
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
 
-  // The token is write-only: after saving, the field is replaced by a status.
-  await page.getByLabel("Device token").fill("pdt_example");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Saved in the Keychain")).toBeVisible();
+  // Before signing in, the test says what's missing.
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await expect(results).toContainText("Sign in to use it");
+
+  // Sign in with Google (the mock backend stands in for the browser round trip).
+  await page.getByRole("button", { name: "Sign in with Google" }).click();
+  await expect(page.getByText("Signed in as")).toContainText("you@example.com");
   await expect(page.locator("input[type=password]")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Test connection" }).click();
-  await expect(results).toContainText("Connected; this device is recognised");
+  await expect(results).toContainText("Connected and signed in");
   await expect(results).toContainText("Deepgram key works");
   await expect(results).toContainText("OpenRouter key works");
 
   // Home no longer asks to connect.
   await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Home" }).click();
   await expect(page.getByText("Connect your Porridge server")).toHaveCount(0);
+
+  // Signing out brings the button back.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
