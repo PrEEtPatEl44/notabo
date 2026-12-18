@@ -1,17 +1,26 @@
 import { useState } from "react";
 import { Sidebar, type Route } from "./components/Sidebar";
+import { HomeIcon } from "./components/icons";
 import { HomePage } from "./pages/HomePage";
 import { NotePage } from "./pages/NotePage";
 import { Placeholder } from "./pages/Placeholder";
 
 export default function App() {
   const [route, setRoute] = useState<Route>("home");
+  // The note page is full width, like Granola: no sidebar, a back pill to Home.
+  const focus = route === "note";
 
   return (
-    <div className="shell">
-      <Sidebar route={route} onNavigate={setRoute} />
+    <div className={focus ? "shell shell--focus" : "shell"}>
+      {!focus && <Sidebar route={route} onNavigate={setRoute} />}
       <main className="main">
-        <div className="main__titlebar" data-tauri-drag-region />
+        <div className="main__titlebar" data-tauri-drag-region>
+          {focus && (
+            <button className="backpill" onClick={() => setRoute("home")} aria-label="Back to Home">
+              ‹ <HomeIcon />
+            </button>
+          )}
+        </div>
         {route === "home" && <HomePage onNewNote={() => setRoute("note")} />}
         {route === "note" && <NotePage />}
         {route === "customer-calls" && (
