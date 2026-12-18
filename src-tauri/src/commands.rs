@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use porridge_core::{Meeting, MeetingId, TranscriptSegment};
 use porridge_store::{MeetingRecord, MeetingSummary, SearchHit, Store};
 use serde::Serialize;
-use tauri::State;
+use tauri::{Manager, State};
 
 use crate::connection::{self, ConnectionReport};
 use crate::secrets::Secrets;
@@ -29,6 +29,18 @@ impl Db {
     pub fn error(&self) -> Option<&str> {
         self.store.as_ref().err().map(String::as_str)
     }
+
+    /// Runs `f` on the store (for code outside a command, e.g. the recorder).
+    pub fn run<T>(&self, f: impl FnOnce(&Store) -> porridge_store::Result<T>) -> Result<T> {
+        let store = match &self.store {
+            Ok(store) => store,
+            Err(e) => return Err(format!("The local database couldn't be opened: {e}")),
+        };
+        let store = store
+            .lock()
+            .map_err(|_| "the database is unavailable".to_string())?;
+        f(&store).map_err(|e| e.to_string())
+    }
 }
 
 /// Values from `.env` in dev builds only (`PORRIDGE_SERVER_URL`,
@@ -42,14 +54,7 @@ pub struct DevEnv {
 type Result<T> = std::result::Result<T, String>;
 
 fn with<T>(db: &State<'_, Db>, f: impl FnOnce(&Store) -> porridge_store::Result<T>) -> Result<T> {
-    let store = match &db.store {
-        Ok(store) => store,
-        Err(e) => return Err(format!("The local database couldn't be opened: {e}")),
-    };
-    let store = store
-        .lock()
-        .map_err(|_| "the database is unavailable".to_string())?;
-    f(&store).map_err(|e| e.to_string())
+    db.run(f)
 }
 
 #[tauri::command]
@@ -265,4 +270,196 @@ pub async fn test_connection(
         set_signed_in_email(&db, "")?;
     }
     Ok(report)
+}
+
+// ---------- recording ----------
+
+/// The live recording, if any. `active` mirrors it for sync callers (the
+/// window-close handler).
+#[derive(Default)]
+pub struct Recorder {
+    session: tokio::sync::Mutex<Option<crate::recording::Session>>,
+    pub active: std::sync::atomic::AtomicBool,
+}
+
+#[derive(Serialize)]
+pub struct RecordingStatus {
+    pub meeting_id: MeetingId,
+    pub paused: bool,
+    /// Seconds since recording started.
+    pub elapsed_secs: u64,
+}
+
+fn emit_live<R: tauri::Runtime>(app: &tauri::AppHandle<R>, event: &crate::recording::LiveEvent) {
+    use tauri::Emitter;
+    let _ = app.emit("recording", event);
+}
+
+/// Starts recording `id`: the mic as "Me" and system audio as "Them",
+/// transcribed through the user's Porridge server.
+#[tauri::command]
+pub async fn start_recording<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    db: State<'_, Db>,
+    secrets: State<'_, Secrets>,
+    dev: State<'_, DevEnv>,
+    recorder: State<'_, Recorder>,
+    id: MeetingId,
+) -> Result<()> {
+    use crate::recording::{Session, Source};
+    use porridge_stt::deepgram::{DeepgramConfig, DeepgramProvider};
+    use porridge_stt::token::ServerTokenSource;
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+
+    let mut slot = recorder.session.lock().await;
+    if let Some(current) = slot.as_ref() {
+        return Err(if current.meeting_id == id {
+            "This note is already recording".into()
+        } else {
+            "Another note is recording. Stop it first.".into()
+        });
+    }
+    if with(&db, |s| s.get_meeting(id))?.is_none() {
+        return Err("This note no longer exists".into());
+    }
+    let settings = load_settings(&db);
+    let Some(url) = effective_url(&settings, &dev) else {
+        return Err("Connect your Porridge server in Settings first".into());
+    };
+    let Some(token) = effective_token(&secrets, &dev)? else {
+        return Err("Sign in to your Porridge server in Settings first".into());
+    };
+    if settings.transcription.provider != crate::settings::TranscriptionProvider::Deepgram {
+        return Err("Only Deepgram transcription is available so far".into());
+    }
+    let mut config =
+        DeepgramConfig::with_token_source(Arc::new(ServerTokenSource::deepgram(&url, token)));
+    config.model = settings.transcription.model.clone();
+    config.language =
+        Some(settings.transcription.language.clone()).filter(|l| !l.is_empty() && l != "multi");
+    let provider = Arc::new(DeepgramProvider::new(config));
+
+    let mut mic = porridge_audio::mic::start().map_err(|e| format!("Microphone: {e}"))?;
+    // The capture handle stays alive as the source's guard; its chunks are
+    // moved out to be read.
+    let chunks = std::mem::replace(&mut mic.chunks, tokio::sync::mpsc::channel(1).1);
+    let mut sources = vec![Source {
+        channel: porridge_core::Channel::Mic,
+        chunks,
+        guard: Box::new(mic),
+    }];
+    #[cfg(target_os = "macos")]
+    match porridge_audio::system::start() {
+        Ok(mut sys) => {
+            let chunks = std::mem::replace(&mut sys.chunks, tokio::sync::mpsc::channel(1).1);
+            sources.push(Source {
+                channel: porridge_core::Channel::System,
+                chunks,
+                guard: Box::new(sys),
+            });
+        }
+        Err(e) => emit_live(
+            &app,
+            &crate::recording::LiveEvent::Warning {
+                message: Some(format!(
+                    "Only your microphone is being transcribed: system audio isn't available ({e})."
+                )),
+            },
+        ),
+    }
+
+    // Resuming a note continues its timeline after what's already saved.
+    let offset_ms = with(&db, |s| s.transcript(id))?
+        .iter()
+        .map(|seg| seg.end_ms)
+        .max()
+        .map_or(0, |end| end + 1_000);
+    let save_app = app.clone();
+    let sink_app = app.clone();
+    let fail_app = app.clone();
+    let session = Session::start(
+        id,
+        offset_ms,
+        sources,
+        provider,
+        Arc::new(move |seg| {
+            if let Err(e) = save_app.state::<Db>().run(|s| s.append_segment(seg)) {
+                tracing_error(&e);
+            }
+        }),
+        Arc::new(move |e| emit_live(&sink_app, &e)),
+        // The provider gave up or the capture died: stop cleanly so the
+        // pill, menu-bar icon and close behaviour don't claim it's live.
+        Arc::new(move || {
+            let app = fail_app.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = stop_session(&app).await;
+            });
+        }),
+    )
+    .await?;
+    *slot = Some(session);
+    recorder.active.store(true, Ordering::Relaxed);
+    crate::tray::set_recording(&app, true);
+    Ok(())
+}
+
+fn tracing_error(e: &str) {
+    eprintln!("porridge: couldn't save a transcript segment: {e}");
+}
+
+#[tauri::command]
+pub async fn pause_recording(recorder: State<'_, Recorder>, paused: bool) -> Result<()> {
+    match recorder.session.lock().await.as_ref() {
+        Some(s) => {
+            s.set_paused(paused);
+            Ok(())
+        }
+        None => Err("Nothing is recording".into()),
+    }
+}
+
+/// Stops the recording and marks the meeting ended. Returns its id.
+pub async fn stop_session<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<MeetingId> {
+    let recorder = app.state::<Recorder>();
+    let session = recorder.session.lock().await.take();
+    let Some(session) = session else {
+        return Err("Nothing is recording".into());
+    };
+    recorder
+        .active
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    crate::tray::set_recording(app, false);
+    let id = session.meeting_id;
+    session.stop().await;
+    app.state::<Db>()
+        .run(|s| s.end_meeting(id, chrono::Utc::now()))?;
+    Ok(id)
+}
+
+#[tauri::command]
+pub async fn stop_recording<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<()> {
+    stop_session(&app).await.map(|_| ())
+}
+
+/// "Started by mistake? Discard": stops and moves the note to the trash.
+#[tauri::command]
+pub async fn discard_recording<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<()> {
+    let id = stop_session(&app).await?;
+    app.state::<Db>().run(|s| s.trash(id))
+}
+
+#[tauri::command]
+pub async fn recording_status(recorder: State<'_, Recorder>) -> Result<Option<RecordingStatus>> {
+    Ok(recorder
+        .session
+        .lock()
+        .await
+        .as_ref()
+        .map(|s| RecordingStatus {
+            meeting_id: s.meeting_id,
+            paused: s.is_paused(),
+            elapsed_secs: s.started.elapsed().as_secs(),
+        }))
 }
