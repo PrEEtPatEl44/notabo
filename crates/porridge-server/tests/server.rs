@@ -276,3 +276,152 @@ async fn upstream_errors_pass_through_with_status() {
     assert_eq!(resp.status(), 402);
     assert!(resp.text().await.unwrap().contains("no credits"));
 }
+
+/// Mock OpenRouter `/key`: answers `status`, with credit left when 200.
+async fn mock_openrouter_key(status: StatusCode, seen: Arc<Mutex<Seen>>) -> String {
+    spawn(Router::new().route(
+        "/key",
+        axum::routing::get(move |headers: HeaderMap| {
+            let seen = seen.clone();
+            async move {
+                seen.lock()
+                    .unwrap()
+                    .auth
+                    .push(headers["authorization"].to_str().unwrap().to_string());
+                if status.is_success() {
+                    Ok(Json(
+                        json!({ "data": { "limit_remaining": 4.5, "label": "x" } }),
+                    ))
+                } else {
+                    Err(status)
+                }
+            }
+        }),
+    ))
+    .await
+}
+
+async fn check(url: &str, device: Option<&str>) -> (StatusCode, Value) {
+    let mut req = reqwest::Client::new().get(format!("{url}/v1/providers/check"));
+    if let Some(d) = device {
+        req = req.bearer_auth(d);
+    }
+    let resp = req.send().await.unwrap();
+    let status = StatusCode::from_u16(resp.status().as_u16()).unwrap();
+    (status, resp.json().await.unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn provider_check_reports_both_keys_working() {
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let dg = mock_deepgram(StatusCode::OK, seen.clone()).await;
+    let or = mock_openrouter_key(StatusCode::OK, seen.clone()).await;
+    let url = server(config(&dg, &or)).await;
+
+    let (status, body) = check(&url, Some(DEVICE)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["deepgram"]["ok"], true, "{body}");
+    assert_eq!(body["openrouter"]["ok"], true, "{body}");
+    assert!(
+        body["openrouter"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("$4.50")
+    );
+
+    let s = seen.lock().unwrap();
+    assert!(s.auth.contains(&"Token dg-server-key".to_string()));
+    assert!(s.auth.contains(&"Bearer or-server-key".to_string()));
+    assert!(
+        s.bodies.iter().any(|b| b.contains("\"ttl_seconds\":30")),
+        "the check uses a short token"
+    );
+    // The response never contains the keys or the issued token.
+    let text = body.to_string();
+    assert!(!text.contains("dg-server-key") && !text.contains("or-server-key"));
+    assert!(!text.contains("dg-jwt"));
+}
+
+#[tokio::test]
+async fn provider_check_explains_each_failure() {
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let dg = mock_deepgram(StatusCode::FORBIDDEN, seen.clone()).await;
+    let or = mock_openrouter_key(StatusCode::UNAUTHORIZED, seen.clone()).await;
+    let url = server(config(&dg, &or)).await;
+
+    let (status, body) = check(&url, Some(DEVICE)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["deepgram"]["ok"], false);
+    assert!(
+        body["deepgram"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Member role")
+    );
+    assert_eq!(body["openrouter"]["ok"], false);
+    assert!(
+        body["openrouter"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("rejected")
+    );
+
+    // Missing keys and unreachable upstreams are reported, not errors.
+    let mut cfg = config("http://127.0.0.1:9", "http://127.0.0.1:9");
+    cfg.openrouter_api_key = None;
+    let url = server(cfg).await;
+    let (_, body) = check(&url, Some(DEVICE)).await;
+    assert!(
+        body["deepgram"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("unreachable")
+    );
+    assert!(
+        body["openrouter"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("not configured")
+    );
+}
+
+#[tokio::test]
+async fn provider_check_requires_a_known_device() {
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let dg = mock_deepgram(StatusCode::OK, seen.clone()).await;
+    let url = server(config(&dg, &dg)).await;
+    assert_eq!(check(&url, None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        check(&url, Some("pdt_wrong")).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert!(
+        seen.lock().unwrap().auth.is_empty(),
+        "no upstream call without auth"
+    );
+}
+
+#[tokio::test]
+async fn invalid_deepgram_key_is_not_configured() {
+    // Deepgram answers 400 "Invalid credentials" for a bad key on /v1/auth/grant.
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let dg = mock_deepgram(StatusCode::BAD_REQUEST, seen.clone()).await;
+    let url = server(config(&dg, &dg)).await;
+    let resp = reqwest::Client::new()
+        .post(format!("{url}/v1/stt/deepgram/token"))
+        .bearer_auth(DEVICE)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 503);
+    let body: Value = resp.json().await.unwrap();
+    assert_eq!(body["code"], "not_configured");
+    assert!(body["error"].as_str().unwrap().contains("rejected"));
+    let (_, body) = check(&url, Some(DEVICE)).await;
+    assert!(
+        body["deepgram"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("rejected")
+    );
+}
