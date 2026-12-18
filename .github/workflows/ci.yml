@@ -31,7 +31,11 @@ jobs:
           node-version: 22
           cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: cargo check -p porridge
+      - run: cargo clippy -p porridge --all-targets -- -D warnings
+      # Includes the contract test between src/lib/store.ts and the Rust commands.
+      - run: cargo test -p porridge
