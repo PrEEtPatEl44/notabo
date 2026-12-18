@@ -79,7 +79,7 @@ impl TokenSource for ServerTokenSource {
         let status = resp.status();
         if status == reqwest::StatusCode::UNAUTHORIZED {
             return Err(SttError::NotConfigured(
-                "the Porridge server rejected this device token".into(),
+                "your Porridge sign-in expired or was revoked; sign in again in Settings".into(),
             ));
         }
         if !status.is_success() {
