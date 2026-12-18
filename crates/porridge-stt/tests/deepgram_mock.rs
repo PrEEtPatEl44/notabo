@@ -26,6 +26,7 @@ fn final_result(start: f64, duration: f64, text: &str) -> String {
 fn config(addr: std::net::SocketAddr) -> DeepgramConfig {
     let mut cfg = DeepgramConfig::new("test-key");
     cfg.url = format!("ws://{addr}/v1/listen");
+    cfg.reconnect_backoff = vec![Duration::from_millis(20); 3];
     cfg
 }
 
@@ -81,13 +82,20 @@ async fn reconnects_and_replays_unconfirmed_audio() {
     for _ in 0..10 {
         audio.send(vec![0i16; 1_600]).await.unwrap();
     }
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    // Wait for connection 1's result instead of sleeping. Wherever the next
+    // 0.5 s lands (old socket, offline buffer, new socket), connection 2 must
+    // end up with exactly the unconfirmed 1 s.
+    let first = tokio::time::timeout(Duration::from_secs(10), events.recv())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
     for _ in 0..5 {
         audio.send(vec![0i16; 1_600]).await.unwrap();
     }
     drop(audio);
 
-    let mut got = Vec::new();
+    let mut got = vec![first];
     while let Some(e) = tokio::time::timeout(Duration::from_secs(10), events.recv())
         .await
         .unwrap()
@@ -126,6 +134,101 @@ async fn rejected_key_is_fatal_not_retried() {
         .unwrap();
     assert!(
         matches!(first, Some(Err(SttError::NotConfigured(_)))),
+        "{first:?}"
+    );
+}
+
+/// A long meeting with many short blips must keep going: each connection that
+/// delivered results resets the failure count (3 retries allowed here, 8 drops).
+#[tokio::test]
+async fn recovered_drops_never_exhaust_retries() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    const DROPS: usize = 8;
+    tokio::spawn(async move {
+        for i in 0..=DROPS {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            // Wait for some audio, answer with one final, then drop (except last).
+            while let Some(Ok(m)) = ws.next().await {
+                if matches!(m, Message::Binary(_)) {
+                    break;
+                }
+            }
+            ws.send(Message::Text(
+                final_result(0.0, 0.1, &format!("part {i}")).into(),
+            ))
+            .await
+            .unwrap();
+            if i < DROPS {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                drop(ws);
+            } else {
+                while let Some(Ok(m)) = ws.next().await {
+                    if matches!(&m, Message::Text(t) if t.contains("CloseStream")) {
+                        let _ = ws.close(None).await;
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
+    let provider = DeepgramProvider::new(config(addr));
+    let (audio, mut events) = provider.start_stream(Channel::Mic).await.unwrap();
+    let feeder = tokio::spawn(async move {
+        for _ in 0..200 {
+            if audio.send(vec![0i16; 160]).await.is_err() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    });
+
+    let mut texts = Vec::new();
+    while let Some(e) = tokio::time::timeout(Duration::from_secs(15), events.recv())
+        .await
+        .unwrap()
+    {
+        texts.push(e.expect("no give-up error expected").text);
+    }
+    feeder.await.unwrap();
+    assert_eq!(texts.len(), DROPS + 1, "{texts:?}");
+    assert_eq!(texts.last().unwrap(), &format!("part {DROPS}"));
+}
+
+/// A server that accepts and immediately drops, never sending results, must
+/// not be retried forever.
+#[tokio::test]
+async fn accept_then_drop_gives_up() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let Ok((tcp, _)) = listener.accept().await else {
+                return;
+            };
+            if let Ok(ws) = tokio_tungstenite::accept_async(tcp).await {
+                drop(ws);
+            }
+        }
+    });
+
+    let provider = DeepgramProvider::new(config(addr));
+    let (audio, mut events) = provider.start_stream(Channel::Mic).await.unwrap();
+    let _keep = tokio::spawn(async move {
+        loop {
+            if audio.send(vec![0i16; 160]).await.is_err() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    });
+    let first = tokio::time::timeout(Duration::from_secs(10), events.recv())
+        .await
+        .unwrap();
+    assert!(
+        matches!(first, Some(Err(SttError::Connection(_)))),
         "{first:?}"
     );
 }
