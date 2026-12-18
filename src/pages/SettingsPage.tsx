@@ -219,6 +219,8 @@ function ServerSection({
     setReport(null);
     try {
       setReport(await settingsApi.testConnection());
+      // The test forgets a revoked sign-in; refresh the Account row.
+      await onTokenChanged();
     } finally {
       setBusy(false);
     }

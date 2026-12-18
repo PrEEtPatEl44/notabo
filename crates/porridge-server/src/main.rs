@@ -51,6 +51,12 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
             "no device tokens and no Google sign-in configured: every authenticated route will answer 401"
         );
     }
+    if !config.devices.is_empty() && config.google.is_some() {
+        tracing::warn!(
+            devices = config.devices.len(),
+            "device tokens are configured alongside Google sign-in: they bypass the email allowlist"
+        );
+    }
     tracing::info!(
         deepgram = config.deepgram_api_key.is_some(),
         openrouter = config.openrouter_api_key.is_some(),
