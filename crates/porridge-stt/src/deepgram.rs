@@ -29,7 +29,8 @@ pub const DEFAULT_MODEL: &str = "nova-3";
 const KEEPALIVE_EVERY: Duration = Duration::from_secs(5);
 /// Longest stretch of unconfirmed audio kept for replay (2 minutes).
 const MAX_REPLAY_SAMPLES: usize = SAMPLE_RATE_HZ as usize * 120;
-const RECONNECT_BACKOFF_MS: [u64; 6] = [250, 500, 1_000, 2_000, 4_000, 8_000];
+/// Waits between consecutive failed connections; one more failure gives up.
+pub const DEFAULT_RECONNECT_BACKOFF_MS: [u64; 6] = [250, 500, 1_000, 2_000, 4_000, 8_000];
 
 #[derive(Debug, Clone)]
 pub struct DeepgramConfig {
@@ -42,6 +43,8 @@ pub struct DeepgramConfig {
     /// Label speakers. Meant for the system ("Them") channel.
     pub diarize: bool,
     pub url: String,
+    /// Backoff before each consecutive reconnect attempt.
+    pub reconnect_backoff: Vec<Duration>,
 }
 
 impl DeepgramConfig {
@@ -53,6 +56,10 @@ impl DeepgramConfig {
             keyterms: Vec::new(),
             diarize: true,
             url: DEFAULT_URL.into(),
+            reconnect_backoff: DEFAULT_RECONNECT_BACKOFF_MS
+                .iter()
+                .map(|&ms| Duration::from_millis(ms))
+                .collect(),
         }
     }
 
@@ -119,6 +126,9 @@ impl SttProvider for DeepgramProvider {
             audio_rx,
             event_tx,
             replay: ReplayBuffer::default(),
+            healthy: false,
+            backoff: self.config.reconnect_backoff.clone(),
+            audio_closed: false,
         };
         let crash_tx = session.event_tx.clone();
         let task = tokio::spawn(session.run());
@@ -185,20 +195,31 @@ struct Session {
     audio_rx: mpsc::Receiver<Vec<i16>>,
     event_tx: mpsc::Sender<Result<SttEvent, SttError>>,
     replay: ReplayBuffer,
+    /// Set once the current connection has delivered a `Results` message.
+    /// Only a connection that got that far counts as recovered.
+    healthy: bool,
+    backoff: Vec<Duration>,
+    /// The caller dropped the audio sender: no more audio will arrive.
+    audio_closed: bool,
 }
 
 impl Session {
     async fn run(mut self) {
+        // Consecutive failed connections; reset by any connection that worked.
         let mut failures = 0usize;
         loop {
-            match self.connection().await {
+            let ended = self.connection().await;
+            if std::mem::take(&mut self.healthy) {
+                failures = 0;
+            }
+            match ended {
                 Ended::Done => return,
                 Ended::Fatal(err) => {
                     let _ = self.event_tx.send(Err(err)).await;
                     return;
                 }
                 Ended::Dropped(reason) => {
-                    let Some(&backoff) = RECONNECT_BACKOFF_MS.get(failures) else {
+                    let Some(&backoff) = self.backoff.get(failures) else {
                         let _ = self
                             .event_tx
                             .send(Err(SttError::Connection(format!(
@@ -208,25 +229,26 @@ impl Session {
                         return;
                     };
                     failures += 1;
-                    tracing::warn!(channel = ?self.channel, %reason, backoff, "deepgram reconnecting");
+                    tracing::warn!(channel = ?self.channel, %reason, ?backoff, "deepgram reconnecting");
                     // Keep taking audio while waiting, so capture never blocks.
-                    let until = Instant::now() + Duration::from_millis(backoff);
-                    loop {
+                    let until = Instant::now() + backoff;
+                    while !self.audio_closed {
                         tokio::select! {
                             _ = sleep_until(until) => break,
                             chunk = self.audio_rx.recv() => match chunk {
                                 Some(chunk) => self.replay.push(&chunk),
-                                // Ended while offline: nothing more will arrive.
-                                None if self.replay.samples.is_empty() => return,
-                                None => break,
+                                None => self.audio_closed = true,
                             },
                         }
                     }
+                    if self.audio_closed {
+                        // Nothing left to transcribe: done, no reconnect needed.
+                        if self.replay.samples.is_empty() {
+                            return;
+                        }
+                        sleep_until(until).await;
+                    }
                 }
-            }
-            // A connection that got as far as receiving results resets the counter.
-            if self.replay.samples.is_empty() {
-                failures = 0;
             }
         }
     }
@@ -277,7 +299,14 @@ impl Session {
             }
         }
 
-        let mut audio_open = true;
+        let mut audio_open = !self.audio_closed;
+        if !audio_open
+            && let Err(e) = sink
+                .send(Message::Text(r#"{"type":"CloseStream"}"#.into()))
+                .await
+        {
+            return Ended::Dropped(e.to_string());
+        }
         let mut keepalive = Instant::now() + KEEPALIVE_EVERY;
         loop {
             tokio::select! {
@@ -292,6 +321,7 @@ impl Session {
                     None => {
                         // Flush: Deepgram sends the last finals, then closes.
                         audio_open = false;
+                        self.audio_closed = true;
                         if let Err(e) = sink.send(Message::Text(r#"{"type":"CloseStream"}"#.into())).await {
                             return Ended::Dropped(e.to_string());
                         }
@@ -306,6 +336,7 @@ impl Session {
                 msg = stream.next() => match msg {
                     Some(Ok(Message::Text(text))) => match parse_message(&text, self.channel, offset_ms) {
                         Parsed::Events { events, final_end_ms } => {
+                            self.healthy = true;
                             if let Some(end_ms) = final_end_ms {
                                 let end_in_conn = end_ms.saturating_sub(offset_ms);
                                 self.replay.confirm_until(offset_samples + end_in_conn * SAMPLE_RATE_HZ as u64 / 1000);
@@ -319,15 +350,17 @@ impl Session {
                         Parsed::Error(message) => return Ended::Fatal(SttError::Provider(message)),
                         Parsed::Ignore => {}
                     },
-                    Some(Ok(Message::Close(_))) | None if !audio_open => return Ended::Done,
+                    // After CloseStream, Deepgram sends the last finals and a close frame.
+                    Some(Ok(Message::Close(_))) if !audio_open => return Ended::Done,
                     Some(Ok(Message::Close(frame))) => {
-                        return Ended::Dropped(frame.map(|f| f.reason.to_string()).unwrap_or_else(|| "closed".into()));
+                        return Ended::Dropped(
+                            frame.map(|f| f.reason.to_string()).unwrap_or_else(|| "closed".into()),
+                        );
                     }
                     Some(Ok(_)) => {}
-                    Some(Err(e)) if !audio_open => {
-                        tracing::debug!(error = %e, "deepgram error after close");
-                        return Ended::Done;
-                    }
+                    // An abrupt end, even while flushing, may lose the last finals:
+                    // reconnect and replay unless everything is already confirmed.
+                    Some(Err(_)) | None if !audio_open && self.replay.samples.is_empty() => return Ended::Done,
                     Some(Err(e)) => return Ended::Dropped(e.to_string()),
                     None => return Ended::Dropped("stream ended".into()),
                 },
