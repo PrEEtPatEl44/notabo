@@ -29,3 +29,7 @@ dist-ssr
 /reference/
 .env
 *.local.md
+
+# Playwright
+test-results/
+playwright-report/

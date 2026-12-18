@@ -1,0 +1,92 @@
+// A fake Rust side for browser-only runs (Playwright, `pnpm dev:mock`).
+// Loaded only when VITE_MOCK_BACKEND is set; production builds drop it.
+// It mirrors the command names in src/lib/*.ts, which the Rust contract test
+// checks against the real commands.
+import { mockIPC } from "@tauri-apps/api/mocks";
+import type { Meeting, MeetingSummary } from "../lib/store";
+import type { ConnectionReport, Settings } from "../lib/settings";
+
+const meetings: (Meeting & { raw_notes: string; deleted_at: string | null })[] = [];
+let settings: Settings = {
+  server_url: null,
+  transcription: { provider: "deepgram", model: "nova-3", language: "en" },
+  ai: { notes_model: "openai/gpt-6-sol", chat_model: "openai/gpt-6-sol" },
+  consent: { enabled: true, message: "I'm using Porridge to transcribe this meeting and take notes." },
+  detection: { detect_meetings: true, auto_stop: true },
+};
+let deviceToken: string | null = null;
+
+const summary = (m: (typeof meetings)[number]): MeetingSummary => ({
+  id: m.id,
+  title: m.title,
+  started_at: m.started_at,
+  ended_at: m.ended_at,
+  deleted_at: m.deleted_at,
+});
+
+function testConnection(): ConnectionReport {
+  const no = (message: string) => ({ ok: false, message });
+  if (!settings.server_url)
+    return { server: no("No server set. Add your Porridge server URL above."), deepgram: no("Needs a server connection"), openrouter: no("Needs a server connection") };
+  if (!deviceToken)
+    return { server: { ok: true, message: "Server reachable, but no device token is saved" }, deepgram: no("Needs a device token"), openrouter: no("Needs a device token") };
+  return {
+    server: { ok: true, message: "Connected; this device is recognised" },
+    deepgram: { ok: true, message: "Deepgram key works and can issue short-lived tokens" },
+    openrouter: { ok: true, message: "OpenRouter key works ($50.00 credit left on this key)" },
+  };
+}
+
+type Args = Record<string, any>;
+
+export function install() {
+  mockIPC((cmd: string, args?: Args) => {
+    const a = args ?? {};
+    switch (cmd) {
+      case "plugin:app|version":
+        return "0.1.0-mock";
+      case "create_meeting": {
+        const m = {
+          id: crypto.randomUUID(),
+          title: a.title,
+          started_at: new Date().toISOString(),
+          ended_at: null,
+          platform: null,
+          kind: null,
+          calendar_event_id: null,
+          template_id: null,
+          raw_notes: "",
+          deleted_at: null,
+        };
+        meetings.push(m);
+        return m;
+      }
+      case "list_meetings":
+        return meetings.filter((m) => !m.deleted_at).map(summary).reverse().slice(a.offset, a.offset + a.limit);
+      case "list_trash":
+        return meetings.filter((m) => m.deleted_at).map(summary);
+      case "app_status":
+        return { db_error: null, server_connected: Boolean(settings.server_url && deviceToken) };
+      case "get_settings":
+        return { settings, device_token_saved: deviceToken !== null, dev_server_url: null, dev_device_token: false };
+      case "save_settings": {
+        const url: string | null = a.settings.server_url;
+        if (url && !(url.startsWith("https://") || url.startsWith("http://localhost") || url.startsWith("http://127.0.0.1")))
+          throw "The server URL must start with https:// (http:// only for localhost)";
+        settings = a.settings;
+        return null;
+      }
+      case "set_device_token":
+        if (!String(a.token).trim()) throw "The device token is empty";
+        deviceToken = a.token;
+        return null;
+      case "clear_device_token":
+        deviceToken = null;
+        return null;
+      case "test_connection":
+        return testConnection();
+      default:
+        throw `mock backend: unhandled command ${cmd}`;
+    }
+  });
+}

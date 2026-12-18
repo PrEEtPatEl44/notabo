@@ -1,6 +1,14 @@
 import { PlusIcon } from "../components/icons";
 
-export function HomePage({ onNewNote }: { onNewNote: () => void }) {
+export function HomePage({
+  onNewNote,
+  serverConnected,
+  onOpenSettings,
+}: {
+  onNewNote: () => void;
+  serverConnected: boolean;
+  onOpenSettings: () => void;
+}) {
   return (
     <div className="page">
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
@@ -9,6 +17,15 @@ export function HomePage({ onNewNote }: { onNewNote: () => void }) {
           <PlusIcon /> New note
         </button>
       </div>
+
+      {!serverConnected && (
+        <div className="notice">
+          <span>Connect your Porridge server to transcribe meetings and write notes.</span>
+          <button className="btn btn--soft" onClick={onOpenSettings}>
+            Open Settings
+          </button>
+        </div>
+      )}
 
       <h2 className="section-label">Coming up</h2>
       <div className="empty">

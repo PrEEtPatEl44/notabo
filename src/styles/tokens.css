@@ -5,6 +5,9 @@
  * Fonts are the open-source fallbacks only: Inter, IBM Plex Serif, JetBrains Mono.
  */
 :root {
+  /* Native controls (selects, scrollbars) follow the theme. */
+  color-scheme: light dark;
+
   /* Scales */
   --neutral-50: #fcfcf8;
   --neutral-100: #f7f7f2;
