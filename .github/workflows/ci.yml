@@ -39,3 +39,24 @@ jobs:
       - run: cargo clippy -p porridge --all-targets -- -D warnings
       # Includes the contract test between src/lib/store.ts and the Rust commands.
       - run: cargo test -p porridge
+
+  ui:
+    name: UI smoke tests (Playwright, WebKit)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # WebKit is the engine Tauri uses on macOS (WKWebView).
+      - run: pnpm exec playwright install webkit
+      - run: pnpm test:ui --project=webkit
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 7

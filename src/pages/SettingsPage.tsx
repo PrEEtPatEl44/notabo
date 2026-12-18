@@ -1,0 +1,333 @@
+import { useEffect, useRef, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
+import {
+  settingsApi,
+  type Check,
+  type ConnectionReport,
+  type Settings,
+  type SettingsView,
+} from "../lib/settings";
+
+const LANGUAGES: [string, string][] = [
+  ["en", "English"],
+  ["multi", "Detect automatically"],
+  ["es", "Spanish"],
+  ["fr", "French"],
+  ["de", "German"],
+  ["hi", "Hindi"],
+  ["pt", "Portuguese"],
+  ["ja", "Japanese"],
+];
+
+export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
+  const [view, setView] = useState<SettingsView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [version, setVersion] = useState<string>("");
+
+  useEffect(() => {
+    settingsApi.get().then(setView, (e) => setError(String(e)));
+    getVersion().then(setVersion, () => setVersion(""));
+  }, []);
+
+  if (!view) {
+    return (
+      <div className="page">
+        <h1 className="display">Settings</h1>
+        {error && <p className="form-error">{error}</p>}
+      </div>
+    );
+  }
+
+  const s = view.settings;
+  async function save(next: Settings) {
+    setView((v) => (v ? { ...v, settings: next } : v));
+    try {
+      await settingsApi.save(next);
+      setError(null);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 1200);
+      onChanged?.();
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+  const update = (patch: (draft: Settings) => void) => {
+    const next: Settings = structuredClone(s);
+    patch(next);
+    void save(next);
+  };
+
+  return (
+    <div className="page settings">
+      <div className="settings__head">
+        <h1 className="display">Settings</h1>
+        <span className="muted settings__saved" aria-live="polite">
+          {saved ? "Saved" : ""}
+        </span>
+      </div>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+
+      <ServerSection
+        view={view}
+        onUrl={(url) => update((d) => (d.server_url = url || null))}
+        onTokenChanged={async () => {
+          setView(await settingsApi.get());
+          onChanged?.();
+        }}
+      />
+
+      <section className="settings__section">
+        <h2 className="section-label">Transcription</h2>
+        <Field label="Provider">
+          <select
+            value={s.transcription.provider}
+            onChange={(e) =>
+              update((d) => (d.transcription.provider = e.target.value as Settings["transcription"]["provider"]))
+            }
+          >
+            <option value="deepgram">Deepgram (through your server)</option>
+            <option value="openrouter" disabled>
+              OpenRouter (coming soon)
+            </option>
+            <option value="local" disabled>
+              On this Mac (coming soon)
+            </option>
+          </select>
+        </Field>
+        <Field label="Model">
+          <TextInput value={s.transcription.model} onCommit={(v) => update((d) => (d.transcription.model = v || "nova-3"))} />
+        </Field>
+        <Field label="Language">
+          <select value={s.transcription.language} onChange={(e) => update((d) => (d.transcription.language = e.target.value))}>
+            {LANGUAGES.map(([code, name]) => (
+              <option key={code} value={code}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </section>
+
+      <section className="settings__section">
+        <h2 className="section-label">AI models</h2>
+        <p className="muted settings__hint">OpenRouter model IDs, used through your server.</p>
+        <Field label="Notes">
+          <TextInput value={s.ai.notes_model} onCommit={(v) => update((d) => (d.ai.notes_model = v || "openai/gpt-6-sol"))} />
+        </Field>
+        <Field label="Chat">
+          <TextInput value={s.ai.chat_model} onCommit={(v) => update((d) => (d.ai.chat_model = v || "openai/gpt-6-sol"))} />
+        </Field>
+      </section>
+
+      <section className="settings__section">
+        <h2 className="section-label">Consent message</h2>
+        <Toggle
+          label="Post a message in the meeting chat when transcription starts"
+          checked={s.consent.enabled}
+          onChange={(v) => update((d) => (d.consent.enabled = v))}
+        />
+        <textarea
+          className="settings__textarea"
+          rows={2}
+          disabled={!s.consent.enabled}
+          defaultValue={s.consent.message}
+          aria-label="Consent message"
+          onBlur={(e) => {
+            const v = e.target.value.trim();
+            if (v && v !== s.consent.message) update((d) => (d.consent.message = v));
+          }}
+        />
+      </section>
+
+      <section className="settings__section">
+        <h2 className="section-label">Detection</h2>
+        <Toggle
+          label="Notice Zoom and Google Meet calls and offer to take notes"
+          checked={s.detection.detect_meetings}
+          onChange={(v) => update((d) => (d.detection.detect_meetings = v))}
+        />
+        <Toggle
+          label="Stop transcribing when the call ends"
+          checked={s.detection.auto_stop}
+          onChange={(v) => update((d) => (d.detection.auto_stop = v))}
+        />
+      </section>
+
+      <section className="settings__section">
+        <h2 className="section-label">About</h2>
+        <p className="muted">Porridge {version && `version ${version}`}</p>
+        <p className="muted settings__hint">
+          Your notes and transcripts are stored on this Mac. Provider keys stay on your server; this Mac only holds a
+          device token, in the Keychain.
+        </p>
+      </section>
+    </div>
+  );
+}
+
+function ServerSection({
+  view,
+  onUrl,
+  onTokenChanged,
+}: {
+  view: SettingsView;
+  onUrl: (url: string) => void;
+  onTokenChanged: () => Promise<void>;
+}) {
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [report, setReport] = useState<ConnectionReport | null>(null);
+  const [tokenError, setTokenError] = useState<string | null>(null);
+
+  async function saveToken() {
+    try {
+      await settingsApi.setDeviceToken(token);
+      setToken("");
+      setTokenError(null);
+      await onTokenChanged();
+    } catch (e) {
+      setTokenError(String(e));
+    }
+  }
+
+  async function test() {
+    setBusy(true);
+    setReport(null);
+    try {
+      setReport(await settingsApi.testConnection());
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="settings__section">
+      <h2 className="section-label">Server</h2>
+      <p className="muted settings__hint">
+        Your Porridge server holds the Deepgram and OpenRouter keys. See docs/SELF-HOSTING.md to run one.
+      </p>
+      <Field label="Server URL">
+        <TextInput
+          value={view.settings.server_url ?? ""}
+          placeholder={view.dev_server_url ?? "https://porridge.example.com"}
+          onCommit={onUrl}
+        />
+      </Field>
+      <Field label="Device token">
+        {view.device_token_saved ? (
+          <div className="settings__row">
+            <span className="muted">Saved in the Keychain</span>
+            <button
+              className="btn btn--soft"
+              onClick={async () => {
+                await settingsApi.clearDeviceToken();
+                await onTokenChanged();
+              }}
+            >
+              Remove
+            </button>
+          </div>
+        ) : (
+          <div className="settings__row">
+            <input
+              type="password"
+              className="input"
+              value={token}
+              placeholder={view.dev_device_token ? "Using the token from .env (dev)" : "pdt_…"}
+              autoComplete="off"
+              spellCheck={false}
+              aria-label="Device token"
+              onChange={(e) => setToken(e.target.value)}
+            />
+            <button className="btn btn--soft" disabled={!token.trim()} onClick={saveToken}>
+              Save
+            </button>
+          </div>
+        )}
+      </Field>
+      {tokenError && <p className="form-error">{tokenError}</p>}
+      <div className="settings__row" style={{ marginTop: 12 }}>
+        <button className="btn btn--primary" onClick={test} disabled={busy}>
+          {busy ? "Testing…" : "Test connection"}
+        </button>
+      </div>
+      {report && (
+        <ul className="checks" aria-label="Connection test results">
+          <CheckRow name="Server" check={report.server} />
+          <CheckRow name="Deepgram" check={report.deepgram} />
+          <CheckRow name="OpenRouter" check={report.openrouter} />
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function CheckRow({ name, check }: { name: string; check: Check }) {
+  return (
+    <li className="check" data-ok={check.ok}>
+      <span className="check__dot" aria-hidden />
+      <strong>{name}</strong>
+      <span className="muted">{check.message}</span>
+    </li>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="field">
+      <span className="field__label">{label}</span>
+      <span className="field__control">{children}</span>
+    </label>
+  );
+}
+
+/** Saves when the field loses focus or Enter is pressed, not on every keystroke. */
+function TextInput({
+  value,
+  placeholder,
+  onCommit,
+}: {
+  value: string;
+  placeholder?: string;
+  onCommit: (v: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const last = useRef(value);
+  useEffect(() => {
+    setDraft(value);
+    last.current = value;
+  }, [value]);
+  const commit = () => {
+    const v = draft.trim();
+    if (v !== last.current) {
+      last.current = v;
+      onCommit(v);
+    }
+  };
+  return (
+    <input
+      className="input"
+      value={draft}
+      placeholder={placeholder}
+      spellCheck={false}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
+    />
+  );
+}
+
+function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="toggle">
+      <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span className="toggle__track" aria-hidden />
+      <span>{label}</span>
+    </label>
+  );
+}
