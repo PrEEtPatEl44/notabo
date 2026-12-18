@@ -10,6 +10,8 @@ use porridge_core::{
 use porridge_store::{Store, StoreError};
 use uuid::Uuid;
 
+const LATEST: usize = 2;
+
 fn segment(id: MeetingId, channel: Channel, at: u64, text: &str) -> TranscriptSegment {
     TranscriptSegment {
         meeting_id: id,
@@ -42,11 +44,11 @@ fn migrates_once_and_reopens_without_changes() {
     let path = dir.path().join("porridge.db");
     let id = {
         let store = Store::open(&path).unwrap();
-        assert_eq!(store.schema_version().unwrap(), 1);
+        assert_eq!(store.schema_version().unwrap(), LATEST);
         store.create_meeting("Kept across restarts").unwrap().id
     };
     let store = Store::open(&path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 1);
+    assert_eq!(store.schema_version().unwrap(), LATEST);
     let mode: String = rusqlite::Connection::open(&path)
         .unwrap()
         .query_row("PRAGMA journal_mode", [], |r| r.get(0))
@@ -91,7 +93,7 @@ fn concurrent_first_opens_are_safe() {
         h.join().unwrap();
     }
     let store = Store::open(&*path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 1);
+    assert_eq!(store.schema_version().unwrap(), LATEST);
     assert_eq!(store.list_meetings(10, 0).unwrap().len(), 4);
 }
 
@@ -378,4 +380,42 @@ fn templates_and_recipes_round_trip() {
     let recipes = store.recipes().unwrap();
     assert_eq!(recipes[0].scope, RecipeScope::SingleMeeting);
     assert_eq!(recipes[0].slash_command, "/follow-up");
+}
+
+/// A database written by the first release (schema v1) upgrades in place and
+/// keeps its meetings, transcript and search index.
+#[test]
+fn upgrades_a_v1_database_without_losing_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("porridge.db");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(include_str!("../migrations/0001_initial.sql"))
+            .unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        conn.execute(
+            "INSERT INTO meetings (id, title, started_at, created_at, updated_at)
+             VALUES (?1, 'Old meeting', '2026-12-01T10:00:00.000Z',
+                     '2026-12-01T10:00:00.000Z', '2026-12-01T10:00:00.000Z')",
+            [Uuid::nil().to_string()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO search_index (meeting_id, field, body) VALUES (?1, 'title', 'Old meeting')",
+            [Uuid::nil().to_string()],
+        )
+        .unwrap();
+    }
+
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.schema_version().unwrap(), LATEST);
+    let rec = store.get_meeting(Uuid::nil()).unwrap().unwrap();
+    assert_eq!(rec.meeting.title, "Old meeting");
+    assert_eq!(store.search("old", 5).unwrap().len(), 1);
+
+    // The new settings table works on the upgraded file.
+    assert_eq!(store.setting("app").unwrap(), None);
+    store.set_setting("app", "{\"a\":1}").unwrap();
+    store.set_setting("app", "{\"a\":2}").unwrap();
+    assert_eq!(store.setting("app").unwrap().as_deref(), Some("{\"a\":2}"));
 }
