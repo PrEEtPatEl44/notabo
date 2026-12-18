@@ -7,6 +7,8 @@
 //! - OpenRouter speech-to-text (batch fallback)
 //! - Local on-device model (offline / private mode)
 
+pub mod deepgram;
+
 use async_trait::async_trait;
 use porridge_core::Channel;
 use serde::{Deserialize, Serialize};
@@ -40,7 +42,7 @@ pub enum SttConfig {
 }
 
 /// One transcript update from a provider.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SttEvent {
     pub channel: Channel,
     pub speaker: Option<String>,
