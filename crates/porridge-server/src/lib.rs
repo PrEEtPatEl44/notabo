@@ -7,10 +7,13 @@
 //! - `POST /v1/llm/chat/completions`: forwards an OpenAI-style chat request to
 //!   OpenRouter with the server's key and streams the answer back.
 //! - `GET /healthz`: liveness, no auth.
+//! - `GET /v1/auth/config`, `POST /v1/auth/google`: Sign in with Google (see
+//!   [`auth`]), no auth.
 //!
-//! Clients authenticate with per-device bearer tokens. The server stores only
-//! their SHA-256 hashes, so a leaked config can't be used to sign in, and a
-//! device is revoked by removing its line.
+//! Clients send a bearer token: a session token from signing in with Google
+//! (`pss_…`), or a static device token (`pdt_…`) for tests and headless use.
+//! For device tokens the server stores only SHA-256 hashes, so a leaked config
+//! can't be used to sign in, and a device is revoked by removing its line.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -29,8 +32,11 @@ use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+pub mod auth;
 #[cfg(feature = "aws")]
 pub mod aws;
+
+use auth::GoogleSignIn;
 
 pub const DEFAULT_DEEPGRAM_URL: &str = "https://api.deepgram.com";
 pub const DEFAULT_OPENROUTER_URL: &str = "https://openrouter.ai/api/v1";
@@ -68,6 +74,8 @@ pub struct Config {
     pub deepgram_url: String,
     pub openrouter_url: String,
     pub deepgram_token_ttl: u64,
+    /// Sign in with Google; `None` when not configured.
+    pub google: Option<GoogleSignIn>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -88,6 +96,8 @@ impl Config {
     ///   its routes answer 503 without it).
     /// - `PORRIDGE_DEVICE_TOKENS`: `name:sha256hex` entries, comma-separated.
     ///   Create one with `porridge-server new-device-token <name>`.
+    /// - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PORRIDGE_ALLOWED_EMAILS`,
+    ///   `PORRIDGE_SESSION_SECRET`: Sign in with Google (all or none).
     /// - `DEEPGRAM_URL`, `OPENROUTER_URL`, `DEEPGRAM_TOKEN_TTL_SECONDS`: optional.
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let secret = |name: &str| {
@@ -114,6 +124,7 @@ impl Config {
             deepgram_url: get("DEEPGRAM_URL").unwrap_or_else(|| DEFAULT_DEEPGRAM_URL.into()),
             openrouter_url: get("OPENROUTER_URL").unwrap_or_else(|| DEFAULT_OPENROUTER_URL.into()),
             deepgram_token_ttl: ttl,
+            google: GoogleSignIn::from_lookup(&get)?,
         })
     }
 }
@@ -154,7 +165,8 @@ struct AppState {
     http: reqwest::Client,
 }
 
-/// The authenticated device's name, attached to each request.
+/// Who made the request (a device name or a signed-in email), attached to
+/// each authenticated request.
 #[derive(Clone)]
 struct Device(String);
 
@@ -177,6 +189,8 @@ pub fn app(config: Config) -> Router {
         ));
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
+        .route("/v1/auth/config", get(auth_config))
+        .route("/v1/auth/google", post(google_sign_in))
         .merge(authed)
         .with_state(state)
 }
@@ -209,11 +223,122 @@ async fn require_device(
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .map(str::trim);
-    let Some(name) = token.and_then(|t| state.config.devices.get(&hash_token(t))) else {
-        return error(StatusCode::UNAUTHORIZED, "missing or unknown device token");
+    let who = token.and_then(|t| {
+        if t.starts_with(auth::SESSION_PREFIX) {
+            state
+                .config
+                .google
+                .as_ref()
+                .and_then(|g| g.verify_session(t, auth::now()))
+        } else {
+            state.config.devices.get(&hash_token(t)).cloned()
+        }
+    });
+    let Some(name) = who else {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({
+                "error": "not signed in, or the sign-in expired or was revoked",
+                "code": CODE_SIGNED_OUT,
+            })),
+        )
+            .into_response();
     };
-    req.extensions_mut().insert(Device(name.clone()));
+    req.extensions_mut().insert(Device(name));
     next.run(req).await
+}
+
+/// Code for a 401: the client should sign in again.
+pub const CODE_SIGNED_OUT: &str = "signed_out";
+
+/// Tells the app which Google OAuth client to use, so only the server is
+/// configured.
+async fn auth_config(State(state): State<Arc<AppState>>) -> Response {
+    match &state.config.google {
+        Some(g) => Json(json!({ "google_client_id": g.client_id })).into_response(),
+        None => not_configured("Sign in with Google is not set up on this server"),
+    }
+}
+
+#[derive(Deserialize)]
+struct GoogleSignInRequest {
+    code: String,
+    code_verifier: String,
+    redirect_uri: String,
+}
+
+#[derive(Deserialize)]
+struct GoogleTokenResponse {
+    id_token: String,
+}
+
+/// Finishes Sign in with Google: exchanges the app's authorization code (with
+/// its PKCE verifier) for an ID token, checks it, and issues a session token.
+/// Codes and tokens are never logged.
+async fn google_sign_in(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<GoogleSignInRequest>,
+) -> Response {
+    let Some(google) = &state.config.google else {
+        return not_configured("Sign in with Google is not set up on this server");
+    };
+    if !auth::is_loopback_redirect(&body.redirect_uri) {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "redirect_uri must be a loopback address",
+        );
+    }
+    let resp = state
+        .http
+        .post(&google.token_url)
+        .form(&[
+            ("grant_type", "authorization_code"),
+            ("code", body.code.as_str()),
+            ("code_verifier", body.code_verifier.as_str()),
+            ("redirect_uri", body.redirect_uri.as_str()),
+            ("client_id", google.client_id.as_str()),
+            ("client_secret", google.client_secret.expose()),
+        ])
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await;
+    let resp = match resp {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!(error = %e, "google token endpoint unreachable");
+            return error(StatusCode::BAD_GATEWAY, "Google is unreachable");
+        }
+    };
+    let status = resp.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        tracing::error!("google rejected the server's OAuth client");
+        return not_configured("Google rejected this server's OAuth client ID or secret");
+    }
+    if !status.is_success() {
+        // Usually invalid_grant: a code that expired, was reused, or doesn't
+        // match the verifier or redirect URI.
+        tracing::warn!(%status, "google refused the authorization code");
+        return error(
+            StatusCode::BAD_REQUEST,
+            "Google didn't accept this sign-in; please try again",
+        );
+    }
+    let Ok(tokens) = resp.json::<GoogleTokenResponse>().await else {
+        return error(StatusCode::BAD_GATEWAY, "unexpected response from Google");
+    };
+    let now = auth::now();
+    match auth::check_id_token(&tokens.id_token, google, now) {
+        Ok(email) => {
+            let (token, expires_at) = google.issue_session(&email, now);
+            tracing::info!(%email, "signed in with google");
+            Json(json!({ "token": token, "email": email, "expires_at": expires_at }))
+                .into_response()
+        }
+        Err(why) => {
+            tracing::warn!(?why, "google sign-in refused");
+            error(StatusCode::FORBIDDEN, &why.message())
+        }
+    }
 }
 
 #[derive(Deserialize)]
