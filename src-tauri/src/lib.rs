@@ -1,6 +1,7 @@
 mod commands;
-
-use std::sync::Mutex;
+mod connection;
+mod secrets;
+mod settings;
 
 use porridge_store::Store;
 use tauri::{Manager, Runtime};
@@ -19,6 +20,12 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::restore_meeting,
         commands::list_trash,
         commands::empty_trash,
+        commands::app_status,
+        commands::get_settings,
+        commands::save_settings,
+        commands::set_device_token,
+        commands::clear_device_token,
+        commands::test_connection,
     ])
 }
 
@@ -28,10 +35,18 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             // ~/Library/Application Support/<identifier>/porridge.db on macOS.
-            let dir = app.path().app_data_dir()?;
-            std::fs::create_dir_all(&dir)?;
-            let store = Store::open(dir.join("porridge.db"))?;
-            app.manage::<commands::Db>(Mutex::new(store));
+            // If it can't be opened the app still starts and shows why.
+            let store = app
+                .path()
+                .app_data_dir()
+                .map_err(|e| e.to_string())
+                .and_then(|dir| {
+                    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                    Store::open(dir.join("porridge.db")).map_err(|e| e.to_string())
+                });
+            app.manage(commands::Db::new(store));
+            app.manage(secret_store());
+            app.manage(dev_env());
             Ok(())
         })
         .run(tauri::generate_context!())
@@ -40,3 +55,32 @@ pub fn run() {
 
 #[cfg(test)]
 mod contract_tests;
+
+fn secret_store() -> secrets::Secrets {
+    #[cfg(target_os = "macos")]
+    return Box::new(secrets::Keychain::device_token());
+    #[cfg(not(target_os = "macos"))]
+    return Box::new(secrets::Memory::default());
+}
+
+/// Dev builds read `PORRIDGE_SERVER_URL` and `PORRIDGE_DEVICE_TOKEN` from the
+/// repo's `.env`. Release builds never do.
+fn dev_env() -> commands::DevEnv {
+    if !cfg!(debug_assertions) {
+        return commands::DevEnv::default();
+    }
+    let env_file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.env");
+    let vars: std::collections::HashMap<String, String> = dotenvy::from_path_iter(env_file)
+        .map(|it| it.filter_map(Result::ok).collect())
+        .unwrap_or_default();
+    let get = |k: &str| {
+        std::env::var(k)
+            .ok()
+            .or_else(|| vars.get(k).cloned())
+            .filter(|v| !v.trim().is_empty())
+    };
+    commands::DevEnv {
+        server_url: get("PORRIDGE_SERVER_URL"),
+        device_token: get("PORRIDGE_DEVICE_TOKEN"),
+    }
+}

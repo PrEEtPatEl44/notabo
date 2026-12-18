@@ -1,10 +1,8 @@
-//! Contract test between `src/lib/store.ts` and the Rust commands: every
-//! `invoke("command", { args })` in store.ts is sent, with exactly those
+//! Contract test between the TypeScript wrappers (`src/lib/*.ts`) and the Rust
+//! commands: every `invoke("command", { args })` in them is sent, with exactly those
 //! argument names, to the real command handlers (Tauri mock runtime, in-memory
 //! store). A renamed command or argument on either side fails here instead of
 //! only in the built app.
-
-use std::sync::Mutex;
 
 use porridge_store::Store;
 use serde_json::{Value, json};
@@ -15,13 +13,16 @@ use tauri::test::{
 use tauri::webview::InvokeRequest;
 use tauri::{WebviewWindow, WebviewWindowBuilder};
 
-const STORE_TS: &str = include_str!("../../src/lib/store.ts");
+const WRAPPERS: &[&str] = &[
+    include_str!("../../src/lib/store.ts"),
+    include_str!("../../src/lib/settings.ts"),
+];
 
 /// `(command, argument names)` for each `invoke<…>("command", { a, b })`.
 fn invocations() -> Vec<(String, Vec<String>)> {
-    STORE_TS
-        .split("invoke<")
-        .skip(1)
+    WRAPPERS
+        .iter()
+        .flat_map(|ts| ts.split("invoke<").skip(1))
         .map(|rest| {
             let call = &rest[rest.find("(\"").expect("invoke(\"command\"") + 2..];
             let cmd = call[..call.find('"').unwrap()].to_string();
@@ -41,7 +42,11 @@ fn invocations() -> Vec<(String, Vec<String>)> {
 
 fn app() -> (tauri::App<MockRuntime>, WebviewWindow<MockRuntime>) {
     let app = super::with_commands(mock_builder())
-        .manage::<super::commands::Db>(Mutex::new(Store::open_in_memory().unwrap()))
+        .manage(super::commands::Db::new(Ok(
+            Store::open_in_memory().unwrap()
+        )))
+        .manage::<super::secrets::Secrets>(Box::new(super::secrets::Memory::default()))
+        .manage(super::commands::DevEnv::default())
         .build(mock_context(noop_assets()))
         .unwrap();
     let webview = WebviewWindowBuilder::new(&app, "main", Default::default())
@@ -66,7 +71,7 @@ fn call(webview: &WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Result<
 #[test]
 fn store_ts_matches_the_rust_commands() {
     let calls = invocations();
-    assert!(calls.len() >= 11, "parsed only {calls:?}");
+    assert!(calls.len() >= 17, "parsed only {calls:?}");
     let (_app, webview) = app();
 
     // Create first, so commands that take an id have a real one.
@@ -77,7 +82,10 @@ fn store_ts_matches_the_rust_commands() {
     )
     .unwrap();
     let id = created["id"].as_str().unwrap().to_string();
+    let settings = call(&webview, "get_settings", json!({})).unwrap()["settings"].clone();
     let sample = |arg: &str| match arg {
+        "settings" => settings.clone(),
+        "token" => json!("pdt_contract_test"),
         "id" => json!(id),
         "title" => json!("Renamed"),
         "notes" => json!("pricing notes"),
