@@ -22,7 +22,7 @@ variable "image_tag" {
 }
 
 variable "ssm_prefix" {
-  description = "SSM Parameter Store path holding the secrets (deepgram-api-key, openrouter-api-key, device-tokens)."
+  description = "SSM Parameter Store path holding the secrets (deepgram-api-key, openrouter-api-key, google-client-id, google-client-secret, allowed-emails, session-secret, device-tokens)."
   type        = string
   default     = "/porridge"
 }
@@ -39,7 +39,7 @@ variable "timeout_seconds" {
 }
 
 variable "reserved_concurrency" {
-  description = "Cap on concurrent executions, to bound cost if a device token leaks. null = no cap (new accounts often can't reserve any)."
+  description = "Cap on concurrent executions, to bound cost if a session or device token leaks. null = no cap (new accounts often can't reserve any)."
   type        = number
   default     = null
 }

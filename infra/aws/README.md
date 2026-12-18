@@ -6,7 +6,7 @@ What this creates in the `personal` profile's account (us-east-1 by default):
 |---|---|
 | ECR repository `porridge-server` | Holds the server image (keeps the 10 newest) |
 | Lambda function `porridge-server` (arm64, 256 MB) | Runs the image through the Lambda Web Adapter |
-| Function URL (`RESPONSE_STREAM`) | Public HTTPS endpoint; the server checks device tokens itself |
+| Function URL (`RESPONSE_STREAM`) | Public HTTPS endpoint; the server checks sign-in itself |
 | IAM role | Logs, plus read-only access to `/porridge/*` in SSM |
 | CloudWatch log group | 14-day retention |
 
@@ -35,8 +35,11 @@ cd ../..
 # 2. Store the secrets (prompts keep them out of shell history)
 read -rs DG && aws ssm put-parameter --profile personal --name /porridge/deepgram-api-key   --type SecureString --value "$DG" && unset DG
 read -rs OR && aws ssm put-parameter --profile personal --name /porridge/openrouter-api-key --type SecureString --value "$OR" && unset OR
-cargo run -q -p porridge-server -- new-device-token laptop   # keep the token for the app
-aws ssm put-parameter --profile personal --name /porridge/device-tokens --type SecureString --value "laptop:<hash printed above>"
+# Sign in with Google (see docs/SELF-HOSTING.md for the Google Cloud steps)
+read -r  GID && aws ssm put-parameter --profile personal --name /porridge/google-client-id     --type String       --value "$GID" && unset GID
+read -rs GCS && aws ssm put-parameter --profile personal --name /porridge/google-client-secret --type SecureString --value "$GCS" && unset GCS
+aws ssm put-parameter --profile personal --name /porridge/allowed-emails --type String --value "you@example.com"
+aws ssm put-parameter --profile personal --name /porridge/session-secret --type SecureString --value "$(openssl rand -hex 32)"
 
 # 3. Build and push the image (the first build takes several minutes)
 REPO=$(terraform -chdir=infra/aws output -raw ecr_repository_url)
@@ -52,7 +55,7 @@ curl "$(terraform -chdir=infra/aws output -raw server_url)/healthz"   # → ok
 The Deepgram key needs the **Member** role or higher, or token requests fail
 with a 503 that says so.
 
-**Bound the cost of a leaked device token:** create the server's OpenRouter key
+**Bound the cost of a stolen session:** create the server's OpenRouter key
 with a credit limit (OpenRouter supports per-key limits and expiry), and
 consider `-var reserved_concurrency=2` once your account's Lambda concurrency
 quota allows reserving it.
@@ -67,14 +70,21 @@ aws lambda update-function-code --profile personal --function-name porridge-serv
 Secrets are read when a new Lambda instance starts. After changing one in
 SSM, force a fresh start by running `update-function-code` as above.
 
-## Adding or revoking a device
+## Who can sign in
 
-Edit `/porridge/device-tokens` (comma-separated `name:hash` entries), then
-force a fresh start as above.
+Edit `/porridge/allowed-emails` (comma-separated), and the test users in the
+Google Cloud project's **Audience** page, then force a fresh start as above.
+Removing an email also ends that person's current session. Overwriting
+`/porridge/session-secret` signs everyone out.
+
+Static device tokens (tests, headless clients) are optional: put
+`name:hash` entries from `porridge-server new-device-token <name>` in
+`/porridge/device-tokens`.
 
 ## Removing everything
 
 ```sh
 terraform -chdir=infra/aws destroy   # the ECR repo must be empty first
-aws ssm delete-parameters --profile personal --names /porridge/deepgram-api-key /porridge/openrouter-api-key /porridge/device-tokens
+aws ssm delete-parameters --profile personal --names /porridge/deepgram-api-key /porridge/openrouter-api-key \
+  /porridge/google-client-id /porridge/google-client-secret /porridge/allowed-emails /porridge/session-secret /porridge/device-tokens
 ```

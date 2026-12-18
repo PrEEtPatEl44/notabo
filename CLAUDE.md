@@ -11,7 +11,8 @@ Private Granola-style meeting notepad. Rust workspace + Tauri v2 + React/TS.
   images from the Granola bundle. Screenshots stay in git-ignored `reference/`.
 - Code reused from `~/codes/anarlog` (MIT) keeps its license notice.
 - Provider API keys (Deepgram, OpenRouter) live only on `porridge-server`, never on the laptop
-  (see `docs/SELF-HOSTING.md`). The app holds only a revocable device token, in the macOS
+  (see `docs/SELF-HOSTING.md`), and so does the Google OAuth client secret. The app signs in
+  with Google and holds only the server's session token (or a dev device token), in the macOS
   Keychain; never put it in SQLite, files or logs. `.env` is for local dev and tests only.
 - `porridge-server` must stay self-hostable: one Docker image for `docker compose` and AWS
   Lambda (`infra/aws`, profile `personal`). Never deploy with the `work*` AWS profiles.

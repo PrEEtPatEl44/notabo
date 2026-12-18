@@ -1,7 +1,9 @@
 # Self-hosting porridge-server
 
 Porridge's provider keys (Deepgram, OpenRouter) live only on porridge-server.
-The desktop app holds a revocable **device token**, and with it:
+You **sign in with Google** from the app; the server checks your email against
+its allowlist and gives the app a session token (kept in the Keychain). With
+it, the app:
 
 - gets a short-lived Deepgram token (10 minutes by default) for each live
   transcription connection, kept in memory only;
@@ -10,15 +12,35 @@ The desktop app holds a revocable **device token**, and with it:
 
 So no provider key is ever stored on, or recoverable from, a laptop.
 
+## Set up Sign in with Google
+
+Once per server, in the [Google Cloud console](https://console.cloud.google.com/),
+signed in with your own Google account:
+
+1. Create a project (no organisation needed).
+2. **Google Auth Platform › Branding**: app name and support email.
+3. **Audience**: *External*, and leave it in **Testing**. Add only the people
+   who should use the server as **test users**; Google refuses everyone else.
+4. **Clients › Create client › Desktop app**. Copy the client ID and secret
+   into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (the secret is shown only
+   once).
+5. Set `PORRIDGE_ALLOWED_EMAILS` to the same people, and
+   `PORRIDGE_SESSION_SECRET` to `openssl rand -hex 32`.
+
+Only the `openid` and `email` scopes are requested, so Google doesn't need to
+verify the app. Two gates keep others out: Google's test-user list, and the
+server's allowlist.
+
 ## Run with Docker Compose
 
 ```sh
-cp server.env.example server.env      # add DEEPGRAM_API_KEY and OPENROUTER_API_KEY
-docker compose run --rm porridge-server new-device-token laptop
-# put the printed name:hash entry in PORRIDGE_DEVICE_TOKENS in server.env
+cp server.env.example server.env      # add the provider keys and the Google settings
 docker compose up -d --build
 curl localhost:8080/healthz           # → ok
 ```
+
+In the app, set the server URL in Settings › Server and click **Sign in with
+Google**.
 
 Put it behind HTTPS before using it beyond your own machine.
 
@@ -32,10 +54,22 @@ Lambda behind a function URL, with secrets in SSM Parameter Store.
 | Route | Auth | Purpose |
 |---|---|---|
 | `GET /healthz` | none | liveness |
-| `POST /v1/stt/deepgram/token` | device token | `{ "token", "expires_in" }` for Deepgram's live API (`Authorization: Bearer <token>`) |
-| `GET /v1/providers/check` | device token | `{ "deepgram": {ok, message}, "openrouter": {ok, message} }`: checks the server's keys at no cost (used by the app's Test button) |
-| `POST /v1/llm/chat/completions` | device token | OpenAI-style chat request, forwarded to OpenRouter; streams if `"stream": true` |
+| `GET /v1/auth/config` | none | `{ "google_client_id" }` so the app knows which Google client to use |
+| `POST /v1/auth/google` | none | `{ code, code_verifier, redirect_uri }` from the app's PKCE flow → `{ token, email, expires_at }` |
+| `POST /v1/stt/deepgram/token` | session or device token | `{ "token", "expires_in" }` for Deepgram's live API (`Authorization: Bearer <token>`) |
+| `GET /v1/providers/check` | session or device token | `{ "deepgram": {ok, message}, "openrouter": {ok, message} }`: checks the server's keys at no cost (used by the app's Test button) |
+| `POST /v1/llm/chat/completions` | session or device token | OpenAI-style chat request, forwarded to OpenRouter; streams if `"stream": true` |
 
-Device tokens are sent as `Authorization: Bearer pdt_…`. The server stores
-only their SHA-256 hashes (`PORRIDGE_DEVICE_TOKENS=name:hash,...`). Remove an
-entry to revoke that device.
+Tokens are sent as `Authorization: Bearer …`. A 401 answers
+`{ "code": "signed_out" }`: the app asks you to sign in again.
+
+- **Session tokens** (`pss_…`) come from Sign in with Google and last 30 days.
+  They are signed with `PORRIDGE_SESSION_SECRET`, so the server stores no
+  sessions. To revoke one person, remove their email from
+  `PORRIDGE_ALLOWED_EMAILS`; to sign everyone out, change the secret.
+- **Device tokens** (`pdt_…`) are for tests and headless clients. Make one with
+  `porridge-server new-device-token <name>`; the server stores only SHA-256
+  hashes (`PORRIDGE_DEVICE_TOKENS=name:hash,...`). Remove an entry to revoke it.
+
+Sign-in doesn't cap spending: anyone signed in can use the provider keys.
+Give the OpenRouter key a credit limit, and set a budget alert on the host.
