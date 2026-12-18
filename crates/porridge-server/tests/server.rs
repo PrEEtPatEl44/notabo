@@ -174,9 +174,13 @@ async fn deepgram_key_without_member_role_is_explained() {
         .send()
         .await
         .unwrap();
-    assert_eq!(resp.status(), 502);
+    assert_eq!(resp.status(), 503);
     let body: Value = resp.json().await.unwrap();
     assert!(body["error"].as_str().unwrap().contains("Member role"));
+    assert_eq!(
+        body["code"], "not_configured",
+        "clients must not retry this"
+    );
 }
 
 #[tokio::test]
@@ -195,6 +199,8 @@ async fn unconfigured_provider_is_503() {
             .await
             .unwrap();
         assert_eq!(resp.status(), 503, "{path}");
+        let body: Value = resp.json().await.unwrap();
+        assert_eq!(body["code"], "not_configured", "{path}");
     }
 }
 

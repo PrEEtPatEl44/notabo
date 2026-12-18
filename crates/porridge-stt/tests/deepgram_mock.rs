@@ -448,6 +448,43 @@ mod server_tokens {
     }
 
     #[tokio::test]
+    async fn server_misconfiguration_is_not_retried() {
+        let app = Router::new().route(
+            "/v1/stt/deepgram/token",
+            post(|| async {
+                (
+                    axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                    Json(json!({ "error": "key needs the Member role", "code": "not_configured" })),
+                )
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let source = ServerTokenSource::deepgram(&url, "device-1");
+        match source.token(false).await {
+            Err(SttError::NotConfigured(msg)) => assert!(msg.contains("Member role")),
+            other => panic!("expected NotConfigured, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn plain_503_is_retryable() {
+        let app = Router::new().route(
+            "/v1/stt/deepgram/token",
+            post(|| async { axum::http::StatusCode::SERVICE_UNAVAILABLE }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let source = ServerTokenSource::deepgram(&url, "device-1");
+        assert!(matches!(
+            source.token(false).await,
+            Err(SttError::Connection(_))
+        ));
+    }
+
+    #[tokio::test]
     async fn unreachable_server_is_a_connection_error() {
         let source = ServerTokenSource::deepgram("http://127.0.0.1:9", "device-1");
         assert!(matches!(
