@@ -142,6 +142,39 @@ export function install() {
         return meetings.filter((m) => !m.deleted_at).map(summary).reverse().slice(a.offset, a.offset + a.limit);
       case "list_trash":
         return meetings.filter((m) => m.deleted_at).map(summary);
+      case "trash_meeting":
+      case "restore_meeting": {
+        const m = meetings.find((x) => x.id === a.id);
+        if (m) m.deleted_at = cmd === "trash_meeting" ? new Date().toISOString() : null;
+        return null;
+      }
+      case "empty_trash": {
+        const n = meetings.filter((m) => m.deleted_at).length;
+        for (let i = meetings.length - 1; i >= 0; i--) if (meetings[i].deleted_at) meetings.splice(i, 1);
+        return n;
+      }
+      case "search": {
+        // Rough stand-in for FTS5: case-insensitive substring over each field.
+        const q = String(a.query).trim().toLowerCase();
+        if (!q) return [];
+        const hits: { meeting_id: string; field: string; snippet: string }[] = [];
+        const mark = (text: string) => {
+          const i = text.toLowerCase().indexOf(q);
+          return i < 0 ? null : `${text.slice(Math.max(0, i - 30), i)}[${text.slice(i, i + q.length)}]${text.slice(i + q.length, i + q.length + 30)}`;
+        };
+        for (const m of meetings.filter((x) => !x.deleted_at)) {
+          const fields: [string, string][] = [
+            ["title", m.title],
+            ["notes", m.raw_notes],
+            ["transcript", (transcripts[m.id] ?? []).map((t) => t.text).join(" ")],
+          ];
+          for (const [field, text] of fields) {
+            const snippet = mark(text);
+            if (snippet) hits.push({ meeting_id: m.id, field, snippet });
+          }
+        }
+        return hits.slice(0, a.limit);
+      }
       case "app_status":
         return { db_error: null, server_connected: Boolean(settings.server_url && deviceToken) };
       case "get_settings":
