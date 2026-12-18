@@ -22,8 +22,7 @@ input, textarea { font: inherit; color: inherit; }
 
 /* Shell */
 .shell { display: grid; grid-template-columns: var(--sidebar-width) 1fr; height: 100%; }
-.drag { -webkit-app-region: drag; }
-.no-drag { -webkit-app-region: no-drag; }
+/* Window dragging uses Tauri's data-tauri-drag-region attribute (WKWebView ignores -webkit-app-region). */
 
 .sidebar {
   background: var(--bg-sidebar);
