@@ -19,8 +19,8 @@ signed in with your own Google account:
 
 1. Create a project (no organisation needed).
 2. **Google Auth Platform › Branding**: app name and support email.
-3. **Audience**: *External*, and leave it in **Testing**. Add only the people
-   who should use the server as **test users**; Google refuses everyone else.
+3. **Audience**: *External*, and leave it in **Testing**, with the people who
+   should use the server as **test users**.
 4. **Clients › Create client › Desktop app**. Copy the client ID and secret
    into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (the secret is shown only
    once).
@@ -28,8 +28,10 @@ signed in with your own Google account:
    `PORRIDGE_SESSION_SECRET` to `openssl rand -hex 32`.
 
 Only the `openid` and `email` scopes are requested, so Google doesn't need to
-verify the app. Two gates keep others out: Google's test-user list, and the
-server's allowlist.
+verify the app. **`PORRIDGE_ALLOWED_EMAILS` is what keeps others out.** Google
+does not enforce the test-user list for these basic scopes: in a test on
+2026-12-18 another Google account got as far as the server, which refused it
+("… isn't allowed to use this Porridge server") without issuing a session.
 
 ## Run with Docker Compose
 

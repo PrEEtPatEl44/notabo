@@ -72,8 +72,9 @@ SSM, force a fresh start by running `update-function-code` as above.
 
 ## Who can sign in
 
-Edit `/porridge/allowed-emails` (comma-separated), and the test users in the
-Google Cloud project's **Audience** page, then force a fresh start as above.
+Edit `/porridge/allowed-emails` (comma-separated), then force a fresh start
+as above. This allowlist is the gate: Google doesn't enforce its test-user list
+for sign-in-only apps.
 Removing an email also ends that person's current session. Overwriting
 `/porridge/session-secret` signs everyone out.
 
