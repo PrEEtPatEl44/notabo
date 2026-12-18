@@ -3394,13 +3394,16 @@ name = "porridge"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "dotenvy",
+ "getrandom 0.4.4",
  "porridge-core",
  "porridge-store",
  "reqwest",
  "security-framework",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
