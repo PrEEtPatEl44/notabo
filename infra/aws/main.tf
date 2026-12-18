@@ -1,10 +1,6 @@
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
 
-data "aws_kms_alias" "ssm" {
-  name = "alias/aws/ssm"
-}
-
 locals {
   ssm_prefix = trimsuffix(var.ssm_prefix, "/")
   ssm_arn    = "arn:${data.aws_partition.current.partition}:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${local.ssm_prefix}"
@@ -51,24 +47,19 @@ resource "aws_iam_role_policy_attachment" "logs" {
   policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
-# Read-only access to this deployment's secrets, nothing else.
+# Read-only access to this deployment's secrets, nothing else. Decryption
+# needs no KMS statement: the AWS-managed aws/ssm key's policy already lets
+# account principals decrypt through SSM.
 resource "aws_iam_role_policy" "secrets" {
   name = "read-porridge-secrets"
   role = aws_iam_role.server.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Effect   = "Allow"
-        Action   = ["ssm:GetParametersByPath"]
-        Resource = [local.ssm_arn, "${local.ssm_arn}/*"]
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["kms:Decrypt"]
-        Resource = [data.aws_kms_alias.ssm.target_key_arn]
-      },
-    ]
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["ssm:GetParametersByPath"]
+      Resource = [local.ssm_arn, "${local.ssm_arn}/*"]
+    }]
   })
 }
 
