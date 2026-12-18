@@ -16,6 +16,7 @@ use tauri::{WebviewWindow, WebviewWindowBuilder};
 const WRAPPERS: &[&str] = &[
     include_str!("../../src/lib/store.ts"),
     include_str!("../../src/lib/settings.ts"),
+    include_str!("../../src/lib/recording.ts"),
 ];
 
 /// `(command, argument names)` for each `invoke<…>("command", { a, b })`.
@@ -92,6 +93,7 @@ fn store_ts_matches_the_rust_commands() {
         "query" => json!("pricing"),
         "limit" => json!(10),
         "offset" => json!(0),
+        "paused" => json!(true),
         other => panic!("store.ts sends `{other}`: add a sample value for it here"),
     };
 
@@ -105,6 +107,20 @@ fn store_ts_matches_the_rust_commands() {
     let mut calls = calls;
     calls.sort_by_key(|(cmd, _)| order(cmd));
     for (cmd, args) in &calls {
+        // Recording needs a server, a mic and a running session; here each
+        // must fail with a readable message rather than a missing command.
+        if let Some(expect) = match cmd.as_str() {
+            "start_recording" => Some("server"),
+            "pause_recording" | "stop_recording" | "discard_recording" => {
+                Some("Nothing is recording")
+            }
+            _ => None,
+        } {
+            let body = Value::Object(args.iter().map(|a| (a.clone(), sample(a))).collect());
+            let err = call(&webview, cmd, body).unwrap_err();
+            assert!(err.as_str().unwrap().contains(expect), "{cmd}: {err}");
+            continue;
+        }
         if cmd == "sign_in_with_google" {
             // Needs a server and a browser; here it must fail cleanly.
             let err = call(&webview, cmd, json!({})).unwrap_err();

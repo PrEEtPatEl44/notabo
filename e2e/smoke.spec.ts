@@ -30,13 +30,33 @@ test("sidebar navigates between pages", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("new note opens the note page with the live pill", async ({ page }) => {
+test("new note: transcribe live, pause, stop, keep the transcript", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "New note" }).click();
-  await expect(page.getByRole("heading", { name: "New note" })).toBeVisible();
-  const pill = page.getByRole("button", { name: "Start" });
-  await pill.click();
-  await expect(page.getByRole("button", { name: "Transcribing" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue("New note");
+  await page.getByRole("button", { name: "Start transcribing" }).click();
+
+  const transcript = page.getByRole("region", { name: "Transcript" });
+  await expect(transcript.getByText("let's look at the renewal.")).toBeVisible();
+  await expect(transcript.getByText("pricing is my main question.")).toBeVisible();
+  await expect(transcript.locator('.tline[data-channel="system"] .tline__who')).toHaveText("Them");
+  await expect(transcript.locator('.tline[data-channel="mic"] .tline__who')).toHaveText("Me");
+  await expect(page.getByText("Started by mistake?")).toBeVisible();
+
+  await page.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+  await page.getByRole("button", { name: "Resume" }).click();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByRole("button", { name: "Start transcribing" })).toHaveText(/Resume/);
+  await expect(transcript.locator(".tline")).toHaveCount(2);
+});
+
+test("started by mistake: discard moves the note to the trash", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New note" }).click();
+  await page.getByRole("button", { name: "Start transcribing" }).click();
+  await page.getByRole("button", { name: "Discard" }).click();
+  await expect(page.getByText("Note discarded")).toBeVisible();
 });
 
 test("settings: connect a server, sign in with Google, test the connection", async ({ page }) => {
