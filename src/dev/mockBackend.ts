@@ -9,7 +9,7 @@ import type { ConnectionReport, Settings } from "../lib/settings";
 const meetings: (Meeting & { raw_notes: string; deleted_at: string | null })[] = [];
 let settings: Settings = {
   server_url: null,
-  transcription: { provider: "deepgram", model: "nova-3", language: "en" },
+  transcription: { provider: "deepgram", model: "nova-3", language: "en", keep_recordings: false },
   ai: { notes_model: "openai/gpt-6-sol", chat_model: "openai/gpt-6-sol" },
   consent: { enabled: true, message: "I'm using Porridge to transcribe this meeting and take notes." },
   detection: { detect_meetings: true, auto_stop: true },
