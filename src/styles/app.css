@@ -184,3 +184,24 @@ input, textarea, select { font: inherit; color: inherit; }
   margin-top: 20px; padding: 10px 14px; border-radius: var(--radius-md);
   background: var(--bg-accent); font-size: var(--text-sm);
 }
+
+/* Note page: title, alerts, live controls, transcript (PRE-60) */
+.note__title { width: 100%; border: 0; background: transparent; color: var(--fg); outline: none; padding: 0; }
+.note__title::placeholder { color: var(--fg-tertiary); }
+.note__alert { margin: 12px 0; padding: 8px 12px; border-radius: var(--radius-md, 8px); background: var(--bg-elevated); border: 1px solid var(--border-strong); color: var(--fg-secondary); font-size: var(--text-sm); }
+.note__discard { margin: 6px 0 0; font-size: var(--text-sm); color: var(--fg-secondary); text-align: left; }
+.linkbtn { border: 0; background: none; padding: 0; color: var(--fg); text-decoration: underline; cursor: pointer; font: inherit; }
+.livepill--live { padding: 0 4px 0 0; gap: 0; }
+.livepill__main { display: inline-flex; align-items: center; gap: 10px; height: 100%; padding: 0 12px 0 14px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.livepill__icon { width: 30px; height: 30px; border: 0; border-radius: 50%; background: none; color: var(--fg-secondary); cursor: pointer; font-size: 11px; }
+.livepill__icon:hover { background: var(--bg-hover); color: var(--fg); }
+.bars span { transition: height 90ms linear; }
+.bars[data-live="true"] span { animation: none; background: var(--fg-tertiary); }
+.bars[data-hearing="true"] span { background: var(--live); }
+.transcript { position: sticky; bottom: 76px; margin: 16px 0 0 auto; width: min(420px, 100%); max-height: 46vh; display: flex; flex-direction: column; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: 0 8px 28px #0000001f; overflow: hidden; }
+.transcript__head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
+.transcript__body { overflow-y: auto; padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 8px; user-select: text; }
+.tline { margin: 0; max-width: 85%; padding: 6px 10px; border-radius: 12px; background: var(--bg-hover); font-size: var(--text-sm); line-height: 1.45; }
+.tline[data-channel="mic"] { align-self: flex-end; background: var(--bg-selected); }
+.tline--interim { opacity: 0.6; }
+.tline__who { display: block; font-size: 11px; color: var(--fg-tertiary); margin-bottom: 2px; }
