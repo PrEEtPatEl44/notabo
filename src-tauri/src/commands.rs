@@ -118,7 +118,8 @@ pub fn empty_trash(db: State<'_, Db>) -> Result<usize> {
 pub struct AppStatus {
     /// Set when the local database couldn't be opened.
     pub db_error: Option<String>,
-    /// A server URL and device token are available (settings, Keychain or dev `.env`).
+    /// A server URL and a credential (session or device token) are available
+    /// (settings, Keychain or dev `.env`).
     pub server_connected: bool,
 }
 
@@ -140,8 +141,11 @@ pub fn app_status(
 #[derive(Serialize)]
 pub struct SettingsView {
     pub settings: Settings,
-    /// A device token is saved in the Keychain. The token itself never leaves Rust.
+    /// A credential (session or device token) is saved in the Keychain. The
+    /// token itself never leaves Rust.
     pub device_token_saved: bool,
+    /// The Google account this app signed in with, if any.
+    pub signed_in_email: Option<String>,
     /// Dev builds: values come from `.env` when Settings don't set them.
     pub dev_server_url: Option<String>,
     pub dev_device_token: bool,
@@ -178,6 +182,7 @@ pub fn get_settings(
     Ok(SettingsView {
         settings: load_settings(&db),
         device_token_saved: secrets.get()?.is_some(),
+        signed_in_email: signed_in_email(&db),
         dev_server_url: dev.server_url.clone(),
         dev_device_token: dev.device_token.is_some(),
     })
@@ -194,19 +199,52 @@ pub fn save_settings(db: State<'_, Db>, settings: Settings) -> Result<()> {
     settings.save(&store)
 }
 
-/// Saves the device token in the Keychain.
-#[tauri::command]
-pub fn set_device_token(secrets: State<'_, Secrets>, token: String) -> Result<()> {
-    let token = token.trim();
-    if token.is_empty() {
-        return Err("The device token is empty".into());
-    }
-    secrets.set(token)
+/// Where the signed-in email is kept (not secret, unlike the session token).
+const ACCOUNT_KEY: &str = "account_email";
+
+fn signed_in_email(db: &State<'_, Db>) -> Option<String> {
+    let store = db.store.as_ref().ok()?.lock().ok()?;
+    store
+        .setting(ACCOUNT_KEY)
+        .ok()
+        .flatten()
+        .filter(|e| !e.is_empty())
 }
 
+fn set_signed_in_email(db: &State<'_, Db>, email: &str) -> Result<()> {
+    with(db, |s| s.set_setting(ACCOUNT_KEY, email))
+}
+
+/// Signs in with Google in the system browser and keeps the server's session
+/// token in the Keychain. Returns the signed-in email.
 #[tauri::command]
-pub fn clear_device_token(secrets: State<'_, Secrets>) -> Result<()> {
-    secrets.delete()
+pub async fn sign_in_with_google<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    db: State<'_, Db>,
+    secrets: State<'_, Secrets>,
+    dev: State<'_, DevEnv>,
+) -> Result<String> {
+    use tauri_plugin_opener::OpenerExt;
+    let settings = load_settings(&db);
+    let Some(url) = effective_url(&settings, &dev) else {
+        return Err("Add your Porridge server URL first".into());
+    };
+    let signed_in = crate::google_sign_in::sign_in(&url, |auth_url| {
+        app.opener()
+            .open_url(auth_url, None::<&str>)
+            .map_err(|e| format!("Couldn't open the browser: {e}"))
+    })
+    .await?;
+    secrets.set(&signed_in.token)?;
+    set_signed_in_email(&db, &signed_in.email)?;
+    Ok(signed_in.email)
+}
+
+/// Forgets the session (or device token) on this Mac.
+#[tauri::command]
+pub fn sign_out(db: State<'_, Db>, secrets: State<'_, Secrets>) -> Result<()> {
+    secrets.delete()?;
+    set_signed_in_email(&db, "")
 }
 
 /// The Settings "Test" button.
@@ -219,5 +257,12 @@ pub async fn test_connection(
     let settings = load_settings(&db);
     let url = effective_url(&settings, &dev);
     let token = effective_token(&secrets, &dev)?;
-    Ok(connection::test(url.as_deref(), token.as_deref()).await)
+    let report = connection::test(url.as_deref(), token.as_deref()).await;
+    // A refused Google session is useless: forget it so Settings offers
+    // "Sign in with Google" again. Dev device tokens from .env are left alone.
+    if report.signed_out && secrets.get()?.is_some_and(|t| t.starts_with("pss_")) {
+        secrets.delete()?;
+        set_signed_in_email(&db, "")?;
+    }
+    Ok(report)
 }

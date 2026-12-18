@@ -1,5 +1,5 @@
-//! The Settings "Test" button: is the server reachable, is the device token
-//! accepted, and do the server's provider keys work? Provider keys never
+//! The Settings "Test" button: is the server reachable, is this Mac signed in
+//! (session or device token accepted), and do the server's provider keys work? Provider keys never
 //! reach the laptop; the server checks them (`GET /v1/providers/check`).
 
 use std::time::Duration;
@@ -32,6 +32,9 @@ pub struct ConnectionReport {
     pub server: Check,
     pub deepgram: Check,
     pub openrouter: Check,
+    /// The server refused the saved credential (expired or revoked sign-in).
+    #[serde(skip)]
+    pub signed_out: bool,
 }
 
 impl ConnectionReport {
@@ -40,6 +43,7 @@ impl ConnectionReport {
             server,
             deepgram: Check::fail(providers),
             openrouter: Check::fail(providers),
+            signed_out: false,
         }
     }
 }
@@ -91,8 +95,8 @@ pub async fn test(server_url: Option<&str>, device_token: Option<&str>) -> Conne
 
     let Some(token) = device_token else {
         return ConnectionReport::all(
-            Check::ok("Server reachable, but no device token is saved"),
-            "Needs a device token",
+            Check::ok("Server reachable. Sign in to use it."),
+            "Needs sign-in",
         );
     };
     let resp = http
@@ -110,19 +114,23 @@ pub async fn test(server_url: Option<&str>, device_token: Option<&str>) -> Conne
         }
     };
     match resp.status().as_u16() {
-        401 => ConnectionReport::all(
-            Check::fail("The server rejected this device token. Create a new one on the server."),
-            "Not checked",
-        ),
+        401 => ConnectionReport {
+            signed_out: true,
+            ..ConnectionReport::all(
+                Check::fail("Your sign-in expired or was revoked. Sign in again."),
+                "Not checked",
+            )
+        },
         404 => ConnectionReport::all(
             Check::fail("The server is too old for this check. Update porridge-server."),
             "Not checked",
         ),
         200 => match resp.json::<ProviderChecks>().await {
             Ok(p) => ConnectionReport {
-                server: Check::ok("Connected; this device is recognised"),
+                server: Check::ok("Connected and signed in"),
                 deepgram: p.deepgram,
                 openrouter: p.openrouter,
+                signed_out: false,
             },
             Err(_) => ConnectionReport::all(
                 Check::fail("Unexpected answer from the server"),
@@ -192,7 +200,7 @@ mod tests {
         let url = mock_server(true).await;
         let r = test(Some(&url), None).await;
         assert!(r.server.ok, "{r:?}");
-        assert!(r.deepgram.message.contains("device token"));
+        assert!(r.deepgram.message.contains("sign-in"));
     }
 
     #[tokio::test]
@@ -200,9 +208,10 @@ mod tests {
         let url = mock_server(true).await;
         let r = test(Some(&url), Some("bad")).await;
         assert!(
-            !r.server.ok && r.server.message.contains("rejected"),
+            !r.server.ok && r.server.message.contains("Sign in again"),
             "{r:?}"
         );
+        assert!(r.signed_out);
     }
 
     #[tokio::test]

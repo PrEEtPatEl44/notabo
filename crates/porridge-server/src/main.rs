@@ -46,13 +46,23 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(not(feature = "aws"))]
     let config = porridge_server::Config::from_lookup(|k| std::env::var(k).ok())?;
 
-    if config.devices.is_empty() {
-        tracing::warn!("no device tokens configured: every authenticated route will answer 401");
+    if config.devices.is_empty() && config.google.is_none() {
+        tracing::warn!(
+            "no device tokens and no Google sign-in configured: every authenticated route will answer 401"
+        );
+    }
+    if !config.devices.is_empty() && config.google.is_some() {
+        tracing::warn!(
+            devices = config.devices.len(),
+            "device tokens are configured alongside Google sign-in: they bypass the email allowlist"
+        );
     }
     tracing::info!(
         deepgram = config.deepgram_api_key.is_some(),
         openrouter = config.openrouter_api_key.is_some(),
         devices = config.devices.len(),
+        google_sign_in = config.google.is_some(),
+        allowed_emails = config.google.as_ref().map_or(0, |g| g.allowed_emails.len()),
         "configuration loaded"
     );
 

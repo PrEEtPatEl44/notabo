@@ -85,7 +85,6 @@ fn store_ts_matches_the_rust_commands() {
     let settings = call(&webview, "get_settings", json!({})).unwrap()["settings"].clone();
     let sample = |arg: &str| match arg {
         "settings" => settings.clone(),
-        "token" => json!("pdt_contract_test"),
         "id" => json!(id),
         "title" => json!("Renamed"),
         "notes" => json!("pricing notes"),
@@ -105,6 +104,12 @@ fn store_ts_matches_the_rust_commands() {
     let mut calls = calls;
     calls.sort_by_key(|(cmd, _)| order(cmd));
     for (cmd, args) in &calls {
+        if cmd == "sign_in_with_google" {
+            // Needs a server and a browser; here it must fail cleanly.
+            let err = call(&webview, cmd, json!({})).unwrap_err();
+            assert!(err.as_str().unwrap().contains("server URL"), "{err}");
+            continue;
+        }
         let body = Value::Object(args.iter().map(|a| (a.clone(), sample(a))).collect());
         if let Err(e) = call(&webview, cmd, body.clone()) {
             panic!("store.ts call {cmd}({body}) failed in Rust: {e}");
