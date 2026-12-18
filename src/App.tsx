@@ -6,9 +6,11 @@ import { NotePage } from "./pages/NotePage";
 import { Placeholder } from "./pages/Placeholder";
 import { SettingsPage } from "./pages/SettingsPage";
 import { settingsApi, type AppStatus } from "./lib/settings";
+import { store } from "./lib/store";
 
 export default function App() {
   const [route, setRoute] = useState<Route>("home");
+  const [noteId, setNoteId] = useState<string | null>(null);
   // The note page is full width, like Granola: no sidebar, a back pill to Home.
   const focus = route === "note";
   const [status, setStatus] = useState<AppStatus | null>(null);
@@ -35,12 +37,16 @@ export default function App() {
         )}
         {route === "home" && (
           <HomePage
-            onNewNote={() => setRoute("note")}
+            onNewNote={async () => {
+              const m = await store.createMeeting("New note");
+              setNoteId(m.id);
+              setRoute("note");
+            }}
             serverConnected={status?.server_connected ?? true}
             onOpenSettings={() => setRoute("settings")}
           />
         )}
-        {route === "note" && <NotePage />}
+        {route === "note" && noteId && <NotePage key={noteId} meetingId={noteId} />}
         {route === "customer-calls" && (
           <Placeholder title="Customer calls" body="External sales and customer calls will be listed here, grouped by company." />
         )}

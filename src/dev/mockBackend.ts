@@ -3,10 +3,45 @@
 // It mirrors the command names in src/lib/*.ts, which the Rust contract test
 // checks against the real commands.
 import { mockIPC } from "@tauri-apps/api/mocks";
+import { emit } from "@tauri-apps/api/event";
+import type { LiveEvent } from "../lib/recording";
 import type { Meeting, MeetingSummary } from "../lib/store";
 import type { ConnectionReport, Settings } from "../lib/settings";
 
 const meetings: (Meeting & { raw_notes: string; deleted_at: string | null })[] = [];
+const transcripts: Record<string, { channel: "mic" | "system"; text: string; start_ms: number }[]> = {};
+
+// A scripted call: interim then final lines, levels, as the real recorder emits.
+let live: { id: string; paused: boolean; timers: ReturnType<typeof setTimeout>[] } | null = null;
+const SCRIPT: [number, "mic" | "system", string, boolean][] = [
+  [300, "system", "Thanks for joining, let's", false],
+  [600, "system", "Thanks for joining, let's look at the renewal.", true],
+  [900, "mic", "Sounds good, pricing is", false],
+  [1200, "mic", "Sounds good, pricing is my main question.", true],
+];
+const send = (e: LiveEvent) => void emit("recording", e);
+function startScript(id: string) {
+  live = { id, paused: false, timers: [] };
+  send({ type: "state", meeting_id: id, state: "recording" });
+  for (const [at, channel, text, is_final] of SCRIPT) {
+    live.timers.push(
+      setTimeout(() => {
+        if (!live || live.paused) return;
+        send({ type: "level", channel, level: 0.7 });
+        send({ type: "transcript", meeting_id: id, channel, speaker: null, start_ms: at, end_ms: at + 300, text, is_final });
+        if (is_final) (transcripts[id] ??= []).push({ channel, text, start_ms: at });
+      }, at),
+    );
+  }
+}
+function stopScript() {
+  if (!live) throw "Nothing is recording";
+  const id = live.id;
+  live.timers.forEach(clearTimeout);
+  live = null;
+  send({ type: "state", meeting_id: id, state: "stopped" });
+  return id;
+}
 let settings: Settings = {
   server_url: null,
   transcription: { provider: "deepgram", model: "nova-3", language: "en", keep_recordings: false },
@@ -62,6 +97,47 @@ export function install() {
         meetings.push(m);
         return m;
       }
+      case "get_meeting": {
+        const m = meetings.find((x) => x.id === a.id);
+        return m
+          ? { meeting: m, raw_notes: m.raw_notes, enhanced_notes: null, created_at: m.started_at, updated_at: m.started_at, deleted_at: m.deleted_at }
+          : null;
+      }
+      case "rename_meeting": {
+        const m = meetings.find((x) => x.id === a.id);
+        if (m) m.title = a.title;
+        return null;
+      }
+      case "set_raw_notes": {
+        const m = meetings.find((x) => x.id === a.id);
+        if (m) m.raw_notes = a.notes;
+        return null;
+      }
+      case "get_transcript":
+        return (transcripts[a.id] ?? []).map((t) => ({
+          meeting_id: a.id, channel: t.channel, speaker: null, person_id: null,
+          start_ms: t.start_ms, end_ms: t.start_ms + 300, text: t.text, is_final: true,
+        }));
+      case "start_recording":
+        if (live) throw "Another note is recording. Stop it first.";
+        startScript(a.id);
+        return null;
+      case "pause_recording":
+        if (!live) throw "Nothing is recording";
+        live.paused = a.paused;
+        send({ type: "state", meeting_id: live.id, state: a.paused ? "paused" : "recording" });
+        return null;
+      case "stop_recording":
+        stopScript();
+        return null;
+      case "discard_recording": {
+        const id = stopScript();
+        const m = meetings.find((x) => x.id === id);
+        if (m) m.deleted_at = new Date().toISOString();
+        return null;
+      }
+      case "recording_status":
+        return live ? { meeting_id: live.id, paused: live.paused, elapsed_secs: 1 } : null;
       case "list_meetings":
         return meetings.filter((m) => !m.deleted_at).map(summary).reverse().slice(a.offset, a.offset + a.limit);
       case "list_trash":
@@ -98,5 +174,5 @@ export function install() {
       default:
         throw `mock backend: unhandled command ${cmd}`;
     }
-  });
+  }, { shouldMockEvents: true });
 }
