@@ -1,0 +1,72 @@
+// Typed wrappers for the store commands in src-tauri/src/commands.rs.
+// Tests replace these calls with mockIPC from @tauri-apps/api/mocks.
+import { invoke } from "@tauri-apps/api/core";
+
+export type Channel = "mic" | "system";
+
+export interface Meeting {
+  id: string;
+  title: string;
+  started_at: string;
+  ended_at: string | null;
+  platform: string | null;
+  kind: string | null;
+  calendar_event_id: string | null;
+  template_id: string | null;
+}
+
+export interface MeetingSummary {
+  id: string;
+  title: string;
+  started_at: string;
+  ended_at: string | null;
+  deleted_at: string | null;
+}
+
+export interface NoteBlock {
+  text: string;
+  ai_generated: boolean;
+  sources: unknown[];
+}
+
+export interface MeetingRecord {
+  meeting: Meeting;
+  raw_notes: string;
+  enhanced_notes: NoteBlock[] | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface TranscriptSegment {
+  meeting_id: string;
+  channel: Channel;
+  speaker: string | null;
+  person_id: string | null;
+  start_ms: number;
+  end_ms: number;
+  text: string;
+  is_final: boolean;
+}
+
+export interface SearchHit {
+  meeting_id: string;
+  field: "title" | "notes" | "enhanced" | "transcript";
+  /** Matching text with the hit wrapped in [ ]. */
+  snippet: string;
+}
+
+export const store = {
+  createMeeting: (title: string) => invoke<Meeting>("create_meeting", { title }),
+  getMeeting: (id: string) => invoke<MeetingRecord | null>("get_meeting", { id }),
+  listMeetings: (limit = 50, offset = 0) =>
+    invoke<MeetingSummary[]>("list_meetings", { limit, offset }),
+  renameMeeting: (id: string, title: string) => invoke<void>("rename_meeting", { id, title }),
+  setRawNotes: (id: string, notes: string) => invoke<void>("set_raw_notes", { id, notes }),
+  getTranscript: (id: string) => invoke<TranscriptSegment[]>("get_transcript", { id }),
+  search: (query: string, limit = 20) => invoke<SearchHit[]>("search", { query, limit }),
+  trashMeeting: (id: string) => invoke<void>("trash_meeting", { id }),
+  restoreMeeting: (id: string) => invoke<void>("restore_meeting", { id }),
+  listTrash: () => invoke<MeetingSummary[]>("list_trash"),
+  emptyTrash: () => invoke<number>("empty_trash"),
+};

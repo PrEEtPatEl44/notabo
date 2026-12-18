@@ -1,14 +1,42 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
+mod commands;
+
+use std::sync::Mutex;
+
+use porridge_store::Store;
+use tauri::{Manager, Runtime};
+
+/// Registers every command the UI can call (shared with the contract test).
+fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+    builder.invoke_handler(tauri::generate_handler![
+        commands::create_meeting,
+        commands::get_meeting,
+        commands::list_meetings,
+        commands::rename_meeting,
+        commands::set_raw_notes,
+        commands::get_transcript,
+        commands::search,
+        commands::trash_meeting,
+        commands::restore_meeting,
+        commands::list_trash,
+        commands::empty_trash,
+    ])
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    with_commands(tauri::Builder::default())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
+        .setup(|app| {
+            // ~/Library/Application Support/<identifier>/porridge.db on macOS.
+            let dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            let store = Store::open(dir.join("porridge.db"))?;
+            app.manage::<commands::Db>(Mutex::new(store));
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
+
+#[cfg(test)]
+mod contract_tests;
