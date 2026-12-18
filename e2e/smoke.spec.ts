@@ -87,6 +87,9 @@ test("settings: toggles and model changes persist across visits", async ({ page 
   const nav = page.getByRole("navigation", { name: "Main" });
   await nav.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("switch", { name: /Stop transcribing/ }).uncheck({ force: true });
+  const keep = page.getByRole("switch", { name: /Keep recordings/ });
+  await expect(keep).not.toBeChecked();
+  await keep.check({ force: true });
   const chat = page.getByLabel("Chat", { exact: true });
   await chat.fill("openai/gpt-6.2-sol");
   await chat.press("Enter");
@@ -96,4 +99,5 @@ test("settings: toggles and model changes persist across visits", async ({ page 
   await nav.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByLabel("Chat", { exact: true })).toHaveValue("openai/gpt-6.2-sol");
   await expect(page.getByRole("switch", { name: /Stop transcribing/ })).not.toBeChecked();
+  await expect(page.getByRole("switch", { name: /Keep recordings/ })).toBeChecked();
 });

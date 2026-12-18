@@ -1,0 +1,21 @@
+[package]
+name = "porridge-audio"
+description = "Mic and system-audio capture as 16 kHz mono PCM"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cpal = "0.18"
+hound = "3.5.1"
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync", "rt", "time", "macros"] }
+tracing = "0.1.45"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { workspace = true, features = ["full"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+cidre = { version = "0.30.1", default-features = false, features = ["core_audio", "macos_14_2"] }
