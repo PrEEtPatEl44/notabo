@@ -50,7 +50,12 @@ curl "$(terraform -chdir=infra/aws output -raw server_url)/healthz"   # → ok
 ```
 
 The Deepgram key needs the **Member** role or higher, or token requests fail
-with a 502 that says so.
+with a 503 that says so.
+
+**Bound the cost of a leaked device token:** create the server's OpenRouter key
+with a credit limit (OpenRouter supports per-key limits and expiry), and
+consider `-var reserved_concurrency=2` once your account's Lambda concurrency
+quota allows reserving it.
 
 ## Updating
 
