@@ -1,0 +1,381 @@
+//! porridge-store against real database files.
+
+use std::sync::{Arc, Barrier};
+
+use chrono::{Duration, Utc};
+use porridge_core::{
+    Channel, Meeting, MeetingId, MeetingKind, MeetingPlatform, NoteBlock, Recipe, RecipeScope,
+    SourceRef, Template, TranscriptSegment,
+};
+use porridge_store::{Store, StoreError};
+use uuid::Uuid;
+
+fn segment(id: MeetingId, channel: Channel, at: u64, text: &str) -> TranscriptSegment {
+    TranscriptSegment {
+        meeting_id: id,
+        channel,
+        speaker: (channel == Channel::System).then(|| "speaker_1".to_string()),
+        person_id: None,
+        start_ms: at,
+        end_ms: at + 1000,
+        text: text.into(),
+        is_final: true,
+    }
+}
+
+fn meeting_at(title: &str, started_at: chrono::DateTime<Utc>) -> Meeting {
+    Meeting {
+        id: Uuid::now_v7(),
+        title: title.into(),
+        started_at,
+        ended_at: None,
+        platform: None,
+        kind: None,
+        calendar_event_id: None,
+        template_id: None,
+    }
+}
+
+#[test]
+fn migrates_once_and_reopens_without_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("porridge.db");
+    let id = {
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), 1);
+        store.create_meeting("Kept across restarts").unwrap().id
+    };
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.schema_version().unwrap(), 1);
+    let mode: String = rusqlite::Connection::open(&path)
+        .unwrap()
+        .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(mode, "wal", "readers (MCP) can run while the app writes");
+    let rec = store.get_meeting(id).unwrap().unwrap();
+    assert_eq!(rec.meeting.title, "Kept across restarts");
+}
+
+#[test]
+fn refuses_a_database_from_a_newer_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("porridge.db");
+    drop(Store::open(&path).unwrap());
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .pragma_update(None, "user_version", 99)
+        .unwrap();
+    assert!(matches!(
+        Store::open(&path),
+        Err(StoreError::TooNew { found: 99, .. })
+    ));
+}
+
+/// The app and the MCP server may open a brand-new file at the same moment.
+#[test]
+fn concurrent_first_opens_are_safe() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = Arc::new(dir.path().join("porridge.db"));
+    let barrier = Arc::new(Barrier::new(4));
+    let handles: Vec<_> = (0..4)
+        .map(|_| {
+            let (path, barrier) = (path.clone(), barrier.clone());
+            std::thread::spawn(move || {
+                barrier.wait();
+                let store = Store::open(&*path).expect("open");
+                store.create_meeting("from a thread").expect("write");
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().unwrap();
+    }
+    let store = Store::open(&*path).unwrap();
+    assert_eq!(store.schema_version().unwrap(), 1);
+    assert_eq!(store.list_meetings(10, 0).unwrap().len(), 4);
+}
+
+#[test]
+fn meeting_lifecycle_round_trips_every_field() {
+    let store = Store::open_in_memory().unwrap();
+    let started = Utc::now() - Duration::minutes(30);
+    let m = Meeting {
+        platform: Some(MeetingPlatform::GoogleMeet),
+        kind: Some(MeetingKind::CustomerCall),
+        calendar_event_id: Some("evt-1".into()),
+        template_id: Some("sales".into()),
+        ..meeting_at("Acme renewal", started)
+    };
+    store.insert_meeting(&m).unwrap();
+    store.rename_meeting(m.id, "Acme renewal (Q3)").unwrap();
+    store
+        .set_raw_notes(m.id, "- pricing concern\n- follow up Friday")
+        .unwrap();
+    let blocks = vec![NoteBlock {
+        text: "Acme thinks pricing is high".into(),
+        ai_generated: true,
+        sources: vec![SourceRef::Transcript {
+            start_ms: 12_000,
+            end_ms: 15_000,
+        }],
+    }];
+    store.set_enhanced_notes(m.id, &blocks).unwrap();
+    let ended = Utc::now();
+    store.end_meeting(m.id, ended).unwrap();
+
+    let rec = store.get_meeting(m.id).unwrap().unwrap();
+    assert_eq!(rec.meeting.title, "Acme renewal (Q3)");
+    assert_eq!(rec.meeting.platform, Some(MeetingPlatform::GoogleMeet));
+    assert_eq!(rec.meeting.kind, Some(MeetingKind::CustomerCall));
+    assert_eq!(rec.meeting.calendar_event_id.as_deref(), Some("evt-1"));
+    assert_eq!(rec.meeting.template_id.as_deref(), Some("sales"));
+    assert_eq!(
+        rec.meeting.started_at.timestamp_millis(),
+        started.timestamp_millis()
+    );
+    assert_eq!(
+        rec.meeting.ended_at.unwrap().timestamp_millis(),
+        ended.timestamp_millis()
+    );
+    assert_eq!(rec.raw_notes, "- pricing concern\n- follow up Friday");
+    let enhanced = rec.enhanced_notes.unwrap();
+    assert_eq!(enhanced[0].text, "Acme thinks pricing is high");
+    assert!(enhanced[0].ai_generated);
+    assert!(rec.updated_at >= rec.created_at);
+    assert!(rec.deleted_at.is_none());
+}
+
+#[test]
+fn transcript_keeps_order_channels_and_speakers() {
+    let store = Store::open_in_memory().unwrap();
+    let m = store.create_meeting("Standup").unwrap();
+    store
+        .append_segment(&segment(m.id, Channel::System, 2_000, "Them second"))
+        .unwrap();
+    store
+        .append_segment(&segment(m.id, Channel::Mic, 0, "Me first"))
+        .unwrap();
+    let mut interim = segment(m.id, Channel::Mic, 3_000, "partial");
+    interim.is_final = false;
+    assert!(matches!(
+        store.append_segment(&interim),
+        Err(StoreError::Invalid(_))
+    ));
+
+    let t = store.transcript(m.id).unwrap();
+    assert_eq!(t.len(), 2);
+    assert_eq!(t[0].channel, Channel::Mic);
+    assert_eq!(t[0].text, "Me first");
+    assert_eq!(t[0].speaker, None);
+    assert_eq!(t[1].channel, Channel::System);
+    assert_eq!(t[1].speaker.as_deref(), Some("speaker_1"));
+    assert_eq!((t[1].start_ms, t[1].end_ms), (2_000, 3_000));
+}
+
+#[test]
+fn segment_for_unknown_meeting_is_rejected() {
+    let store = Store::open_in_memory().unwrap();
+    let orphan = segment(Uuid::now_v7(), Channel::Mic, 0, "orphan");
+    assert!(store.append_segment(&orphan).is_err());
+}
+
+#[test]
+fn search_finds_titles_notes_and_transcript_and_follows_edits() {
+    let store = Store::open_in_memory().unwrap();
+    let m = store.create_meeting("Acme renewal").unwrap();
+    store.set_raw_notes(m.id, "discount for the pilot").unwrap();
+    store
+        .append_segment(&segment(m.id, Channel::System, 0, "Pricing looks too high"))
+        .unwrap();
+
+    let fields = |q: &str| -> Vec<String> {
+        store
+            .search(q, 10)
+            .unwrap()
+            .into_iter()
+            .map(|h| h.field)
+            .collect()
+    };
+    assert_eq!(fields("acme"), vec!["title"]);
+    assert_eq!(fields("discount"), vec!["notes"]);
+    assert_eq!(fields("pricing"), vec!["transcript"]);
+    assert_eq!(fields("pric"), vec!["transcript"], "last word is a prefix");
+    assert_eq!(fields("high pricing"), vec!["transcript"], "any order");
+    let hit = &store.search("pricing", 1).unwrap()[0];
+    assert!(hit.snippet.contains("[Pricing]"), "{}", hit.snippet);
+    assert_eq!(hit.meeting_id, m.id);
+
+    // Edits replace the old text in the index.
+    store
+        .set_raw_notes(m.id, "no discount after all, annual plan")
+        .unwrap();
+    store.rename_meeting(m.id, "Globex intro").unwrap();
+    assert!(fields("pilot").is_empty());
+    assert!(fields("acme").is_empty());
+    assert_eq!(fields("globex"), vec!["title"]);
+    assert_eq!(fields("annual"), vec!["notes"]);
+}
+
+#[test]
+fn search_tolerates_any_typed_text() {
+    let store = Store::open_in_memory().unwrap();
+    store.create_meeting("Q3 \"board\" review: OR NOT").unwrap();
+    for q in [
+        "\"", "board\"", "review:", "OR", "NOT", "-", "(", "q3 board", "   ", "*",
+    ] {
+        store
+            .search(q, 5)
+            .unwrap_or_else(|e| panic!("query {q:?} failed: {e}"));
+    }
+    assert_eq!(store.search("board\"", 5).unwrap().len(), 1);
+}
+
+#[test]
+fn trash_hides_restore_returns_purge_removes() {
+    let store = Store::open_in_memory().unwrap();
+    let keep = store.create_meeting("Keep me").unwrap();
+    let gone = store.create_meeting("Pricing sync").unwrap();
+    store
+        .append_segment(&segment(gone.id, Channel::Mic, 0, "pricing pricing"))
+        .unwrap();
+
+    store.trash(gone.id).unwrap();
+    let listed: Vec<_> = store
+        .list_meetings(10, 0)
+        .unwrap()
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(listed, vec![keep.id]);
+    assert!(
+        store.search("pricing", 10).unwrap().is_empty(),
+        "trashed meetings aren't searchable"
+    );
+    assert_eq!(store.list_trash().unwrap()[0].id, gone.id);
+    assert!(
+        store
+            .get_meeting(gone.id)
+            .unwrap()
+            .unwrap()
+            .deleted_at
+            .is_some()
+    );
+
+    store.restore(gone.id).unwrap();
+    assert_eq!(store.search("pricing", 10).unwrap().len(), 2);
+    assert!(store.list_trash().unwrap().is_empty());
+
+    store.trash(gone.id).unwrap();
+    assert_eq!(store.empty_trash().unwrap(), 1);
+    assert!(store.get_meeting(gone.id).unwrap().is_none());
+    assert!(
+        store.transcript(gone.id).unwrap().is_empty(),
+        "transcript deleted with the meeting"
+    );
+    assert!(matches!(
+        store.restore(gone.id),
+        Err(StoreError::NotFound(_))
+    ));
+    assert!(store.get_meeting(keep.id).unwrap().is_some());
+}
+
+#[test]
+fn list_is_newest_first_with_paging() {
+    let store = Store::open_in_memory().unwrap();
+    let now = Utc::now();
+    for i in 0..5 {
+        store
+            .insert_meeting(&meeting_at(&format!("m{i}"), now - Duration::hours(5 - i)))
+            .unwrap();
+    }
+    let titles = |limit, offset| -> Vec<String> {
+        store
+            .list_meetings(limit, offset)
+            .unwrap()
+            .into_iter()
+            .map(|m| m.title)
+            .collect()
+    };
+    assert_eq!(titles(3, 0), vec!["m4", "m3", "m2"]);
+    assert_eq!(titles(3, 3), vec!["m1", "m0"]);
+}
+
+#[test]
+fn edits_to_missing_meetings_report_not_found() {
+    let store = Store::open_in_memory().unwrap();
+    let id = Uuid::now_v7();
+    assert!(matches!(
+        store.rename_meeting(id, "x"),
+        Err(StoreError::NotFound(_))
+    ));
+    assert!(matches!(
+        store.set_raw_notes(id, "x"),
+        Err(StoreError::NotFound(_))
+    ));
+    assert!(matches!(store.trash(id), Err(StoreError::NotFound(_))));
+    assert!(matches!(store.purge(id), Err(StoreError::NotFound(_))));
+}
+
+#[test]
+fn people_dedupe_by_email_and_attach_to_meetings() {
+    let store = Store::open_in_memory().unwrap();
+    let m = store.create_meeting("Intro").unwrap();
+    let a = store
+        .upsert_person("Dana", Some("Dana@Acme.com"), Some("acme.com"))
+        .unwrap();
+    let again = store
+        .upsert_person("Dana Scully", Some("dana@acme.com "), None)
+        .unwrap();
+    assert_eq!(a.id, again.id, "same email is the same person");
+    assert_eq!(again.name, "Dana Scully");
+    assert_eq!(
+        again.company_domain.as_deref(),
+        Some("acme.com"),
+        "kept when not given"
+    );
+    let b = store.upsert_person("Alex", None, None).unwrap();
+    store.add_attendee(m.id, a.id).unwrap();
+    store.add_attendee(m.id, b.id).unwrap();
+    store.add_attendee(m.id, b.id).unwrap();
+    let names: Vec<_> = store
+        .attendees(m.id)
+        .unwrap()
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(names, vec!["Alex", "Dana Scully"]);
+}
+
+#[test]
+fn templates_and_recipes_round_trip() {
+    let store = Store::open_in_memory().unwrap();
+    let t = Template {
+        id: "sales".into(),
+        name: "Sales call".into(),
+        instructions: "Pain, budget, next steps".into(),
+        built_in: true,
+    };
+    store.upsert_template(&t).unwrap();
+    store
+        .upsert_template(&Template {
+            name: "Sales discovery".into(),
+            ..t.clone()
+        })
+        .unwrap();
+    let templates = store.templates().unwrap();
+    assert_eq!(templates.len(), 1);
+    assert_eq!(templates[0].name, "Sales discovery");
+
+    let r = Recipe {
+        id: "followup".into(),
+        slash_command: "/follow-up".into(),
+        name: "Follow-up email".into(),
+        prompt: "Write a follow-up email".into(),
+        scope: RecipeScope::SingleMeeting,
+        built_in: true,
+    };
+    store.upsert_recipe(&r).unwrap();
+    let recipes = store.recipes().unwrap();
+    assert_eq!(recipes[0].scope, RecipeScope::SingleMeeting);
+    assert_eq!(recipes[0].slash_command, "/follow-up");
+}

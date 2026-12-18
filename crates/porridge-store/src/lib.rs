@@ -1,11 +1,28 @@
 //! Local SQLite store. Everything the app knows lives here, and the MCP server
 //! and chat retrieval read from the same file.
+//!
+//! - Schema changes are numbered migrations in `migrations/`, applied in order
+//!   inside an immediate transaction, with `PRAGMA user_version` recording the
+//!   last one. Two processes (the app and the MCP server) can open the same
+//!   file at once: one migrates, the other waits, then finds nothing to do.
+//! - WAL mode lets readers (MCP, search) run while the app writes.
+//! - Deleting a meeting moves it to the trash (`deleted_at`); trashed meetings
+//!   are hidden from lists and search until restored or purged.
 
-use porridge_core::{Channel, Meeting, MeetingId, TranscriptSegment};
-use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
+use std::time::Duration;
 
-const SCHEMA: &str = include_str!("schema.sql");
+use chrono::{DateTime, SecondsFormat, Utc};
+use porridge_core::{
+    Channel, Meeting, MeetingId, MeetingKind, MeetingPlatform, NoteBlock, Person, PersonId, Recipe,
+    RecipeScope, Template, TranscriptSegment,
+};
+use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
+use serde::Serialize;
+use uuid::Uuid;
+
+/// Migrations, in order. Never edit one that has shipped: append a new one.
+const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_initial.sql")];
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -13,6 +30,12 @@ pub enum StoreError {
     Sqlite(#[from] rusqlite::Error),
     #[error("invalid stored value: {0}")]
     Invalid(String),
+    #[error("meeting {0} not found")]
+    NotFound(MeetingId),
+    #[error(
+        "this database was written by a newer Porridge (schema v{found}, this build knows v{known})"
+    )]
+    TooNew { found: usize, known: usize },
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;
@@ -22,11 +45,34 @@ pub struct Store {
 }
 
 /// A full-text search hit.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SearchHit {
     pub meeting_id: MeetingId,
+    /// `title`, `notes`, `enhanced` or `transcript`.
     pub field: String,
+    /// Matching text with the hit wrapped in `[` `]`.
     pub snippet: String,
+}
+
+/// A meeting as listed on Home or in the trash.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MeetingSummary {
+    pub id: MeetingId,
+    pub title: String,
+    pub started_at: DateTime<Utc>,
+    pub ended_at: Option<DateTime<Utc>>,
+    pub deleted_at: Option<DateTime<Utc>>,
+}
+
+/// Everything about one meeting except its transcript.
+#[derive(Debug, Clone, Serialize)]
+pub struct MeetingRecord {
+    pub meeting: Meeting,
+    pub raw_notes: String,
+    pub enhanced_notes: Option<Vec<NoteBlock>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub deleted_at: Option<DateTime<Utc>>,
 }
 
 impl Store {
@@ -38,91 +84,237 @@ impl Store {
         Self::init(Connection::open_in_memory()?)
     }
 
-    fn init(conn: Connection) -> Result<Self> {
-        conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")?;
-        conn.execute_batch(SCHEMA)?;
+    fn init(mut conn: Connection) -> Result<Self> {
+        conn.busy_timeout(BUSY_TIMEOUT)?;
+        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        enable_wal(&conn)?;
+        migrate(&mut conn)?;
         Ok(Self { conn })
     }
 
+    /// The schema version this database is at.
+    pub fn schema_version(&self) -> Result<usize> {
+        Ok(self
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))?)
+    }
+
+    // ---------- meetings ----------
+
+    /// Starts a new meeting now and returns it.
+    pub fn create_meeting(&self, title: &str) -> Result<Meeting> {
+        let meeting = Meeting {
+            id: Uuid::now_v7(),
+            title: title.to_string(),
+            started_at: Utc::now(),
+            ended_at: None,
+            platform: None,
+            kind: None,
+            calendar_event_id: None,
+            template_id: None,
+        };
+        self.insert_meeting(&meeting)?;
+        Ok(meeting)
+    }
+
     pub fn insert_meeting(&self, m: &Meeting) -> Result<()> {
+        let now = ts(Utc::now());
         self.conn.execute(
-            "INSERT INTO meetings (id, title, started_at, ended_at, calendar_event_id, template_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO meetings (id, title, started_at, ended_at, platform, kind,
+                                   calendar_event_id, template_id, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
             params![
                 m.id.to_string(),
                 m.title,
-                m.started_at.to_rfc3339(),
-                m.ended_at.map(|t| t.to_rfc3339()),
+                ts(m.started_at),
+                m.ended_at.map(ts),
+                m.platform.map(enum_str),
+                m.kind.map(enum_str),
                 m.calendar_event_id,
                 m.template_id,
+                now,
             ],
         )?;
-        self.index(m.id, "title", &m.title)
+        self.reindex(m.id, "title", &m.title)
     }
 
-    pub fn meeting_title(&self, id: MeetingId) -> Result<Option<String>> {
-        Ok(self
-            .conn
+    /// One meeting, including one in the trash.
+    pub fn get_meeting(&self, id: MeetingId) -> Result<Option<MeetingRecord>> {
+        self.conn
             .query_row(
-                "SELECT title FROM meetings WHERE id = ?1 AND deleted_at IS NULL",
+                "SELECT id, title, started_at, ended_at, platform, kind, calendar_event_id,
+                        template_id, raw_notes, enhanced_notes, created_at, updated_at, deleted_at
+                 FROM meetings WHERE id = ?1",
                 [id.to_string()],
-                |r| r.get(0),
+                |r| Ok(read_record(r)),
             )
-            .optional()?)
+            .optional()?
+            .transpose()
     }
 
-    /// Stores a final transcript segment and indexes its text.
+    /// Meetings not in the trash, newest first.
+    pub fn list_meetings(&self, limit: usize, offset: usize) -> Result<Vec<MeetingSummary>> {
+        self.summaries(
+            "WHERE deleted_at IS NULL ORDER BY started_at DESC LIMIT ?1 OFFSET ?2",
+            limit,
+            offset,
+        )
+    }
+
+    /// Meetings in the trash, most recently deleted first.
+    pub fn list_trash(&self) -> Result<Vec<MeetingSummary>> {
+        self.summaries(
+            "WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT ?1 OFFSET ?2",
+            usize::MAX >> 1,
+            0,
+        )
+    }
+
+    pub fn rename_meeting(&self, id: MeetingId, title: &str) -> Result<()> {
+        self.update(id, "title = ?2", title)?;
+        self.reindex(id, "title", title)
+    }
+
+    pub fn end_meeting(&self, id: MeetingId, ended_at: DateTime<Utc>) -> Result<()> {
+        self.update(id, "ended_at = ?2", &ts(ended_at))
+    }
+
+    /// The user's own notes (what they typed during the meeting).
+    pub fn set_raw_notes(&self, id: MeetingId, notes: &str) -> Result<()> {
+        self.update(id, "raw_notes = ?2", notes)?;
+        self.reindex(id, "notes", notes)
+    }
+
+    /// AI-enhanced notes, replacing any earlier version.
+    pub fn set_enhanced_notes(&self, id: MeetingId, blocks: &[NoteBlock]) -> Result<()> {
+        let json = serde_json::to_string(blocks).map_err(|e| StoreError::Invalid(e.to_string()))?;
+        self.update(id, "enhanced_notes = ?2", &json)?;
+        let text: Vec<&str> = blocks.iter().map(|b| b.text.as_str()).collect();
+        self.reindex(id, "enhanced", &text.join("\n"))
+    }
+
+    // ---------- trash ----------
+
+    /// Moves a meeting to the trash. It disappears from lists and search.
+    pub fn trash(&self, id: MeetingId) -> Result<()> {
+        self.update(id, "deleted_at = ?2", &ts(Utc::now()))
+    }
+
+    pub fn restore(&self, id: MeetingId) -> Result<()> {
+        let n = self.conn.execute(
+            "UPDATE meetings SET deleted_at = NULL, updated_at = ?2 WHERE id = ?1",
+            params![id.to_string(), ts(Utc::now())],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(id));
+        }
+        Ok(())
+    }
+
+    /// Deletes a meeting for good: its transcript, attendees and search entries too.
+    pub fn purge(&self, id: MeetingId) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM search_index WHERE meeting_id = ?1",
+            [id.to_string()],
+        )?;
+        let n = tx.execute("DELETE FROM meetings WHERE id = ?1", [id.to_string()])?;
+        if n == 0 {
+            return Err(StoreError::NotFound(id));
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Purges every meeting in the trash. Returns how many were deleted.
+    pub fn empty_trash(&self) -> Result<usize> {
+        let trashed = self.list_trash()?;
+        for m in &trashed {
+            self.purge(m.id)?;
+        }
+        Ok(trashed.len())
+    }
+
+    // ---------- transcript ----------
+
+    /// Stores a final transcript segment and indexes its text. Interim results
+    /// are kept in memory by the caller, never stored.
     pub fn append_segment(&self, s: &TranscriptSegment) -> Result<()> {
         if !s.is_final {
             return Err(StoreError::Invalid(
                 "interim segments are not stored".into(),
             ));
         }
-        let channel = match s.channel {
-            Channel::Mic => "mic",
-            Channel::System => "system",
-        };
         self.conn.execute(
-            "INSERT INTO transcript_segments (meeting_id, channel, speaker, start_ms, end_ms, text)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO transcript_segments
+                 (meeting_id, channel, speaker, person_id, start_ms, end_ms, text)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 s.meeting_id.to_string(),
-                channel,
+                channel_str(s.channel),
                 s.speaker,
+                s.person_id.map(|p| p.to_string()),
                 s.start_ms as i64,
                 s.end_ms as i64,
                 s.text
             ],
         )?;
-        self.index(s.meeting_id, "transcript", &s.text)
+        self.conn.execute(
+            "INSERT INTO search_index (meeting_id, field, body) VALUES (?1, 'transcript', ?2)",
+            params![s.meeting_id.to_string(), s.text],
+        )?;
+        Ok(())
     }
 
-    pub fn transcript(&self, id: MeetingId) -> Result<Vec<(Channel, String)>> {
+    /// The stored (final) transcript, in time order.
+    pub fn transcript(&self, id: MeetingId) -> Result<Vec<TranscriptSegment>> {
         let mut stmt = self.conn.prepare(
-            "SELECT channel, text FROM transcript_segments WHERE meeting_id = ?1 ORDER BY start_ms",
+            "SELECT channel, speaker, person_id, start_ms, end_ms, text
+             FROM transcript_segments WHERE meeting_id = ?1 ORDER BY start_ms, id",
         )?;
         let rows = stmt.query_map([id.to_string()], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, String>(5)?,
+            ))
         })?;
         rows.map(|row| {
-            let (channel, text) = row?;
-            let channel = match channel.as_str() {
-                "mic" => Channel::Mic,
-                "system" => Channel::System,
-                other => return Err(StoreError::Invalid(format!("channel {other}"))),
-            };
-            Ok((channel, text))
+            let (channel, speaker, person_id, start_ms, end_ms, text) = row?;
+            Ok(TranscriptSegment {
+                meeting_id: id,
+                channel: parse_channel(&channel)?,
+                speaker,
+                person_id: person_id.map(|p| parse_uuid(&p)).transpose()?,
+                start_ms: start_ms as u64,
+                end_ms: end_ms as u64,
+                text,
+                is_final: true,
+            })
         })
         .collect()
     }
 
-    /// Full-text search across titles, notes and transcripts.
+    // ---------- search ----------
+
+    /// Full-text search across titles, notes and transcripts of meetings that
+    /// aren't in the trash. Accepts whatever the user types: words are matched
+    /// in any order, and the last word as a prefix (search as you type).
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>> {
+        let Some(fts) = fts_query(query) else {
+            return Ok(Vec::new());
+        };
         let mut stmt = self.conn.prepare(
             "SELECT meeting_id, field, snippet(search_index, 2, '[', ']', '…', 12)
-             FROM search_index WHERE search_index MATCH ?1 ORDER BY rank LIMIT ?2",
+             FROM search_index
+             WHERE search_index MATCH ?1
+               AND meeting_id IN (SELECT id FROM meetings WHERE deleted_at IS NULL)
+             ORDER BY rank LIMIT ?2",
         )?;
-        let rows = stmt.query_map(params![query, limit as i64], |r| {
+        let rows = stmt.query_map(params![fts, limit as i64], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
@@ -131,11 +323,8 @@ impl Store {
         })?;
         rows.map(|row| {
             let (id, field, snippet) = row?;
-            let meeting_id = id
-                .parse()
-                .map_err(|_| StoreError::Invalid(format!("meeting id {id}")))?;
             Ok(SearchHit {
-                meeting_id,
+                meeting_id: parse_uuid(&id)?,
                 field,
                 snippet,
             })
@@ -143,85 +332,372 @@ impl Store {
         .collect()
     }
 
-    fn index(&self, id: MeetingId, field: &str, body: &str) -> Result<()> {
+    // ---------- people ----------
+
+    /// Adds a person, or updates the one with the same email.
+    pub fn upsert_person(
+        &self,
+        name: &str,
+        email: Option<&str>,
+        company_domain: Option<&str>,
+    ) -> Result<Person> {
+        let email = email.map(|e| e.trim().to_ascii_lowercase());
+        if let Some(email) = &email
+            && let Some(id) = self
+                .conn
+                .query_row("SELECT id FROM people WHERE email = ?1", [email], |r| {
+                    r.get::<_, String>(0)
+                })
+                .optional()?
+        {
+            self.conn.execute(
+                "UPDATE people SET name = ?2, company_domain = COALESCE(?3, company_domain)
+                 WHERE id = ?1",
+                params![id, name, company_domain],
+            )?;
+            return self.person(parse_uuid(&id)?);
+        }
+        let id = Uuid::now_v7();
         self.conn.execute(
-            "INSERT INTO search_index (meeting_id, field, body) VALUES (?1, ?2, ?3)",
-            params![id.to_string(), field, body],
+            "INSERT INTO people (id, name, email, company_domain) VALUES (?1, ?2, ?3, ?4)",
+            params![id.to_string(), name, email, company_domain],
+        )?;
+        self.person(id)
+    }
+
+    pub fn person(&self, id: PersonId) -> Result<Person> {
+        self.conn.query_row(
+            "SELECT id, name, email, company_domain FROM people WHERE id = ?1",
+            [id.to_string()],
+            |r| Ok(read_person(r)),
+        )?
+    }
+
+    pub fn add_attendee(&self, meeting: MeetingId, person: PersonId) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO meeting_attendees (meeting_id, person_id) VALUES (?1, ?2)",
+            params![meeting.to_string(), person.to_string()],
         )?;
         Ok(())
     }
+
+    pub fn attendees(&self, meeting: MeetingId) -> Result<Vec<Person>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT p.id, p.name, p.email, p.company_domain
+             FROM meeting_attendees a JOIN people p ON p.id = a.person_id
+             WHERE a.meeting_id = ?1 ORDER BY p.name",
+        )?;
+        let rows = stmt.query_map([meeting.to_string()], |r| Ok(read_person(r)))?;
+        rows.map(|r| r?).collect()
+    }
+
+    // ---------- templates and recipes ----------
+
+    pub fn upsert_template(&self, t: &Template) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO templates (id, name, instructions, built_in) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(id) DO UPDATE SET name = ?2, instructions = ?3, built_in = ?4",
+            params![t.id, t.name, t.instructions, t.built_in],
+        )?;
+        Ok(())
+    }
+
+    pub fn templates(&self) -> Result<Vec<Template>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, name, instructions, built_in FROM templates ORDER BY name")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Template {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                instructions: r.get(2)?,
+                built_in: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn upsert_recipe(&self, r: &Recipe) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO recipes (id, slash_command, name, prompt, scope, built_in)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(id) DO UPDATE SET slash_command = ?2, name = ?3, prompt = ?4,
+                                           scope = ?5, built_in = ?6",
+            params![
+                r.id,
+                r.slash_command,
+                r.name,
+                r.prompt,
+                enum_str(r.scope),
+                r.built_in
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn recipes(&self) -> Result<Vec<Recipe>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, slash_command, name, prompt, scope, built_in FROM recipes ORDER BY slash_command",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, bool>(5)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (id, slash_command, name, prompt, scope, built_in) = row?;
+            Ok(Recipe {
+                id,
+                slash_command,
+                name,
+                prompt,
+                scope: parse_enum::<RecipeScope>(&scope)?,
+                built_in,
+            })
+        })
+        .collect()
+    }
+
+    // ---------- helpers ----------
+
+    /// Updates one column (`set` uses `?2`) and `updated_at`.
+    fn update(&self, id: MeetingId, set: &str, value: &str) -> Result<()> {
+        let n = self.conn.execute(
+            &format!("UPDATE meetings SET {set}, updated_at = ?3 WHERE id = ?1"),
+            params![id.to_string(), value, ts(Utc::now())],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(id));
+        }
+        Ok(())
+    }
+
+    /// Replaces a meeting's search entry for one field.
+    fn reindex(&self, id: MeetingId, field: &str, body: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM search_index WHERE meeting_id = ?1 AND field = ?2",
+            params![id.to_string(), field],
+        )?;
+        if !body.trim().is_empty() {
+            self.conn.execute(
+                "INSERT INTO search_index (meeting_id, field, body) VALUES (?1, ?2, ?3)",
+                params![id.to_string(), field, body],
+            )?;
+        }
+        Ok(())
+    }
+
+    fn summaries(&self, tail: &str, limit: usize, offset: usize) -> Result<Vec<MeetingSummary>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT id, title, started_at, ended_at, deleted_at FROM meetings {tail}"
+        ))?;
+        let rows = stmt.query_map(params![limit as i64, offset as i64], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, Option<String>>(4)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (id, title, started_at, ended_at, deleted_at) = row?;
+            Ok(MeetingSummary {
+                id: parse_uuid(&id)?,
+                title,
+                started_at: parse_ts(&started_at)?,
+                ended_at: ended_at.as_deref().map(parse_ts).transpose()?,
+                deleted_at: deleted_at.as_deref().map(parse_ts).transpose()?,
+            })
+        })
+        .collect()
+    }
+}
+
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Switches the file to WAL mode. On a new file this needs an exclusive lock,
+/// and SQLite returns "database is locked" right away when another process
+/// holds it, without waiting the busy timeout, so retry until the timeout.
+/// Once the file is in WAL mode, this is a no-op that takes no lock.
+fn enable_wal(conn: &Connection) -> Result<()> {
+    let deadline = std::time::Instant::now() + BUSY_TIMEOUT;
+    let mut wait = Duration::from_millis(2);
+    loop {
+        match conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get::<_, String>(0)) {
+            Ok(_) => return Ok(()),
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if e.code == rusqlite::ErrorCode::DatabaseBusy
+                    && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(wait);
+                wait = (wait * 2).min(Duration::from_millis(100));
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+/// Applies pending migrations. `BEGIN IMMEDIATE` takes the write lock before
+/// reading the version, so two processes opening a new file can't both migrate.
+fn migrate(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let current: usize = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if current > MIGRATIONS.len() {
+        return Err(StoreError::TooNew {
+            found: current,
+            known: MIGRATIONS.len(),
+        });
+    }
+    for (i, sql) in MIGRATIONS.iter().enumerate().skip(current) {
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", i + 1)?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Turns free text into a safe FTS5 query: each word quoted (so `"`, `-`,
+/// `:` or `OR` can't break the syntax), all words required, last one a prefix.
+fn fts_query(input: &str) -> Option<String> {
+    let words: Vec<String> = input
+        .split_whitespace()
+        .map(|w| w.replace('"', ""))
+        .filter(|w| w.chars().any(char::is_alphanumeric))
+        .collect();
+    let last = words.len().checked_sub(1)?;
+    Some(
+        words
+            .iter()
+            .enumerate()
+            .map(|(i, w)| {
+                if i == last {
+                    format!("\"{w}\"*")
+                } else {
+                    format!("\"{w}\"")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
+fn ts(t: DateTime<Utc>) -> String {
+    t.to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+fn parse_ts(s: &str) -> Result<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(s)
+        .map(|t| t.with_timezone(&Utc))
+        .map_err(|_| StoreError::Invalid(format!("timestamp {s}")))
+}
+
+fn parse_uuid(s: &str) -> Result<Uuid> {
+    s.parse()
+        .map_err(|_| StoreError::Invalid(format!("id {s}")))
+}
+
+fn channel_str(c: Channel) -> &'static str {
+    match c {
+        Channel::Mic => "mic",
+        Channel::System => "system",
+    }
+}
+
+fn parse_channel(s: &str) -> Result<Channel> {
+    match s {
+        "mic" => Ok(Channel::Mic),
+        "system" => Ok(Channel::System),
+        other => Err(StoreError::Invalid(format!("channel {other}"))),
+    }
+}
+
+/// A unit enum's serde name, e.g. `MeetingPlatform::GoogleMeet` → `google_meet`.
+fn enum_str<T: Serialize>(v: T) -> String {
+    match serde_json::to_value(v) {
+        Ok(serde_json::Value::String(s)) => s,
+        other => unreachable!("not a unit enum: {other:?}"),
+    }
+}
+
+fn parse_enum<T: serde::de::DeserializeOwned>(s: &str) -> Result<T> {
+    serde_json::from_value(serde_json::Value::String(s.to_string()))
+        .map_err(|_| StoreError::Invalid(format!("value {s}")))
+}
+
+fn read_record(r: &Row<'_>) -> Result<MeetingRecord> {
+    let get = |i: usize| -> Result<Option<String>> { Ok(r.get::<_, Option<String>>(i)?) };
+    let required = |i: usize| -> Result<String> { Ok(r.get::<_, String>(i)?) };
+    let enhanced = get(9)?
+        .map(|json| serde_json::from_str::<Vec<NoteBlock>>(&json))
+        .transpose()
+        .map_err(|e| StoreError::Invalid(format!("enhanced notes: {e}")))?;
+    Ok(MeetingRecord {
+        meeting: Meeting {
+            id: parse_uuid(&required(0)?)?,
+            title: required(1)?,
+            started_at: parse_ts(&required(2)?)?,
+            ended_at: get(3)?.as_deref().map(parse_ts).transpose()?,
+            platform: get(4)?
+                .as_deref()
+                .map(parse_enum::<MeetingPlatform>)
+                .transpose()?,
+            kind: get(5)?
+                .as_deref()
+                .map(parse_enum::<MeetingKind>)
+                .transpose()?,
+            calendar_event_id: get(6)?,
+            template_id: get(7)?,
+        },
+        raw_notes: required(8)?,
+        enhanced_notes: enhanced,
+        created_at: parse_ts(&required(10)?)?,
+        updated_at: parse_ts(&required(11)?)?,
+        deleted_at: get(12)?.as_deref().map(parse_ts).transpose()?,
+    })
+}
+
+fn read_person(r: &Row<'_>) -> Result<Person> {
+    Ok(Person {
+        id: parse_uuid(&r.get::<_, String>(0)?)?,
+        name: r.get(1)?,
+        email: r.get(2)?,
+        company_domain: r.get(3)?,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
-    use uuid::Uuid;
-
-    fn meeting(title: &str) -> Meeting {
-        Meeting {
-            id: Uuid::now_v7(),
-            title: title.into(),
-            started_at: Utc::now(),
-            ended_at: None,
-            platform: None,
-            kind: None,
-            calendar_event_id: None,
-            template_id: None,
-        }
-    }
-
-    fn segment(id: MeetingId, channel: Channel, at: u64, text: &str) -> TranscriptSegment {
-        TranscriptSegment {
-            meeting_id: id,
-            channel,
-            speaker: None,
-            person_id: None,
-            start_ms: at,
-            end_ms: at + 1000,
-            text: text.into(),
-            is_final: true,
-        }
-    }
 
     #[test]
-    fn stores_and_searches_transcript() {
-        let store = Store::open_in_memory().unwrap();
-        let m = meeting("Acme renewal");
-        store.insert_meeting(&m).unwrap();
-        store
-            .append_segment(&segment(
-                m.id,
-                Channel::System,
-                2000,
-                "Pricing looks too high",
-            ))
-            .unwrap();
-        store
-            .append_segment(&segment(m.id, Channel::Mic, 0, "Thanks for joining"))
-            .unwrap();
-
-        let transcript = store.transcript(m.id).unwrap();
-        assert_eq!(transcript[0], (Channel::Mic, "Thanks for joining".into()));
-        assert_eq!(transcript.len(), 2);
-
-        let hits = store.search("pricing", 10).unwrap();
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].meeting_id, m.id);
-        assert_eq!(hits[0].field, "transcript");
+    fn fts_query_is_safe_for_any_input() {
+        assert_eq!(fts_query("acme"), Some("\"acme\"*".into()));
+        assert_eq!(fts_query("acme pri"), Some("\"acme\" \"pri\"*".into()));
         assert_eq!(
-            store.meeting_title(m.id).unwrap().as_deref(),
-            Some("Acme renewal")
+            fts_query("  \"quoted\"  -x"),
+            Some("\"quoted\" \"-x\"*".into())
         );
+        assert_eq!(
+            fts_query("OR AND NOT"),
+            Some("\"OR\" \"AND\" \"NOT\"*".into())
+        );
+        assert_eq!(fts_query("   "), None);
+        assert_eq!(fts_query("\" - :"), None);
     }
 
     #[test]
-    fn rejects_interim_segments() {
-        let store = Store::open_in_memory().unwrap();
-        let m = meeting("x");
-        store.insert_meeting(&m).unwrap();
-        let mut s = segment(m.id, Channel::Mic, 0, "partial");
-        s.is_final = false;
-        assert!(store.append_segment(&s).is_err());
+    fn enum_names_round_trip() {
+        assert_eq!(enum_str(MeetingPlatform::GoogleMeet), "google_meet");
+        assert_eq!(
+            parse_enum::<MeetingKind>("customer_call").unwrap(),
+            MeetingKind::CustomerCall
+        );
+        assert!(parse_enum::<MeetingKind>("nope").is_err());
     }
 }
