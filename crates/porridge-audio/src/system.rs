@@ -73,14 +73,15 @@ fn run(
 ) {
     // Everything Core Audio-related lives on this thread.
     let (frames_tx, frames_rx) = std_mpsc::sync_channel::<Vec<f32>>(512);
-    let started = match open(frames_tx) {
+    let (running, rate) = match open(frames_tx) {
         Ok(s) => s,
         Err(e) => {
             let _ = ready.send(Err(e));
             return;
         }
     };
-    let (_device, _tap, mut ctx, rate) = started;
+    // From here on, any return drops `running` in its field order: the device
+    // stops before the context its IO proc writes into is freed.
     if ready.send(Ok(())).is_err() || stop.load(Ordering::Relaxed) {
         return;
     }
@@ -103,23 +104,22 @@ fn run(
             break;
         }
     }
-    // Stop the device before the context the IO proc writes into goes away.
-    drop(_device);
-    drop(_tap);
-    drop(ctx.take());
+    drop(running);
     if let Some(rest) = pipeline.flush() {
         let _ = tx.blocking_send(rest);
     }
 }
 
-type Started = (
-    ca::hardware::StartedDevice<ca::AggregateDevice>,
-    ca::TapGuard,
-    Option<Box<Ctx>>,
-    u32,
-);
+/// A started tap. Fields drop in declaration order, which is the only safe
+/// teardown order: stop the device (no more IO proc calls), destroy the tap,
+/// then free the context the IO proc was writing into.
+struct Running {
+    _device: ca::hardware::StartedDevice<ca::AggregateDevice>,
+    _tap: ca::TapGuard,
+    _ctx: Box<Ctx>,
+}
 
-fn open(frames: std_mpsc::SyncSender<Vec<f32>>) -> Result<Started, AudioError> {
+fn open(frames: std_mpsc::SyncSender<Vec<f32>>) -> Result<(Running, u32), AudioError> {
     let tap_desc = ca::TapDesc::with_mono_global_tap_excluding_processes(&ns::Array::new());
     let tap = tap_desc.create_process_tap().map_err(|e| {
         device_err(
@@ -160,7 +160,14 @@ fn open(frames: std_mpsc::SyncSender<Vec<f32>>) -> Result<Started, AudioError> {
         .map_err(|e| device_err("could not attach to the capture device", e))?;
     let device = ca::device_start(agg, Some(proc_id))
         .map_err(|e| device_err("could not start the capture device", e))?;
-    Ok((device, tap, Some(ctx), asbd.sample_rate as u32))
+    Ok((
+        Running {
+            _device: device,
+            _tap: tap,
+            _ctx: ctx,
+        },
+        asbd.sample_rate as u32,
+    ))
 }
 
 extern "C" fn io_proc(
