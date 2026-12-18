@@ -1,0 +1,8 @@
+# macOS dev builds: sign the app with a stable local identity before running
+# it, so a Keychain "Always Allow" survives rebuilds. No-op without the
+# identity (and for tests and other binaries). See docs/DEV-SIGNING.md.
+[target.aarch64-apple-darwin]
+runner = "scripts/dev-run.sh"
+
+[target.x86_64-apple-darwin]
+runner = "scripts/dev-run.sh"
