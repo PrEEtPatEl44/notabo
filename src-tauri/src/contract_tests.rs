@@ -1,0 +1,154 @@
+//! Contract test between `src/lib/store.ts` and the Rust commands: every
+//! `invoke("command", { args })` in store.ts is sent, with exactly those
+//! argument names, to the real command handlers (Tauri mock runtime, in-memory
+//! store). A renamed command or argument on either side fails here instead of
+//! only in the built app.
+
+use std::sync::Mutex;
+
+use porridge_store::Store;
+use serde_json::{Value, json};
+use tauri::ipc::{CallbackFn, InvokeBody};
+use tauri::test::{
+    INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets,
+};
+use tauri::webview::InvokeRequest;
+use tauri::{WebviewWindow, WebviewWindowBuilder};
+
+const STORE_TS: &str = include_str!("../../src/lib/store.ts");
+
+/// `(command, argument names)` for each `invoke<…>("command", { a, b })`.
+fn invocations() -> Vec<(String, Vec<String>)> {
+    STORE_TS
+        .split("invoke<")
+        .skip(1)
+        .map(|rest| {
+            let call = &rest[rest.find("(\"").expect("invoke(\"command\"") + 2..];
+            let cmd = call[..call.find('"').unwrap()].to_string();
+            let close = call.find(')').unwrap();
+            let args = match call[..close].find('{') {
+                Some(open) => call[open + 1..call[..close].find('}').unwrap()]
+                    .split(',')
+                    .map(|a| a.trim().to_string())
+                    .filter(|a| !a.is_empty())
+                    .collect(),
+                None => Vec::new(),
+            };
+            (cmd, args)
+        })
+        .collect()
+}
+
+fn app() -> (tauri::App<MockRuntime>, WebviewWindow<MockRuntime>) {
+    let app = super::with_commands(mock_builder())
+        .manage::<super::commands::Db>(Mutex::new(Store::open_in_memory().unwrap()))
+        .build(mock_context(noop_assets()))
+        .unwrap();
+    let webview = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    (app, webview)
+}
+
+fn call(webview: &WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Result<Value, Value> {
+    let request = InvokeRequest {
+        cmd: cmd.into(),
+        callback: CallbackFn(0),
+        error: CallbackFn(1),
+        url: "tauri://localhost".parse().unwrap(),
+        body: InvokeBody::Json(body),
+        headers: Default::default(),
+        invoke_key: INVOKE_KEY.to_string(),
+    };
+    get_ipc_response(webview, request).map(|b| b.deserialize::<Value>().unwrap())
+}
+
+#[test]
+fn store_ts_matches_the_rust_commands() {
+    let calls = invocations();
+    assert!(calls.len() >= 11, "parsed only {calls:?}");
+    let (_app, webview) = app();
+
+    // Create first, so commands that take an id have a real one.
+    let created = call(
+        &webview,
+        "create_meeting",
+        json!({ "title": "Contract test" }),
+    )
+    .unwrap();
+    let id = created["id"].as_str().unwrap().to_string();
+    let sample = |arg: &str| match arg {
+        "id" => json!(id),
+        "title" => json!("Renamed"),
+        "notes" => json!("pricing notes"),
+        "query" => json!("pricing"),
+        "limit" => json!(10),
+        "offset" => json!(0),
+        other => panic!("store.ts sends `{other}`: add a sample value for it here"),
+    };
+
+    // Trash and empty-trash last, so earlier calls still find the meeting.
+    let order = |cmd: &str| match cmd {
+        "trash_meeting" => 1,
+        "restore_meeting" => 2,
+        "empty_trash" => 3,
+        _ => 0,
+    };
+    let mut calls = calls;
+    calls.sort_by_key(|(cmd, _)| order(cmd));
+    for (cmd, args) in &calls {
+        let body = Value::Object(args.iter().map(|a| (a.clone(), sample(a))).collect());
+        if let Err(e) = call(&webview, cmd, body.clone()) {
+            panic!("store.ts call {cmd}({body}) failed in Rust: {e}");
+        }
+    }
+}
+
+#[test]
+fn round_trip_through_ipc() {
+    let (_app, webview) = app();
+    let m = call(
+        &webview,
+        "create_meeting",
+        json!({ "title": "Acme renewal" }),
+    )
+    .unwrap();
+    let id = m["id"].clone();
+    call(
+        &webview,
+        "set_raw_notes",
+        json!({ "id": id, "notes": "pricing too high" }),
+    )
+    .unwrap();
+
+    let hits = call(&webview, "search", json!({ "query": "pric", "limit": 5 })).unwrap();
+    assert_eq!(hits[0]["meeting_id"], id);
+    assert_eq!(hits[0]["field"], "notes");
+
+    let record = call(&webview, "get_meeting", json!({ "id": id })).unwrap();
+    assert_eq!(record["raw_notes"], "pricing too high");
+    assert_eq!(record["meeting"]["title"], "Acme renewal");
+
+    call(&webview, "trash_meeting", json!({ "id": id })).unwrap();
+    let list = call(
+        &webview,
+        "list_meetings",
+        json!({ "limit": 10, "offset": 0 }),
+    )
+    .unwrap();
+    assert_eq!(list, json!([]));
+    assert_eq!(
+        call(&webview, "list_trash", json!({})).unwrap()[0]["id"],
+        id
+    );
+
+    // Errors reach the UI as a readable message.
+    let missing = uuid::Uuid::nil().to_string();
+    let err = call(
+        &webview,
+        "rename_meeting",
+        json!({ "id": missing, "title": "x" }),
+    )
+    .unwrap_err();
+    assert!(err.as_str().unwrap().contains("not found"), "{err}");
+}

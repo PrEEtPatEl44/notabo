@@ -26,3 +26,7 @@ serde_json = "1"
 
 porridge-core.workspace = true
 porridge-store.workspace = true
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+uuid.workspace = true
