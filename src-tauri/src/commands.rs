@@ -257,5 +257,12 @@ pub async fn test_connection(
     let settings = load_settings(&db);
     let url = effective_url(&settings, &dev);
     let token = effective_token(&secrets, &dev)?;
-    Ok(connection::test(url.as_deref(), token.as_deref()).await)
+    let report = connection::test(url.as_deref(), token.as_deref()).await;
+    // A refused Google session is useless: forget it so Settings offers
+    // "Sign in with Google" again. Dev device tokens from .env are left alone.
+    if report.signed_out && secrets.get()?.is_some_and(|t| t.starts_with("pss_")) {
+        secrets.delete()?;
+        set_signed_in_email(&db, "")?;
+    }
+    Ok(report)
 }
