@@ -10,7 +10,7 @@ use porridge_core::{
 use porridge_store::{Store, StoreError};
 use uuid::Uuid;
 
-const LATEST: usize = 2;
+const LATEST: usize = 3;
 
 fn segment(id: MeetingId, channel: Channel, at: u64, text: &str) -> TranscriptSegment {
     TranscriptSegment {
@@ -121,7 +121,10 @@ fn meeting_lifecycle_round_trips_every_field() {
             end_ms: 15_000,
         }],
     }];
-    store.set_enhanced_notes(m.id, &blocks).unwrap();
+    store.set_enhanced_notes(m.id, &blocks, false).unwrap();
+    assert!(!store.get_meeting(m.id).unwrap().unwrap().enhanced_edited);
+    store.set_enhanced_notes(m.id, &blocks, true).unwrap();
+    assert!(store.get_meeting(m.id).unwrap().unwrap().enhanced_edited);
     let ended = Utc::now();
     store.end_meeting(m.id, ended).unwrap();
 
