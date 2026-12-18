@@ -10,10 +10,18 @@ const NAV: { route: Route; label: string; icon: ReactNode }[] = [
   { route: "recipes", label: "Recipes", icon: <RecipeIcon /> },
 ];
 
-export function Sidebar({ route, onNavigate }: { route: Route; onNavigate: (r: Route) => void }) {
+export function Sidebar({
+  route,
+  onNavigate,
+  onSearch,
+}: {
+  route: Route;
+  onNavigate: (r: Route) => void;
+  onSearch: () => void;
+}) {
   return (
     <nav className="sidebar" aria-label="Main" data-tauri-drag-region="deep">
-      <button className="sidebar__search" aria-label="Search notes">
+      <button className="sidebar__search" aria-label="Search notes" onClick={onSearch}>
         <SearchIcon />
         <span>Search</span>
         <kbd>⌘K</kbd>
