@@ -9,6 +9,7 @@
 //! the transcript timeline stays continuous.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -20,6 +21,7 @@ use tokio::time::{Instant, sleep_until};
 use tokio_tungstenite::tungstenite::{self, Message, client::IntoClientRequest, http::HeaderValue};
 use url::Url;
 
+use crate::token::TokenSource;
 use crate::{AudioSender, EventReceiver, SAMPLE_RATE_HZ, SttError, SttEvent, SttProvider};
 
 pub const DEFAULT_URL: &str = "wss://api.deepgram.com/v1/listen";
@@ -32,9 +34,30 @@ const MAX_REPLAY_SAMPLES: usize = SAMPLE_RATE_HZ as usize * 120;
 /// Waits between consecutive failed connections; one more failure gives up.
 pub const DEFAULT_RECONNECT_BACKOFF_MS: [u64; 6] = [250, 500, 1_000, 2_000, 4_000, 8_000];
 
+/// How the provider authenticates to Deepgram.
+#[derive(Clone)]
+pub enum DeepgramAuth {
+    /// A Deepgram API key used directly (`Token` scheme). For local
+    /// development and tests only: the key sits on the machine.
+    ApiKey(String),
+    /// Short-lived tokens (`Bearer` scheme) from a [`TokenSource`], normally a
+    /// Porridge server. The provider key never leaves the server.
+    Tokens(Arc<dyn TokenSource>),
+}
+
+impl std::fmt::Debug for DeepgramAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Never print secrets.
+        f.write_str(match self {
+            Self::ApiKey(_) => "ApiKey(<redacted>)",
+            Self::Tokens(_) => "Tokens(..)",
+        })
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct DeepgramConfig {
-    pub api_key: String,
+    pub auth: DeepgramAuth,
     pub model: String,
     /// BCP-47 language, e.g. `en`. `None` lets Deepgram use its default.
     pub language: Option<String>,
@@ -48,9 +71,19 @@ pub struct DeepgramConfig {
 }
 
 impl DeepgramConfig {
+    /// Uses a Deepgram API key directly (development only).
     pub fn new(api_key: impl Into<String>) -> Self {
+        Self::with_auth(DeepgramAuth::ApiKey(api_key.into()))
+    }
+
+    /// Uses short-lived tokens from `source`, e.g. a [`ServerTokenSource`](crate::token::ServerTokenSource).
+    pub fn with_token_source(source: Arc<dyn TokenSource>) -> Self {
+        Self::with_auth(DeepgramAuth::Tokens(source))
+    }
+
+    pub fn with_auth(auth: DeepgramAuth) -> Self {
         Self {
-            api_key: api_key.into(),
+            auth,
             model: DEFAULT_MODEL.into(),
             language: None,
             keyterms: Vec::new(),
@@ -109,7 +142,9 @@ impl SttProvider for DeepgramProvider {
         &self,
         channel: Channel,
     ) -> Result<(AudioSender, EventReceiver), SttError> {
-        if self.config.api_key.trim().is_empty() {
+        if let DeepgramAuth::ApiKey(key) = &self.config.auth
+            && key.trim().is_empty()
+        {
             return Err(SttError::NotConfigured(
                 "Deepgram API key is missing".into(),
             ));
@@ -121,7 +156,8 @@ impl SttProvider for DeepgramProvider {
         let (event_tx, event_rx) = mpsc::channel(256);
         let session = Session {
             url,
-            api_key: self.config.api_key.clone(),
+            auth: self.config.auth.clone(),
+            force_refresh: false,
             channel,
             audio_rx,
             event_tx,
@@ -186,11 +222,16 @@ enum Ended {
     Dropped(String),
     /// Unrecoverable (bad key, bad request).
     Fatal(SttError),
+    /// Deepgram rejected a server-issued token (e.g. it expired): fetch a
+    /// fresh one and retry once before giving up.
+    TokenRejected,
 }
 
 struct Session {
     url: Url,
-    api_key: String,
+    auth: DeepgramAuth,
+    /// Skip the cached token on the next connection.
+    force_refresh: bool,
     channel: Channel,
     audio_rx: mpsc::Receiver<Vec<i16>>,
     event_tx: mpsc::Sender<Result<SttEvent, SttError>>,
@@ -207,13 +248,29 @@ impl Session {
     async fn run(mut self) {
         // Consecutive failed connections; reset by any connection that worked.
         let mut failures = 0usize;
+        let mut token_rejected = false;
         loop {
             let ended = self.connection().await;
             if std::mem::take(&mut self.healthy) {
                 failures = 0;
+                token_rejected = false;
             }
             match ended {
                 Ended::Done => return,
+                Ended::TokenRejected if !token_rejected => {
+                    token_rejected = true;
+                    self.force_refresh = true;
+                    continue;
+                }
+                Ended::TokenRejected => {
+                    let _ = self
+                        .event_tx
+                        .send(Err(SttError::NotConfigured(
+                            "Deepgram rejected a fresh token from the Porridge server".into(),
+                        )))
+                        .await;
+                    return;
+                }
                 Ended::Fatal(err) => {
                     let _ = self.event_tx.send(Err(err)).await;
                     return;
@@ -259,21 +316,35 @@ impl Session {
             Ok(r) => r,
             Err(e) => return Ended::Fatal(SttError::NotConfigured(e.to_string())),
         };
-        let auth = match HeaderValue::from_str(&format!("Token {}", self.api_key)) {
+        let header = match &self.auth {
+            DeepgramAuth::ApiKey(key) => format!("Token {key}"),
+            DeepgramAuth::Tokens(source) => {
+                match source.token(std::mem::take(&mut self.force_refresh)).await {
+                    Ok(token) => format!("Bearer {token}"),
+                    // Server unreachable: retry like any dropped connection.
+                    Err(SttError::Connection(e)) => return Ended::Dropped(e),
+                    Err(e) => return Ended::Fatal(e),
+                }
+            }
+        };
+        let auth = match HeaderValue::from_str(&header) {
             Ok(v) => v,
             Err(_) => {
                 return Ended::Fatal(SttError::NotConfigured(
-                    "API key has invalid characters".into(),
+                    "credential has invalid characters".into(),
                 ));
             }
         };
         request.headers_mut().insert("Authorization", auth);
+        let using_tokens = matches!(self.auth, DeepgramAuth::Tokens(_));
 
         let ws = match tokio_tungstenite::connect_async(request).await {
             Ok((ws, _)) => ws,
             Err(tungstenite::Error::Http(resp)) => {
                 let status = resp.status();
-                return if status == 401 || status == 403 {
+                return if using_tokens && status == 401 {
+                    Ended::TokenRejected
+                } else if status == 401 || status == 403 {
                     Ended::Fatal(SttError::NotConfigured(format!(
                         "Deepgram rejected the API key ({status})"
                     )))

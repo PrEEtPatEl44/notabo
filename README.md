@@ -23,7 +23,8 @@ recipes, and expose everything to agents like Claude through MCP.
 | People | Participant names from Zoom / Meet, matched to speakers; people and company pages |
 | Customer calls | Auto-detects external sales / customer calls and applies the sales template |
 | MCP | Local MCP server so Claude and other agents can read your meetings |
-| Enterprise | SSO (OIDC, later SAML) on an optional sync server |
+| Backend | Self-hostable `porridge-server` (Docker or AWS Lambda) holds the provider keys; see `docs/SELF-HOSTING.md` |
+| Enterprise | SSO (OIDC, later SAML) on the server |
 
 ## Layout
 
@@ -37,7 +38,7 @@ src/               React + TypeScript UI
 docs/              architecture, Granola reference notes, backlog
 ```
 
-More crates (audio, detect, llm, mcp, server) are added by their stories. See
+More crates (audio, detect, llm, mcp) are added by their stories. See
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/BACKLOG.md](docs/BACKLOG.md).
 
 ## Develop
