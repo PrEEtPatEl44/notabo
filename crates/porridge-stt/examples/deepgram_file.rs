@@ -7,10 +7,14 @@
 //! ```
 //! `--fast` sends audio 4x faster than real time. `--them` treats the file as
 //! the system channel, which turns on speaker labels.
+//!
+//! With `PORRIDGE_SERVER_URL` and `PORRIDGE_DEVICE_TOKEN` set, the example
+//! gets short-lived tokens from porridge-server instead of using a key.
 
 use std::time::Duration;
 
 use porridge_core::Channel;
+use porridge_stt::token::ServerTokenSource;
 use porridge_stt::{
     SttProvider,
     deepgram::{DeepgramConfig, DeepgramProvider},
@@ -38,8 +42,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let samples: Vec<i16> = reader.samples::<i16>().collect::<Result<_, _>>()?;
 
-    let key = std::env::var("DEEPGRAM_API_KEY").map_err(|_| "DEEPGRAM_API_KEY is not set")?;
-    let provider = DeepgramProvider::new(DeepgramConfig::new(key));
+    let config = match (
+        std::env::var("PORRIDGE_SERVER_URL"),
+        std::env::var("PORRIDGE_DEVICE_TOKEN"),
+    ) {
+        (Ok(server), Ok(device)) => {
+            eprintln!("using short-lived tokens from {server}");
+            DeepgramConfig::with_token_source(std::sync::Arc::new(ServerTokenSource::deepgram(
+                &server, device,
+            )))
+        }
+        _ => DeepgramConfig::new(std::env::var("DEEPGRAM_API_KEY").map_err(
+            |_| "set DEEPGRAM_API_KEY, or PORRIDGE_SERVER_URL and PORRIDGE_DEVICE_TOKEN",
+        )?),
+    };
+    let provider = DeepgramProvider::new(config);
     let (audio_tx, mut events) = provider.start_stream(channel).await?;
 
     let chunk = 1_600; // 100 ms
