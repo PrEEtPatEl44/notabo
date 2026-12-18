@@ -98,7 +98,7 @@ resource "aws_lambda_function" "server" {
   ]
 }
 
-# Public HTTPS endpoint. The server checks device tokens itself.
+# Public HTTPS endpoint. The server checks sign-in (session or device tokens) itself.
 resource "aws_lambda_function_url" "server" {
   function_name      = aws_lambda_function.server.function_name
   authorization_type = "NONE"

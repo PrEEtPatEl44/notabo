@@ -15,6 +15,7 @@ let settings: Settings = {
   detection: { detect_meetings: true, auto_stop: true },
 };
 let deviceToken: string | null = null;
+let signedInEmail: string | null = null;
 
 const summary = (m: (typeof meetings)[number]): MeetingSummary => ({
   id: m.id,
@@ -29,9 +30,9 @@ function testConnection(): ConnectionReport {
   if (!settings.server_url)
     return { server: no("No server set. Add your Porridge server URL above."), deepgram: no("Needs a server connection"), openrouter: no("Needs a server connection") };
   if (!deviceToken)
-    return { server: { ok: true, message: "Server reachable, but no device token is saved" }, deepgram: no("Needs a device token"), openrouter: no("Needs a device token") };
+    return { server: { ok: true, message: "Server reachable. Sign in to use it." }, deepgram: no("Needs sign-in"), openrouter: no("Needs sign-in") };
   return {
-    server: { ok: true, message: "Connected; this device is recognised" },
+    server: { ok: true, message: "Connected and signed in" },
     deepgram: { ok: true, message: "Deepgram key works and can issue short-lived tokens" },
     openrouter: { ok: true, message: "OpenRouter key works ($50.00 credit left on this key)" },
   };
@@ -68,7 +69,13 @@ export function install() {
       case "app_status":
         return { db_error: null, server_connected: Boolean(settings.server_url && deviceToken) };
       case "get_settings":
-        return { settings, device_token_saved: deviceToken !== null, dev_server_url: null, dev_device_token: false };
+        return {
+          settings,
+          device_token_saved: deviceToken !== null,
+          signed_in_email: signedInEmail,
+          dev_server_url: null,
+          dev_device_token: false,
+        };
       case "save_settings": {
         const url: string | null = a.settings.server_url;
         if (url && !(url.startsWith("https://") || url.startsWith("http://localhost") || url.startsWith("http://127.0.0.1")))
@@ -76,12 +83,15 @@ export function install() {
         settings = a.settings;
         return null;
       }
-      case "set_device_token":
-        if (!String(a.token).trim()) throw "The device token is empty";
-        deviceToken = a.token;
-        return null;
-      case "clear_device_token":
+      case "sign_in_with_google":
+        // The real command opens Google in the browser; here it succeeds at once.
+        if (!settings.server_url) throw "Add your Porridge server URL first";
+        deviceToken = "pss_mock_session";
+        signedInEmail = "you@example.com";
+        return signedInEmail;
+      case "sign_out":
         deviceToken = null;
+        signedInEmail = null;
         return null;
       case "test_connection":
         return testConnection();

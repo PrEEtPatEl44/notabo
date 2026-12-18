@@ -103,6 +103,7 @@ fn config(deepgram_url: &str, openrouter_url: &str) -> Config {
         deepgram_url: deepgram_url.into(),
         openrouter_url: openrouter_url.into(),
         deepgram_token_ttl: 600,
+        google: None,
     }
 }
 

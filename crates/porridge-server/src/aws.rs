@@ -8,6 +8,10 @@
 //! | `<prefix>/deepgram-api-key`  | `DEEPGRAM_API_KEY`       |
 //! | `<prefix>/openrouter-api-key`| `OPENROUTER_API_KEY`     |
 //! | `<prefix>/device-tokens`     | `PORRIDGE_DEVICE_TOKENS` |
+//! | `<prefix>/google-client-id`  | `GOOGLE_CLIENT_ID`       |
+//! | `<prefix>/google-client-secret` | `GOOGLE_CLIENT_SECRET` |
+//! | `<prefix>/allowed-emails`    | `PORRIDGE_ALLOWED_EMAILS` |
+//! | `<prefix>/session-secret`    | `PORRIDGE_SESSION_SECRET` |
 //!
 //! The values are created by hand with the AWS CLI, so they never pass through
 //! Terraform or its state file.
@@ -16,10 +20,14 @@ use std::collections::HashMap;
 
 use crate::{Config, ConfigError};
 
-const PARAMS: [(&str, &str); 3] = [
+const PARAMS: [(&str, &str); 7] = [
     ("deepgram-api-key", "DEEPGRAM_API_KEY"),
     ("openrouter-api-key", "OPENROUTER_API_KEY"),
     ("device-tokens", "PORRIDGE_DEVICE_TOKENS"),
+    ("google-client-id", "GOOGLE_CLIENT_ID"),
+    ("google-client-secret", "GOOGLE_CLIENT_SECRET"),
+    ("allowed-emails", "PORRIDGE_ALLOWED_EMAILS"),
+    ("session-secret", "PORRIDGE_SESSION_SECRET"),
 ];
 
 pub async fn config_from_env_and_ssm() -> Result<Config, ConfigError> {

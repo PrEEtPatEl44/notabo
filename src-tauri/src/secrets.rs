@@ -1,4 +1,5 @@
-//! Where the device token lives. On macOS that's the Keychain; tests use an
+//! Where the server credential lives: the session token from Sign in with
+//! Google, or a device token (tests, headless use). On macOS that's the Keychain; tests use an
 //! in-memory store so they never touch the user's login keychain or show a
 //! Keychain prompt. The token never goes into SQLite, files or logs.
 

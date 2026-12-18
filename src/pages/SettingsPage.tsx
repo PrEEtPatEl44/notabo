@@ -167,8 +167,8 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
         <h2 className="section-label">About</h2>
         <p className="muted">Porridge {version && `version ${version}`}</p>
         <p className="muted settings__hint">
-          Your notes and transcripts are stored on this Mac. Provider keys stay on your server; this Mac only holds a
-          device token, in the Keychain.
+          Your notes and transcripts are stored on this Mac. Provider keys stay on your server; this Mac only holds your
+          sign-in, in the Keychain.
         </p>
       </section>
     </div>
@@ -184,19 +184,33 @@ function ServerSection({
   onUrl: (url: string) => void;
   onTokenChanged: () => Promise<void>;
 }) {
-  const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const [report, setReport] = useState<ConnectionReport | null>(null);
-  const [tokenError, setTokenError] = useState<string | null>(null);
+  const [accountError, setAccountError] = useState<string | null>(null);
 
-  async function saveToken() {
+  async function signIn() {
+    setSigningIn(true);
+    setAccountError(null);
+    setReport(null);
     try {
-      await settingsApi.setDeviceToken(token);
-      setToken("");
-      setTokenError(null);
+      await settingsApi.signInWithGoogle();
       await onTokenChanged();
     } catch (e) {
-      setTokenError(String(e));
+      setAccountError(String(e));
+    } finally {
+      setSigningIn(false);
+    }
+  }
+
+  async function signOut() {
+    setAccountError(null);
+    setReport(null);
+    try {
+      await settingsApi.signOut();
+      await onTokenChanged();
+    } catch (e) {
+      setAccountError(String(e));
     }
   }
 
@@ -205,9 +219,44 @@ function ServerSection({
     setReport(null);
     try {
       setReport(await settingsApi.testConnection());
+      // The test forgets a revoked sign-in; refresh the Account row.
+      await onTokenChanged();
     } finally {
       setBusy(false);
     }
+  }
+
+  let account: React.ReactNode;
+  if (view.signed_in_email) {
+    account = (
+      <div className="settings__row">
+        <span>
+          Signed in as <strong>{view.signed_in_email}</strong>
+        </span>
+        <button className="btn btn--soft" onClick={signOut}>
+          Sign out
+        </button>
+      </div>
+    );
+  } else if (view.device_token_saved) {
+    account = (
+      <div className="settings__row">
+        <span className="muted">Using a device token from the Keychain</span>
+        <button className="btn btn--soft" onClick={signOut}>
+          Remove
+        </button>
+      </div>
+    );
+  } else {
+    account = (
+      <div className="settings__row">
+        <button className="btn btn--primary" onClick={signIn} disabled={signingIn}>
+          {signingIn ? "Waiting for Google…" : "Sign in with Google"}
+        </button>
+        {signingIn && <span className="muted">Finish signing in in your browser.</span>}
+        {!signingIn && view.dev_device_token && <span className="muted">Using the device token from .env (dev)</span>}
+      </div>
+    );
   }
 
   return (
@@ -223,41 +272,17 @@ function ServerSection({
           onCommit={onUrl}
         />
       </Field>
-      <Field label="Device token">
-        {view.device_token_saved ? (
-          <div className="settings__row">
-            <span className="muted">Saved in the Keychain</span>
-            <button
-              className="btn btn--soft"
-              onClick={async () => {
-                await settingsApi.clearDeviceToken();
-                await onTokenChanged();
-              }}
-            >
-              Remove
-            </button>
-          </div>
-        ) : (
-          <div className="settings__row">
-            <input
-              type="password"
-              className="input"
-              value={token}
-              placeholder={view.dev_device_token ? "Using the token from .env (dev)" : "pdt_…"}
-              autoComplete="off"
-              spellCheck={false}
-              aria-label="Device token"
-              onChange={(e) => setToken(e.target.value)}
-            />
-            <button className="btn btn--soft" disabled={!token.trim()} onClick={saveToken}>
-              Save
-            </button>
-          </div>
-        )}
-      </Field>
-      {tokenError && <p className="form-error">{tokenError}</p>}
+      <div className="field">
+        <span className="field__label">Account</span>
+        <span className="field__control">{account}</span>
+      </div>
+      {accountError && (
+        <p className="form-error" role="alert">
+          {accountError}
+        </p>
+      )}
       <div className="settings__row" style={{ marginTop: 12 }}>
-        <button className="btn btn--primary" onClick={test} disabled={busy}>
+        <button className="btn btn--soft" onClick={test} disabled={busy}>
           {busy ? "Testing…" : "Test connection"}
         </button>
       </div>
