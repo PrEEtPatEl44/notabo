@@ -166,6 +166,7 @@ pub fn app(config: Config) -> Router {
     let state = Arc::new(AppState { config, http });
     let authed = Router::new()
         .route("/v1/stt/deepgram/token", post(deepgram_token))
+        .route("/v1/providers/check", get(check_providers))
         .route(
             "/v1/llm/chat/completions",
             post(chat_completions).layer(DefaultBodyLimit::max(MAX_CHAT_BODY)),
@@ -250,11 +251,16 @@ async fn deepgram_token(State(state): State<Arc<AppState>>, req: Request) -> Res
         }
     };
     let status = resp.status();
-    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+    if status == reqwest::StatusCode::FORBIDDEN {
         tracing::error!(%device, %status, "deepgram refused to issue a token");
         return not_configured(
             "Deepgram refused to issue a token: the server's Deepgram key needs the Member role or higher",
         );
+    }
+    // An invalid key is 401, or 400 "Invalid credentials" on this route.
+    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::BAD_REQUEST {
+        tracing::error!(%device, %status, "deepgram rejected the server key");
+        return not_configured("Deepgram rejected the server's Deepgram key");
     }
     if !status.is_success() {
         tracing::warn!(%device, %status, "deepgram grant failed");
@@ -267,6 +273,105 @@ async fn deepgram_token(State(state): State<Arc<AppState>>, req: Request) -> Res
             Json(json!({ "token": grant.access_token, "expires_in": expires_in })).into_response()
         }
         Err(_) => error(StatusCode::BAD_GATEWAY, "unexpected response from Deepgram"),
+    }
+}
+
+/// Result of checking one provider key.
+#[derive(serde::Serialize)]
+struct Check {
+    ok: bool,
+    message: String,
+}
+
+impl Check {
+    fn ok(message: impl Into<String>) -> Self {
+        Self {
+            ok: true,
+            message: message.into(),
+        }
+    }
+    fn fail(message: impl Into<String>) -> Self {
+        Self {
+            ok: false,
+            message: message.into(),
+        }
+    }
+}
+
+/// Checks that the server's provider keys work, for the app's "Test" button.
+/// Free for both: Deepgram issues (and drops) a 30-second token, OpenRouter
+/// reports the key's details. Always 200; each provider says ok or why not.
+async fn check_providers(State(state): State<Arc<AppState>>) -> Response {
+    let (deepgram, openrouter) = tokio::join!(check_deepgram(&state), check_openrouter(&state));
+    Json(json!({ "deepgram": deepgram, "openrouter": openrouter })).into_response()
+}
+
+async fn check_deepgram(state: &AppState) -> Check {
+    let Some(key) = &state.config.deepgram_api_key else {
+        return Check::fail("Deepgram is not configured on this server");
+    };
+    let resp = state
+        .http
+        .post(format!(
+            "{}/v1/auth/grant",
+            state.config.deepgram_url.trim_end_matches('/')
+        ))
+        .header(header::AUTHORIZATION, format!("Token {}", key.expose()))
+        .json(&json!({ "ttl_seconds": 30 }))
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await;
+    match resp.map(|r| r.status()) {
+        Ok(s) if s.is_success() => Check::ok("Deepgram key works and can issue short-lived tokens"),
+        // Deepgram answers an invalid key with 400 "Invalid credentials" on this route.
+        Ok(s)
+            if s == reqwest::StatusCode::UNAUTHORIZED || s == reqwest::StatusCode::BAD_REQUEST =>
+        {
+            Check::fail("Deepgram rejected the server's key")
+        }
+        Ok(s) if s == reqwest::StatusCode::FORBIDDEN => {
+            Check::fail("The server's Deepgram key needs the Member role or higher to issue tokens")
+        }
+        Ok(s) => Check::fail(format!("Deepgram answered {s}")),
+        Err(_) => Check::fail("Deepgram is unreachable from the server"),
+    }
+}
+
+async fn check_openrouter(state: &AppState) -> Check {
+    let Some(key) = &state.config.openrouter_api_key else {
+        return Check::fail("OpenRouter is not configured on this server");
+    };
+    let resp = state
+        .http
+        .get(format!(
+            "{}/key",
+            state.config.openrouter_url.trim_end_matches('/')
+        ))
+        .bearer_auth(key.expose())
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await;
+    let resp = match resp {
+        Ok(r) => r,
+        Err(_) => return Check::fail("OpenRouter is unreachable from the server"),
+    };
+    let status = resp.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Check::fail("OpenRouter rejected the server's key");
+    }
+    if !status.is_success() {
+        return Check::fail(format!("OpenRouter answered {status}"));
+    }
+    let remaining = resp
+        .json::<serde_json::Value>()
+        .await
+        .ok()
+        .and_then(|v| v["data"]["limit_remaining"].as_f64());
+    match remaining {
+        Some(left) => Check::ok(format!(
+            "OpenRouter key works (${left:.2} credit left on this key)"
+        )),
+        None => Check::ok("OpenRouter key works"),
     }
 }
 

@@ -33,6 +33,7 @@ Lambda behind a function URL, with secrets in SSM Parameter Store.
 |---|---|---|
 | `GET /healthz` | none | liveness |
 | `POST /v1/stt/deepgram/token` | device token | `{ "token", "expires_in" }` for Deepgram's live API (`Authorization: Bearer <token>`) |
+| `GET /v1/providers/check` | device token | `{ "deepgram": {ok, message}, "openrouter": {ok, message} }`: checks the server's keys at no cost (used by the app's Test button) |
 | `POST /v1/llm/chat/completions` | device token | OpenAI-style chat request, forwarded to OpenRouter; streams if `"stream": true` |
 
 Device tokens are sent as `Authorization: Bearer pdt_…`. The server stores
