@@ -440,7 +440,133 @@ pub async fn stop_session<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Resul
 
 #[tauri::command]
 pub async fn stop_recording<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<()> {
-    stop_session(&app).await.map(|_| ())
+    stop_and_enhance(&app).await
+}
+
+/// Stop as the user asked (app or menu bar), then write enhanced notes in
+/// the background. Discard and failed sessions don't come through here.
+pub async fn stop_and_enhance<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<()> {
+    let id = stop_session(app).await?;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = enhance(&app, id).await;
+    });
+    Ok(())
+}
+
+// ---------- enhanced notes ----------
+
+/// Events sent to the UI (as the `enhance` Tauri event) while notes are written.
+#[derive(Serialize, Clone)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum EnhanceEvent {
+    Started {
+        meeting_id: MeetingId,
+    },
+    Delta {
+        meeting_id: MeetingId,
+        text: String,
+    },
+    Done {
+        meeting_id: MeetingId,
+        blocks: Vec<porridge_core::NoteBlock>,
+    },
+    Error {
+        meeting_id: MeetingId,
+        message: String,
+    },
+}
+
+/// Writes enhanced notes for `id` from its transcript and raw notes,
+/// streaming `enhance` events, and saves them (replacing earlier ones).
+pub async fn enhance<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    id: MeetingId,
+) -> Result<Vec<porridge_core::NoteBlock>> {
+    use tauri::Emitter;
+    let emit = |e: EnhanceEvent| {
+        let _ = app.emit("enhance", e);
+    };
+    let result = write_notes(app, id, &emit).await;
+    match &result {
+        Ok(blocks) => emit(EnhanceEvent::Done {
+            meeting_id: id,
+            blocks: blocks.clone(),
+        }),
+        Err(message) => emit(EnhanceEvent::Error {
+            meeting_id: id,
+            message: message.clone(),
+        }),
+    }
+    result
+}
+
+async fn write_notes<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    id: MeetingId,
+    emit: &impl Fn(EnhanceEvent),
+) -> Result<Vec<porridge_core::NoteBlock>> {
+    use porridge_llm::enhance::{Input, parse, prompt};
+    let db = app.state::<Db>();
+    let record = db
+        .run(|s| s.get_meeting(id))?
+        .ok_or("This note no longer exists")?;
+    let transcript = db.run(|s| s.transcript(id))?;
+    if transcript.is_empty() && record.raw_notes.trim().is_empty() {
+        return Err("There's nothing to write notes from yet".into());
+    }
+    let settings = load_settings(&db);
+    let dev = app.state::<DevEnv>();
+    let url =
+        effective_url(&settings, &dev).ok_or("Connect your Porridge server in Settings first")?;
+    let token = effective_token(&app.state::<Secrets>(), &dev)?
+        .ok_or("Sign in to your Porridge server in Settings first")?;
+    let (messages, index) = prompt(&Input {
+        title: &record.meeting.title,
+        raw_notes: &record.raw_notes,
+        transcript: &transcript,
+        template: None,
+    });
+    emit(EnhanceEvent::Started { meeting_id: id });
+    let client = porridge_llm::Client::new(&url, token);
+    let mut rx = client
+        .stream_chat(&settings.ai.notes_model, &messages)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut text = String::new();
+    while let Some(delta) = rx.recv().await {
+        let delta = delta.map_err(|e| e.to_string())?;
+        text.push_str(&delta);
+        emit(EnhanceEvent::Delta {
+            meeting_id: id,
+            text: delta,
+        });
+    }
+    let blocks = parse(&text, &index);
+    if blocks.is_empty() {
+        return Err("The AI model returned no notes; try again".into());
+    }
+    db.run(|s| s.set_enhanced_notes(id, &blocks, false))?;
+    Ok(blocks)
+}
+
+/// (Re)writes enhanced notes now, e.g. "Generate notes" or "Regenerate".
+#[tauri::command]
+pub async fn enhance_notes<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    id: MeetingId,
+) -> Result<Vec<porridge_core::NoteBlock>> {
+    enhance(&app, id).await
+}
+
+/// Saves the user's edits to the enhanced notes.
+#[tauri::command]
+pub fn save_enhanced_notes(
+    db: State<'_, Db>,
+    id: MeetingId,
+    blocks: Vec<porridge_core::NoteBlock>,
+) -> Result<()> {
+    with(&db, |s| s.set_enhanced_notes(id, &blocks, true))
 }
 
 /// "Started by mistake? Discard": stops and moves the note to the trash.
