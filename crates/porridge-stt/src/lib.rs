@@ -8,6 +8,7 @@
 //! - Local on-device model (offline / private mode)
 
 pub mod deepgram;
+pub mod token;
 
 use async_trait::async_trait;
 use porridge_core::Channel;
