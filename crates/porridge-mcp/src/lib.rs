@@ -156,7 +156,16 @@ impl Porridge {
                 None,
             ));
         }
-        Store::open_read_only(&self.db).map_err(|e| ErrorData::internal_error(e.to_string(), None))
+        Store::open_read_only(&self.db).map_err(|e| {
+            let hint = match e {
+                porridge_store::StoreError::TooNew { .. } => {
+                    "; the app was updated, so reinstall porridge-mcp from the same version \
+(cargo install --path crates/porridge-mcp)"
+                }
+                _ => "",
+            };
+            ErrorData::internal_error(format!("{e}{hint}"), None)
+        })
     }
 
     fn meetings_in(

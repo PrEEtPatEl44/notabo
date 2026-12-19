@@ -11,6 +11,9 @@ connect it to sends to its own model.
 cargo install --path crates/porridge-mcp   # puts porridge-mcp in ~/.cargo/bin
 ```
 
+Reinstall it whenever you update the app: it reads the app's database
+directly, so it has to understand the same database version.
+
 ## Connect
 
 Claude Code:
