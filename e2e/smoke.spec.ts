@@ -381,3 +381,24 @@ test("settings: toggles and model changes persist across visits", async ({ page 
   await expect(page.getByRole("switch", { name: /Stop transcribing/ })).not.toBeChecked();
   await expect(page.getByRole("switch", { name: /Keep recordings/ })).toBeChecked();
 });
+
+test("detection: the Meeting detected popup takes notes or dismisses", async ({ page }) => {
+  await page.goto("/#detected");
+  const prompt = page.getByRole("dialog", { name: "Meeting detected" });
+  await expect(prompt.getByText("Zoom")).toBeVisible();
+  await prompt.getByRole("button", { name: "Take notes" }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__detectCalls)).toEqual(["take_notes_for_detected"]);
+  await prompt.getByRole("button", { name: "Dismiss" }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__detectCalls)).toContain("dismiss_detected");
+});
+
+test("detection: per-app toggles live under the main switch", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Settings", exact: true }).click();
+  const zoom = page.getByRole("switch", { name: "Zoom", exact: true });
+  await expect(zoom).toBeChecked();
+  await zoom.uncheck({ force: true });
+  await expect(zoom).not.toBeChecked();
+  await page.getByRole("switch", { name: /Notice Zoom and Google Meet/ }).uncheck({ force: true });
+  await expect(zoom).toBeHidden();
+});
