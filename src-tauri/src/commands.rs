@@ -283,6 +283,11 @@ pub struct Recorder {
 }
 
 impl Recorder {
+    /// The note being recorded, waiting for the recorder if it's busy.
+    pub async fn meeting_id(&self) -> Option<MeetingId> {
+        self.session.lock().await.as_ref().map(|s| s.meeting_id)
+    }
+
     /// The recording as auto-stop sees it, for the detector thread. `None`
     /// if the recorder is busy (starting or stopping): skip this tick.
     pub fn try_snapshot(&self) -> Option<Option<crate::autostop::Recording>> {
