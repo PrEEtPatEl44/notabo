@@ -83,6 +83,8 @@ pub fn spawn<R: Runtime>(app: AppHandle<R>) {
 fn watch<R: Runtime>(app: AppHandle<R>) {
     let own = std::process::id() as i32;
     let mut tracker = Tracker::new(HOLD, GRACE);
+    #[cfg(debug_assertions)]
+    let launched = Instant::now();
     loop {
         std::thread::sleep(POLL);
         let settings = app
@@ -97,10 +99,12 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
                 .collect(),
             Err(_) => HashSet::new(),
         };
-        // Dev builds: `PORRIDGE_FAKE_CALL=zoom` pretends Zoom is on a call,
-        // to try the prompt without joining one.
+        // Dev builds: `PORRIDGE_FAKE_CALL=zoom` pretends Zoom is on a call
+        // for the first minute, to try the prompt without joining one. It
+        // ends so a real Zoom call later still prompts.
         #[cfg(debug_assertions)]
         if std::env::var("PORRIDGE_FAKE_CALL").as_deref() == Ok("zoom")
+            && launched.elapsed() < Duration::from_secs(60)
             && wanted(&settings, Source::Zoom)
         {
             present.insert(Source::Zoom);
