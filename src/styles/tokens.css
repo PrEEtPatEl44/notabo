@@ -1,7 +1,7 @@
 /*
  * Porridge design tokens.
- * Palette values follow the reference app's "oats" scale (see docs/granola-reference.md).
- * Semantic colours follow the simple light/dark themes in docs/ui-spec.md; they are not an exact match.
+ * Palette scales follow the reference app's palette.
+ * Semantic colours are simple light and dark themes, not an exact match.
  * Fonts are the open-source fallbacks only: Inter, IBM Plex Serif, JetBrains Mono.
  */
 :root {

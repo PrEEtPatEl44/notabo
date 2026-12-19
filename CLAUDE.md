@@ -7,7 +7,8 @@ Private Granola-style meeting notepad. Rust workspace + Tauri v2 + React/TS.
 - `main` gets changes through PRs only.
 - Fast checks: `cargo test --workspace --exclude porridge`, `cargo clippy --workspace --exclude porridge -- -D warnings`, `pnpm build`.
 - The full app build (`pnpm tauri dev` / `pnpm tauri build`) takes minutes the first time; the user runs it.
-- UI follows Granola (see `docs/granola-reference.md`), but never copy code, fonts, icons, sounds or
+- UI follows Granola (notes in `docs/granola-reference.md` and `docs/ui-spec.md`, local only and
+  git-ignored: never commit them), but never copy code, fonts, icons, sounds or
   images from the Granola bundle. Screenshots stay in git-ignored `reference/`.
 - Code reused from `~/codes/anarlog` (MIT) keeps its license notice.
 - Provider API keys (Deepgram, OpenRouter) live only on `porridge-server`, never on the laptop

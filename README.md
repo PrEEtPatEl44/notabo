@@ -35,7 +35,7 @@ crates/
   porridge-stt     speech-to-text provider trait + providers
 src-tauri/         Tauri v2 app shell (Rust)
 src/               React + TypeScript UI
-docs/              architecture, Granola reference notes, backlog
+docs/              architecture, testing, self-hosting, MCP, backlog
 ```
 
 More crates (audio, detect, llm, mcp) are added by their stories. See
