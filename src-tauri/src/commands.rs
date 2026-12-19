@@ -128,19 +128,22 @@ pub struct AppStatus {
     pub server_connected: bool,
 }
 
+// Commands that read the Keychain are async so they run off the main
+// thread: a Keychain prompt would otherwise freeze every window, popups
+// included, until it's answered.
 #[tauri::command]
-pub fn app_status(
+pub async fn app_status(
     db: State<'_, Db>,
     secrets: State<'_, Secrets>,
     dev: State<'_, DevEnv>,
-) -> AppStatus {
+) -> Result<AppStatus> {
     let settings = load_settings(&db);
     let connected = effective_url(&settings, &dev).is_some()
         && effective_token(&secrets, &dev).ok().flatten().is_some();
-    AppStatus {
+    Ok(AppStatus {
         db_error: db.error().map(str::to_string),
         server_connected: connected,
-    }
+    })
 }
 
 #[derive(Serialize)]
@@ -179,7 +182,7 @@ fn effective_token(secrets: &Secrets, dev: &DevEnv) -> Result<Option<String>> {
 }
 
 #[tauri::command]
-pub fn get_settings(
+pub async fn get_settings(
     db: State<'_, Db>,
     secrets: State<'_, Secrets>,
     dev: State<'_, DevEnv>,
@@ -247,7 +250,7 @@ pub async fn sign_in_with_google<R: tauri::Runtime>(
 
 /// Forgets the session (or device token) on this Mac.
 #[tauri::command]
-pub fn sign_out(db: State<'_, Db>, secrets: State<'_, Secrets>) -> Result<()> {
+pub async fn sign_out(db: State<'_, Db>, secrets: State<'_, Secrets>) -> Result<()> {
     secrets.delete()?;
     set_signed_in_email(&db, "")
 }
