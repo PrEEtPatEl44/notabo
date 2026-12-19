@@ -1,3 +1,4 @@
+mod autostop;
 mod commands;
 mod connection;
 mod detect;
@@ -16,6 +17,8 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         detect::detected_meeting,
         detect::dismiss_detected,
         detect::take_notes_for_detected,
+        detect::auto_stop_countdown,
+        detect::keep_recording,
         commands::create_meeting,
         commands::get_meeting,
         commands::list_meetings,
@@ -72,6 +75,7 @@ pub fn run() {
             app.manage(dev_env());
             app.manage(commands::Recorder::default());
             app.manage(detect::Detected::default());
+            app.manage(detect::Ending::default());
             detect::spawn(app.handle().clone());
             // The menu-bar icon is a nicety; never let it stop the app starting.
             if let Err(e) = tray::install(app.handle()) {
