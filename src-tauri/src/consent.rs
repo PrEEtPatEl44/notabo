@@ -83,12 +83,21 @@ fn post_blocking(
     }
     match source {
         Source::Zoom => {
-            let pid = pid.or_else(zoom_pid).ok_or(Failure {
+            let main = zoom_pid();
+            let pid = pid.or(main).ok_or(Failure {
                 stage: Stage::FindMeeting,
                 reason: "Zoom isn't running.".into(),
             })?;
             // Each Accessibility call waits at most 1.5 s.
-            porridge_ax::zoom::post(&AxNode::app(pid, 1.5), message, Patience::default())
+            let post =
+                |pid| porridge_ax::zoom::post(&AxNode::app(pid, 1.5), message, Patience::default());
+            match post(pid) {
+                // The process on the mic may be a helper without the windows.
+                Err(f) if f.stage == Stage::FindMeeting && main.is_some_and(|m| m != pid) => {
+                    post(main.unwrap_or(pid))
+                }
+                r => r,
+            }
         }
         Source::Browser(_) => Err(Failure {
             stage: Stage::FindMeeting,
