@@ -156,6 +156,39 @@ test("templates: pick with / in the notepad, switch after the call, manage custo
   await expect(section.getByText("Board update")).toHaveCount(0);
 });
 
+test("chat: ask during the call, citations open the transcript, history is kept", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New note" }).click();
+  await page.getByRole("textbox", { name: "Note title" }).fill("Chat test");
+  await page.getByRole("textbox", { name: "Note title" }).blur();
+  await page.getByRole("button", { name: "Start transcribing" }).click();
+  await expect(page.getByText("pricing is my main question.")).toBeVisible();
+
+  // Suggested questions while live.
+  await page.getByRole("button", { name: "What did I miss?" }).click();
+  const log = page.getByRole("log", { name: "Chat" });
+  await expect(log.getByText("What did I miss?")).toBeVisible();
+  await expect(log.getByText(/pricing is your main question/)).toBeVisible();
+
+  // A citation jumps to that spot in the transcript.
+  await log.getByRole("button", { name: "Show transcript lines 2" }).click();
+  await expect(page.locator(".tline--source")).toContainText("pricing is my main question.");
+  await expect(log).toHaveCount(0);
+
+  // Typed question; Enter sends it (and reopens the conversation).
+  await page.getByRole("textbox", { name: "Ask anything" }).fill("Who wants the renewal?");
+  await page.keyboard.press("Enter");
+  await expect(log.getByText("Who wants the renewal?")).toBeVisible();
+  await expect(log.locator(".chat__a")).toHaveCount(2);
+
+  // Saved per meeting: reopening the note shows the conversation.
+  await page.getByRole("button", { name: "Stop" }).click();
+  await page.getByRole("button", { name: "Back to Home" }).click();
+  await page.getByRole("button", { name: /^Chat test/ }).click();
+  await page.getByRole("textbox", { name: "Ask anything" }).focus();
+  await expect(page.getByRole("log", { name: "Chat" }).locator(".chat__q")).toHaveCount(2);
+});
+
 test("started by mistake: discard moves the note to the trash", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "New note" }).click();

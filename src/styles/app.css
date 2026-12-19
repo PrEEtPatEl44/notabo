@@ -123,7 +123,9 @@ input, textarea, select { font: inherit; color: inherit; }
   display: flex; align-items: center;
 }
 .livepill { padding: 0 14px; gap: 10px; font-size: var(--text-sm); }
-.askbar { flex: 1; padding: 0 16px; color: var(--fg-tertiary); font-size: var(--text-md); }
+.askbar { flex: 1; padding: 0 16px; }
+.askbar input { flex: 1; border: 0; outline: 0; background: transparent; font: inherit; font-size: var(--text-md); color: var(--fg); }
+.askbar input::placeholder { color: var(--fg-tertiary); }
 .bars { display: flex; gap: 2px; align-items: center; height: 14px; }
 .bars span { width: 3px; border-radius: 2px; background: var(--fg-tertiary); height: 4px; }
 .bars[data-live="true"] span { background: var(--live); animation: dance 900ms ease-in-out infinite; }
@@ -258,3 +260,18 @@ input, textarea, select { font: inherit; color: inherit; }
 .tplform textarea, .tplform input { font: inherit; font-size: var(--text-sm); padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); color: var(--fg); }
 .tplform__buttons { display: flex; gap: 8px; }
 .settings__error { color: #b42318; font-size: var(--text-sm); margin-top: 8px; }
+
+/* Meeting chat (PRE-73) */
+.chat { position: absolute; left: 0; right: 0; bottom: calc(100% + 44px); max-height: 46vh; overflow-y: auto; padding: 12px 14px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-pop); display: flex; flex-direction: column; gap: 10px; font-size: var(--text-sm); }
+.chat__head { display: flex; justify-content: space-between; align-items: center; }
+.chat__head .section-label { margin: 0; }
+.chat__q { align-self: flex-end; max-width: 80%; padding: 6px 10px; border-radius: 12px; background: var(--bg-hover); }
+.chat__a { white-space: pre-wrap; line-height: 1.5; }
+.chat__a[aria-busy="true"] { color: var(--fg-secondary); }
+.chat__error { color: #b42318; margin: 0; }
+.chat__empty { margin: 0; }
+.chat__suggest { position: absolute; left: 0; bottom: calc(100% + 8px); display: flex; gap: 6px; flex-wrap: wrap; }
+.chip--btn { border: 0; cursor: pointer; font: inherit; font-size: var(--text-sm); }
+.chip--btn:hover { color: var(--fg); }
+.cite { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin: 0 2px; padding: 0 5px; border: 0; border-radius: 9px; background: var(--bg-hover); color: var(--fg-secondary); font-size: 11px; cursor: pointer; vertical-align: 1px; }
+.cite:hover { color: var(--fg); }
