@@ -23,6 +23,7 @@ export function MeetingChat({
   onOpen: () => void;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // Numbering for the answer that's streaming now (saved answers carry their own).
   const [spans, setSpans] = useState<Spans>([]);
   const [open, setOpenState] = useState(false);
   const setOpen = (v: boolean) => {
@@ -37,11 +38,7 @@ export function MeetingChat({
   useEffect(() => {
     let alive = true;
     chatApi.get(meetingId).then(
-      (c) => {
-        if (!alive) return;
-        setMessages(c.messages);
-        setSpans(c.spans);
-      },
+      (m) => alive && setMessages(m),
       () => {},
     );
     const un = onChat((e) => {
@@ -76,15 +73,14 @@ export function MeetingChat({
     setError(null);
     setQuestion("");
     setAnswer("");
-    setMessages((m) => [...m, { role: "user", content: q, created_at: new Date().toISOString() }]);
+    setMessages((m) => [...m, { role: "user", content: q, cites: {}, created_at: new Date().toISOString() }]);
     chatApi.ask(meetingId, q).catch((e) => {
       setError(String(e));
       setAnswer(null);
     });
   };
 
-  const cite = (ids: number[]) => {
-    const hits = ids.map((i) => spans[i - 1]).filter(Boolean);
+  const cite = (hits: [number, number][]) => {
     if (!hits.length) return;
     setOpen(false);
     onCite({ start_ms: Math.min(...hits.map((s) => s[0])), end_ms: Math.max(...hits.map((s) => s[1])) });
@@ -105,11 +101,12 @@ export function MeetingChat({
             <p className="muted chat__empty">Ask about this meeting{live ? " — it works while it's still going" : ""}.</p>
           )}
           {messages.map((m, i) => (
-            <Bubble key={i} message={m} onCite={cite} />
+            <Bubble key={i} message={m} lookup={(n) => m.cites[n]} onCite={cite} />
           ))}
           {busy && (
             <Bubble
-              message={{ role: "assistant", content: answer || "…", created_at: "" }}
+              message={{ role: "assistant", content: answer || "…", cites: {}, created_at: "" }}
+              lookup={(n) => spans[n - 1]}
               onCite={cite}
               streaming
             />
@@ -153,31 +150,36 @@ export function MeetingChat({
 
 function Bubble({
   message,
+  lookup,
   onCite,
   streaming,
 }: {
   message: ChatMessage;
-  onCite: (ids: number[]) => void;
+  /** The time span transcript line `n` had when this answer was written. */
+  lookup: (n: number) => [number, number] | undefined;
+  onCite: (spans: [number, number][]) => void;
   streaming?: boolean;
 }) {
   if (message.role === "user") return <div className="chat__q">{message.content}</div>;
   return (
     <div className="chat__a" aria-busy={streaming || undefined}>
-      {pieces(message.content).map((p, i) =>
-        "text" in p ? (
-          <span key={i}>{p.text}</span>
-        ) : (
+      {pieces(message.content).map((p, i) => {
+        if ("text" in p) return <span key={i}>{p.text}</span>;
+        const hits = p.cite.map(lookup).filter((s): s is [number, number] => !!s);
+        // Citations to lines that don't exist are dropped rather than shown dead.
+        if (!hits.length) return null;
+        return (
           <button
             key={i}
             className="cite"
-            onClick={() => onCite(p.cite)}
+            onClick={() => onCite(hits)}
             aria-label={`Show transcript lines ${p.cite.join(", ")}`}
             title="Show in transcript"
           >
             ↗
           </button>
-        ),
-      )}
+        );
+      })}
     </div>
   );
 }
