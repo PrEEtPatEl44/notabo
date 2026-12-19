@@ -42,6 +42,8 @@ pub enum StoreError {
         "this database was written by a newer Porridge (schema v{found}, this build knows v{known})"
     )]
     TooNew { found: usize, known: usize },
+    #[error("this database needs updating (schema v{found}, latest v{known}); open Porridge once")]
+    Outdated { found: usize, known: usize },
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;
@@ -101,6 +103,27 @@ pub struct MeetingRecord {
 impl Store {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         Self::init(Connection::open(path)?)
+    }
+
+    /// Opens the database for reading only (for the MCP server): no
+    /// migrations, no writes, and safe while the app is writing (WAL).
+    pub fn open_read_only(path: impl AsRef<Path>) -> Result<Self> {
+        use rusqlite::OpenFlags;
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
+        conn.execute_batch("PRAGMA query_only = ON;")?;
+        let found: usize = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        let known = MIGRATIONS.len();
+        if found > known {
+            return Err(StoreError::TooNew { found, known });
+        }
+        if found < known {
+            return Err(StoreError::Outdated { found, known });
+        }
+        Ok(Self { conn })
     }
 
     pub fn open_in_memory() -> Result<Self> {
@@ -490,6 +513,23 @@ impl Store {
         )?;
         let rows = stmt.query_map([meeting.to_string()], |r| Ok(read_person(r)))?;
         rows.map(|r| r?).collect()
+    }
+
+    /// Everyone in the address book, by name, with how many meetings
+    /// (not in the trash) they attended.
+    pub fn people(&self) -> Result<Vec<(Person, usize)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT p.id, p.name, p.email, p.company_domain,
+                    (SELECT COUNT(*) FROM meeting_attendees a JOIN meetings m ON m.id = a.meeting_id
+                     WHERE a.person_id = p.id AND m.deleted_at IS NULL)
+             FROM people p ORDER BY p.name COLLATE NOCASE",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((read_person(r), r.get::<_, i64>(4)?)))?;
+        rows.map(|row| {
+            let (person, n) = row?;
+            Ok((person?, n as usize))
+        })
+        .collect()
     }
 
     // ---------- templates and recipes ----------
