@@ -2,9 +2,28 @@
 //! prints what the detector sees (PIDs and app bundles only).
 //!
 //!     cargo run -p porridge-detect --example mic_watch
+//!
+//! `-- --list` only lists what's using the mic now (run it during a browser
+//! call to see what CoreAudio reports for that browser).
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 fn main() {
+    if std::env::args().any(|a| a == "--list") {
+        let users = porridge_detect::mic_users().expect("mic users");
+        for u in &users {
+            println!(
+                "pid {} bundle {:?} app {:?} -> {:?}",
+                u.pid,
+                u.bundle_id,
+                u.app_bundle,
+                porridge_detect::classify(u)
+            );
+        }
+        if users.is_empty() {
+            println!("nothing is using the mic");
+        }
+        return;
+    }
     let me = std::process::id() as i32;
     println!("this process: pid {me}");
     println!("before: {:?}", porridge_detect::mic_users());
