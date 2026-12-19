@@ -366,7 +366,7 @@ test("settings: toggles and model changes persist across visits", async ({ page 
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main" });
   await nav.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("switch", { name: /Stop transcribing/ }).uncheck({ force: true });
+  await page.getByRole("switch", { name: /Stop transcribing by itself/ }).uncheck({ force: true });
   const keep = page.getByRole("switch", { name: /Keep recordings/ });
   await expect(keep).not.toBeChecked();
   await keep.check({ force: true });
@@ -378,7 +378,7 @@ test("settings: toggles and model changes persist across visits", async ({ page 
   await nav.getByRole("button", { name: "Home" }).click();
   await nav.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByLabel("Chat", { exact: true })).toHaveValue("openai/gpt-6.2-sol");
-  await expect(page.getByRole("switch", { name: /Stop transcribing/ })).not.toBeChecked();
+  await expect(page.getByRole("switch", { name: /Stop transcribing by itself/ })).not.toBeChecked();
   await expect(page.getByRole("switch", { name: /Keep recordings/ })).toBeChecked();
 });
 
@@ -401,4 +401,13 @@ test("detection: per-app toggles live under the main switch", async ({ page }) =
   await expect(zoom).not.toBeChecked();
   await page.getByRole("switch", { name: /Notice Zoom and Google Meet/ }).uncheck({ force: true });
   await expect(zoom).toBeHidden();
+});
+
+test("auto-stop: the countdown window shows why and can keep recording", async ({ page }) => {
+  await page.goto("/#ending");
+  const prompt = page.getByRole("dialog", { name: "Stopping soon" });
+  await expect(prompt.getByText("Zoom call ended")).toBeVisible();
+  await expect(prompt.getByText(/Stopping in 1[45] s/)).toBeVisible();
+  await prompt.getByRole("button", { name: "Keep recording" }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__detectCalls)).toEqual(["keep_recording"]);
 });

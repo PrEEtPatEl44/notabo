@@ -178,7 +178,7 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
           </div>
         )}
         <Toggle
-          label="Stop transcribing when the call ends"
+          label="Stop transcribing by itself when the call ends, after 15 minutes of silence, or when the Mac sleeps"
           checked={s.detection.auto_stop}
           onChange={(v) => update((d) => (d.detection.auto_stop = v))}
         />
