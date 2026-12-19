@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
+import { templates as templatesApi, type Template } from "../lib/templates";
 import {
   settingsApi,
   type Check,
@@ -128,6 +129,8 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
           <TextInput value={s.ai.chat_model} onCommit={(v) => update((d) => (d.ai.chat_model = v || "openai/gpt-6-sol"))} />
         </Field>
       </section>
+
+      <TemplatesSection />
 
       <section className="settings__section">
         <h2 className="section-label">Consent message</h2>
@@ -359,5 +362,102 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
       <span className="toggle__track" aria-hidden />
       <span>{label}</span>
     </label>
+  );
+}
+
+const EMPTY: Template = { id: "", name: "", instructions: "", built_in: false };
+
+/** Built-in templates (read-only, can be duplicated) and custom ones. */
+function TemplatesSection() {
+  const [list, setList] = useState<Template[] | null>(null);
+  const [draft, setDraft] = useState<Template | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const refresh = () => templatesApi.list().then(setList, (e) => setError(String(e)));
+  useEffect(() => {
+    refresh();
+  }, []);
+  const save = async () => {
+    if (!draft) return;
+    try {
+      await templatesApi.save(draft);
+      setDraft(null);
+      setError(null);
+      refresh();
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  return (
+    <section className="settings__section" aria-label="Templates">
+      <h2 className="section-label">Templates</h2>
+      <p className="muted settings__hint">How enhanced notes are structured. Pick one per note, or type / in your notes.</p>
+      <ul className="tpllist">
+        {list?.map((t) => (
+          <li key={t.id}>
+            <span>
+              {t.name}
+              {t.built_in && <span className="muted"> · built-in</span>}
+            </span>
+            <span className="tpllist__actions">
+              {t.built_in ? (
+                <button
+                  className="linkbtn"
+                  onClick={() => setDraft({ ...EMPTY, name: `${t.name} (copy)`, instructions: t.instructions })}
+                >
+                  Duplicate
+                </button>
+              ) : (
+                <>
+                  <button className="linkbtn" onClick={() => setDraft(t)} aria-label={`Edit ${t.name}`}>
+                    Edit
+                  </button>
+                  <button
+                    className="linkbtn"
+                    aria-label={`Delete ${t.name}`}
+                    onClick={() => templatesApi.remove(t.id).then(refresh, (e) => setError(String(e)))}
+                  >
+                    Delete
+                  </button>
+                </>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {draft ? (
+        <div className="tplform">
+          <label className="field">
+            <span className="field__label">Name</span>
+            <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+          </label>
+          <label className="field">
+            <span className="field__label">Instructions</span>
+            <textarea
+              rows={5}
+              value={draft.instructions}
+              placeholder="Purpose, sections, length and style, e.g. Sections: ### Decisions, ### Risks, ### Action items. Short bullets."
+              onChange={(e) => setDraft({ ...draft, instructions: e.target.value })}
+            />
+          </label>
+          <div className="tplform__buttons">
+            <button className="btn btn--primary" onClick={save}>
+              Save template
+            </button>
+            <button className="btn btn--soft" onClick={() => setDraft(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button className="btn btn--soft" onClick={() => setDraft({ ...EMPTY })}>
+          New template
+        </button>
+      )}
+      {error && (
+        <p className="settings__error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }
