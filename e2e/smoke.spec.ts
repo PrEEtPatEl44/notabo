@@ -411,3 +411,39 @@ test("auto-stop: the countdown window shows why and can keep recording", async (
   await prompt.getByRole("button", { name: "Keep recording" }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__detectCalls)).toEqual(["keep_recording"]);
 });
+
+test("consent: the note says the message was posted in Zoom chat", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => ((window as any).__mockConsent = "posted"));
+  await page.getByRole("button", { name: "New note" }).click();
+  await page.getByRole("button", { name: "Start transcribing" }).click();
+  const notice = page.getByRole("status").filter({ hasText: "Posted in Zoom chat" });
+  await expect(notice).toContainText("I'm using Porridge");
+  await notice.getByRole("button", { name: "Dismiss" }).click();
+  await expect(notice).toHaveCount(0);
+});
+
+test("consent: a failed post offers Copy message and says what to allow", async ({ page, context, browserName }) => {
+  const canReadClipboard = await context
+    .grantPermissions(["clipboard-read", "clipboard-write"])
+    .then(() => browserName === "chromium", () => false);
+  await page.goto("/");
+  await page.evaluate(() => ((window as any).__mockConsent = "permission"));
+  await page.getByRole("button", { name: "New note" }).click();
+  await page.getByRole("button", { name: "Start transcribing" }).click();
+  const notice = page.getByRole("alert").filter({ hasText: "Couldn’t post" });
+  await expect(notice).toContainText("Privacy & Security › Accessibility");
+  await notice.getByRole("button", { name: "Copy message" }).click();
+  if (canReadClipboard) {
+    await expect(notice.getByRole("button", { name: "Copied" })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("I'm using Porridge");
+  }
+});
+
+test("consent: posting in the chat is off until turned on", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Settings" }).click();
+  const post = page.getByRole("switch", { name: /Post this message to everyone/ });
+  await expect(post).not.toBeChecked();
+  await expect(page.getByRole("textbox", { name: "Consent message" })).toBeDisabled();
+});

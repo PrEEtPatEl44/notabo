@@ -7,6 +7,7 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
+use porridge_core::MeetingId;
 use porridge_detect::{Browser, Event, Source, Tracker};
 
 use crate::autostop::{Action, AutoStop, Recording, Tick};
@@ -25,6 +26,8 @@ pub struct Brain {
     /// recorder is busy starting or stopping).
     ended: Vec<Source>,
     slept: bool,
+    /// Calls the consent message was already sent to, per note.
+    consented: HashSet<(MeetingId, Source)>,
 }
 
 /// One second of the outside world.
@@ -48,6 +51,10 @@ pub struct Output {
     /// Calls that just ended.
     pub ended: Vec<Source>,
     pub actions: Vec<Action>,
+    /// Post the consent message in this call's chat, for this note. Once per
+    /// note and call, whether the note started from the prompt or the call
+    /// began while it was already recording.
+    pub consent: Vec<(MeetingId, Source)>,
 }
 
 impl Default for Brain {
@@ -56,6 +63,7 @@ impl Default for Brain {
             tracker: Tracker::new(HOLD, GRACE),
             ended: Vec::new(),
             slept: false,
+            consented: HashSet::new(),
         }
     }
 }
@@ -78,6 +86,18 @@ impl Brain {
                 }
             }
         }
+        if let Some(Some(rec)) = &i.recording
+            && i.settings.consent.post_in_chat
+            && !rec.paused
+        {
+            let mut calls: Vec<Source> = self.tracker.active().copied().collect();
+            calls.sort_by_key(|s| format!("{s:?}"));
+            for s in calls {
+                if can_post_consent(s) && self.consented.insert((rec.meeting_id, s)) {
+                    out.consent.push((rec.meeting_id, s));
+                }
+            }
+        }
         if let (Some(recording), Some(autostop)) = (i.recording, autostop) {
             out.actions = autostop.tick(Tick {
                 now: i.now,
@@ -92,6 +112,11 @@ impl Brain {
         }
         out
     }
+}
+
+/// Calls whose chat Porridge can post in (Meet comes with PRE-71).
+pub fn can_post_consent(s: Source) -> bool {
+    matches!(s, Source::Zoom)
 }
 
 pub fn wants_prompt(settings: &Settings, s: Source) -> bool {
@@ -224,6 +249,10 @@ mod timeline {
                 }
                 for s in out.ended {
                     self.log.push((sec, format!("ended {s:?}")));
+                }
+                for (id, s) in out.consent {
+                    assert_eq!(id, self.note);
+                    self.log.push((sec, format!("consent {s:?}")));
                 }
                 for a in out.actions {
                     match a {
@@ -403,5 +432,55 @@ mod timeline {
         assert!(!slept(s(100), s(110)));
         assert!(slept(s(100), s(200)));
         assert!(!slept(None, s(200)));
+    }
+
+    fn count(r: &Run, what: &str) -> usize {
+        r.log.iter().filter(|(_, w)| w == what).count()
+    }
+
+    #[test]
+    fn consent_is_posted_once_when_notes_start_in_a_zoom_call() {
+        let mut r = run();
+        r.settings.consent.post_in_chat = true;
+        r.seconds(0, 6, &[ZOOM])
+            .take_notes_at(6)
+            .seconds(6, 60, &[ZOOM]);
+        assert_eq!(r.at("consent Zoom"), Some(6));
+        assert_eq!(count(&r, "consent Zoom"), 1);
+    }
+
+    #[test]
+    fn consent_is_posted_when_the_call_starts_after_the_note() {
+        let mut r = run();
+        r.settings.consent.post_in_chat = true;
+        r.take_notes_at(0)
+            .seconds(0, 10, &[])
+            .seconds(10, 40, &[ZOOM]);
+        assert_eq!(r.at("consent Zoom"), Some(15), "once the call has held 5 s");
+        assert_eq!(count(&r, "consent Zoom"), 1);
+    }
+
+    #[test]
+    fn no_consent_when_off_or_in_a_browser_call_and_it_waits_for_a_busy_recorder() {
+        let mut r = run(); // off by default
+        r.seconds(0, 6, &[ZOOM])
+            .take_notes_at(6)
+            .seconds(6, 30, &[ZOOM]);
+        assert!(r.never("consent"));
+
+        let mut r = run();
+        r.settings.consent.post_in_chat = true;
+        r.seconds(0, 6, &[CHROME])
+            .take_notes_at(6)
+            .seconds(6, 30, &[CHROME]);
+        assert!(r.never("consent"), "Meet comes with PRE-71");
+
+        let mut r = run();
+        r.settings.consent.post_in_chat = true;
+        r.busy = (6..9).collect();
+        r.seconds(0, 6, &[ZOOM])
+            .take_notes_at(6)
+            .seconds(6, 30, &[ZOOM]);
+        assert_eq!(r.at("consent Zoom"), Some(9), "waits for the recorder");
     }
 }

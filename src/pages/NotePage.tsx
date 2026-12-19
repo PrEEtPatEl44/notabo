@@ -3,6 +3,7 @@ import { store, type Channel, type NoteBlock, type SourceRef, type TranscriptSeg
 import { onLive, recording, type RecordingState } from "../lib/recording";
 import { notes as notesApi, onEnhance, stripTags } from "../lib/notes";
 import { MeetingChat } from "../components/MeetingChat";
+import { ConsentNotice } from "../components/ConsentNotice";
 import { pieces, plain, type ChatMessage } from "../lib/chat";
 import { GENERAL, templates as templatesApi, type Template } from "../lib/templates";
 
@@ -343,6 +344,8 @@ export function NotePage({ meetingId }: { meetingId: string }) {
           Generate notes
         </button>
       )}
+
+      <ConsentNotice meetingId={meetingId} />
 
       {(warning || error) && (
         <div className="note__alert" role="alert">

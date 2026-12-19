@@ -15,6 +15,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuild
 use crate::autostop::{Action, AutoStop, Countdown, Reason};
 use crate::brain::{self, Brain, Input};
 use crate::commands::{self, Db, Recorder, Result};
+use crate::consent;
 use crate::settings::Settings;
 
 pub const WINDOW: &str = "detected";
@@ -87,10 +88,13 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
             .state::<Db>()
             .run(|s| Ok(Settings::load(s).unwrap_or_default()))
             .unwrap_or_default();
-        let mut present: HashSet<Source> = match porridge_detect::mic_users() {
-            Ok(users) => porridge_detect::sources(&users, own),
-            Err(_) => HashSet::new(),
-        };
+        let users = porridge_detect::mic_users().unwrap_or_default();
+        let mut present: HashSet<Source> = porridge_detect::sources(&users, own);
+        // The consent message is posted in this process's windows.
+        let zoom_pid = users
+            .iter()
+            .find(|u| u.pid != own && porridge_detect::classify(u) == Some(Source::Zoom))
+            .map(|u| u.pid);
         if cfg!(debug_assertions) {
             let var = std::env::var("PORRIDGE_FAKE_CALL").ok();
             present.extend(brain::fake_call(var.as_deref(), launched.elapsed()));
@@ -110,6 +114,10 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
         drop(autostop);
         for action in out.actions {
             act(&app, action);
+        }
+        for (meeting_id, s) in out.consent {
+            let pid = if s == Source::Zoom { zoom_pid } else { None };
+            consent::post(&app, meeting_id, s, pid, settings.consent.message.clone());
         }
         for s in out.offer {
             // Asking a browser can wait on a permission dialog; don't hold up

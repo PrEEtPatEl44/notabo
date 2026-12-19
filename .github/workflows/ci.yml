@@ -52,8 +52,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # WebKit is the engine Tauri uses on macOS (WKWebView).
-      - run: pnpm exec playwright install webkit
+      - run: pnpm exec playwright install webkit chromium
       - run: pnpm test:ui --project=webkit
+      # Only Chromium lets a test read the clipboard (Copy message).
+      - run: pnpm test:ui --project=chromium --grep consent
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
