@@ -109,20 +109,27 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
         }
         for event in tracker.update(Instant::now(), &present) {
             match event {
+                Event::Started(s) if !wanted(&settings, s) => {}
                 Event::Started(s) => {
-                    // Already taking notes: nothing to offer.
-                    if app.state::<Recorder>().active.load(Ordering::Relaxed) {
-                        continue;
-                    }
-                    if let Some(label) = label(s) {
-                        show(
-                            &app,
-                            Prompt {
-                                source: Some(s),
-                                label,
-                            },
-                        );
-                    }
+                    // Asking a browser can wait on a permission dialog; don't
+                    // hold up other calls' events meanwhile.
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        let label = label(s);
+                        // Already taking notes: nothing to offer.
+                        if app.state::<Recorder>().active.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        if let Some(label) = label {
+                            show(
+                                &app,
+                                Prompt {
+                                    source: Some(s),
+                                    label,
+                                },
+                            );
+                        }
+                    });
                 }
                 Event::Ended(s) => {
                     let _ = app.emit("detect", DetectEvent::Ended { source: s });
