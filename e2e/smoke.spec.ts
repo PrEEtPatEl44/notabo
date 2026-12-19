@@ -45,7 +45,7 @@ test("new note: transcribe live, pause, stop, keep the transcript", async ({ pag
 
   await page.getByRole("button", { name: "Pause" }).click();
   await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
-  await page.getByRole("button", { name: "Start transcribing" }).click(); // shows "Resume"
+  await page.getByRole("button", { name: "Resume" }).click();
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(page.getByRole("button", { name: "Start transcribing" })).toHaveText(/Resume/);
   await expect(transcript.locator(".tline")).toHaveCount(2);
