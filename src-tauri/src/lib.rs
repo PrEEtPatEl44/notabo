@@ -36,6 +36,10 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::recording_status,
         commands::enhance_notes,
         commands::save_enhanced_notes,
+        commands::list_templates,
+        commands::save_template,
+        commands::delete_template,
+        commands::set_note_template,
     ])
 }
 

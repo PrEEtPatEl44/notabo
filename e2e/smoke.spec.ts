@@ -119,6 +119,43 @@ test("enhanced notes: written after Stop, sources open the transcript, edits war
   await expect(notes.getByText("Reviewed the renewal")).toBeVisible();
 });
 
+test("templates: pick with / in the notepad, switch after the call, manage custom ones", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Settings", exact: true }).click();
+  const section = page.getByRole("region", { name: "Templates" });
+  await expect(section.getByText("Customer / sales call")).toBeVisible();
+  await section.getByRole("button", { name: "New template" }).click();
+  await section.getByRole("textbox", { name: "Name" }).fill("Board update");
+  await section.getByRole("textbox", { name: "Instructions" }).fill("### Decisions, ### Risks");
+  await section.getByRole("button", { name: "Save template" }).click();
+  await expect(section.getByRole("button", { name: "Edit Board update" })).toBeVisible();
+
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Home", exact: true }).click();
+  await page.getByRole("button", { name: "New note" }).click();
+  const pad = page.getByRole("textbox", { name: "My notes" });
+  await pad.click();
+  await page.keyboard.type("agenda /stand");
+  await expect(page.getByRole("listbox", { name: "Templates" }).getByRole("option")).toHaveText(["Standup"]);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("combobox", { name: "Template" })).toHaveValue("standup");
+  await expect(pad).toHaveText("agenda");
+
+  await page.getByRole("button", { name: "Start transcribing" }).click();
+  await expect(page.getByText("pricing is my main question.")).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  const notes = page.getByLabel("Enhanced notes");
+  await expect(notes.getByText("(Standup)")).toBeVisible();
+
+  // Switching template after the call rewrites the notes in the new shape.
+  await page.getByRole("combobox", { name: "Template" }).selectOption({ label: "Board update" });
+  await expect(notes.getByText("(Board update)")).toBeVisible();
+
+  await page.getByRole("button", { name: "Back to Home" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Settings", exact: true }).click();
+  await section.getByRole("button", { name: "Delete Board update" }).click();
+  await expect(section.getByText("Board update")).toHaveCount(0);
+});
+
 test("started by mistake: discard moves the note to the trash", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "New note" }).click();
