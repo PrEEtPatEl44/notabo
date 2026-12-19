@@ -39,6 +39,16 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). U
 - [ ] Copy and Add to notes work on the answer.
 - [ ] A custom recipe can be created, used and deleted.
 
+**MCP** (on a build that has `porridge-mcp`)
+- [ ] `claude -p "…" --strict-mcp-config --mcp-config <file>` pointed at `porridge-mcp --db <copy>` answers from a made-up meeting with transcript timestamps. Use a copy of the database holding only made-up meetings.
+
+### Last live run: 2026-12-19, macOS 27, Zoom and Meet in Brave
+
+Passed: Zoom and Meet detection and prompts; made-up calls transcribed (played with `say`); mute keeps the mic open (no countdown); countdown then automatic stop with AI notes after leaving Meet; `/action-items`, Copy, Add to notes, custom recipe create and delete; MCP answering from the merged #17 build.
+Not run: Keep recording, Zoom setting off, auto-stop switch off, lid close.
+Found and fixed: a Keychain prompt froze the whole app, including the popups, because Keychain reads ran on the main thread.
+Known gaps: the popups' buttons aren't reachable through accessibility, so a person has to click Take notes; checklist answers in chat show `- [ ]` as plain text.
+
 **Shortcuts for trying things without a call (dev builds only)**
 - `PORRIDGE_FAKE_CALL=zoom`: pretends Zoom is on a call for the first minute.
 - `PORRIDGE_SILENCE_SECS=30`: the silence stop after 30 s instead of 15 min.
