@@ -237,7 +237,9 @@ export function install() {
         return null;
       case "stop_recording": {
         const id = stopScript();
-        void enhance(id);
+        const m = meetings.find((x) => x.id === id);
+        // Like stop_and_enhance: edited notes aren't regenerated without asking.
+        if (!(m?.enhanced && m.enhanced_edited)) void enhance(id);
         return null;
       }
       case "list_templates":
