@@ -88,6 +88,9 @@ impl std::fmt::Display for Failure {
 pub struct Patience {
     pub attempts: u32,
     pub pause: std::time::Duration,
+    /// Give up rather than type after this long: a message that turns up
+    /// late could land in a different call.
+    pub within: std::time::Duration,
 }
 
 impl Default for Patience {
@@ -95,6 +98,7 @@ impl Default for Patience {
         Self {
             attempts: 10,
             pause: std::time::Duration::from_millis(300),
+            within: std::time::Duration::from_secs(15),
         }
     }
 }
@@ -138,17 +142,30 @@ pub mod zoom {
             && n.label().trim().starts_with("Message ")
     }
 
-    /// The meeting window, plus a popped-out chat window if there is one.
+    /// Controls only a meeting window has. A chat box alone doesn't count:
+    /// a popped-out Team Chat conversation has one too ("Message <name>").
+    fn is_meeting_control(n: &impl Node) -> bool {
+        [
+            "End",
+            "Leave",
+            "Open chat panel",
+            "Close chat panel",
+            "Open participants panel",
+            "Close participants panel",
+        ]
+        .iter()
+        .any(|p| is_button(n, p))
+    }
+
+    /// The meeting window(s). A popped-out meeting chat isn't recognised
+    /// yet; posting then fails with Copy message as the way out.
     pub fn meeting_windows<N: Node>(app: &N) -> Vec<N> {
         app.children()
             .into_iter()
             .filter(|w| w.role() == "AXWindow" && w.title() != WORKPLACE)
             .filter(|w| {
                 w.title() == "Zoom Meeting"
-                    || find_skipping(w, LIMIT, is_history, |n| {
-                        is_input(n) || is_button(n, "End") || is_button(n, "Open chat panel")
-                    })
-                    .is_some()
+                    || find_skipping(w, LIMIT, is_history, is_meeting_control).is_some()
             })
             .collect()
     }
@@ -190,6 +207,7 @@ pub mod zoom {
     /// leaves the chat panel as it was. Never overwrites a draft, and never
     /// posts to one person or to Team Chat.
     pub fn post<N: Node>(app: &N, message: &str, p: Patience) -> Result<(), Failure> {
+        let started = std::time::Instant::now();
         let windows = retry(
             Stage::FindMeeting,
             p,
@@ -219,7 +237,14 @@ pub mod zoom {
                 )?
             }
         };
-        let result = send(app, &input, message, p);
+        let result = if started.elapsed() > p.within {
+            Err(Failure {
+                stage: Stage::Type,
+                reason: "Zoom took too long to respond; not posting late.".into(),
+            })
+        } else {
+            send(app, &input, message, p)
+        };
         if opened {
             let ws = meeting_windows(app);
             if let Some(b) = in_windows(&ws, |n| is_button(n, "Close chat panel"))
@@ -294,6 +319,8 @@ mod tests {
         sent: Vec<String>,
         send_works: bool,
         team_chat_draft: String,
+        /// A popped-out Team Chat conversation with someone called "everyone…".
+        dm_window: bool,
         presses: Vec<&'static str>,
     }
 
@@ -308,6 +335,7 @@ mod tests {
                 sent: vec![],
                 send_works: true,
                 team_chat_draft: String::new(),
+                dm_window: false,
                 presses: vec![],
             }
         }
@@ -321,6 +349,7 @@ mod tests {
         HideChat,
         Workplace,
         TeamChatInput,
+        DmWindow,
         Meeting,
         History,
         InputBox,
@@ -341,7 +370,7 @@ mod tests {
                 Id::App => "AXApplication",
                 Id::MenuBar => "AXMenuBar",
                 Id::ShowChat | Id::HideChat => "AXMenuItem",
-                Id::Workplace | Id::Meeting => "AXWindow",
+                Id::Workplace | Id::Meeting | Id::DmWindow => "AXWindow",
                 Id::History => "AXTable",
                 Id::InputBox => "AXScrollArea",
                 Id::TeamChatInput | Id::Input | Id::Row(_) => "AXTextArea",
@@ -354,6 +383,7 @@ mod tests {
                 Id::ShowChat => "Show chat",
                 Id::HideChat => "Hide chat",
                 Id::Workplace => "Zoom Workplace",
+                Id::DmWindow => "Everyone Team",
                 Id::Meeting => "Zoom Meeting",
                 _ => "",
             }
@@ -390,14 +420,18 @@ mod tests {
             let w = self.0.borrow();
             let ids: Vec<Id> = match self.1 {
                 Id::App => {
-                    let mut v = vec![Id::Workplace, Id::MenuBar];
-                    if w.meeting {
-                        v.insert(1, Id::Meeting);
+                    let mut v = vec![Id::Workplace];
+                    if w.dm_window {
+                        v.push(Id::DmWindow);
                     }
+                    if w.meeting {
+                        v.push(Id::Meeting);
+                    }
+                    v.push(Id::MenuBar);
                     v
                 }
                 Id::MenuBar if w.meeting => vec![Id::ShowChat, Id::HideChat],
-                Id::Workplace => vec![Id::TeamChatInput],
+                Id::Workplace | Id::DmWindow => vec![Id::TeamChatInput],
                 Id::History => (0..w.sent.len()).map(Id::Row).collect(),
                 Id::InputBox => vec![Id::Input],
                 Id::Meeting => {
@@ -455,6 +489,7 @@ mod tests {
     const QUICK: Patience = Patience {
         attempts: 3,
         pause: std::time::Duration::ZERO,
+        within: std::time::Duration::from_secs(60),
     };
 
     fn zoom(w: World) -> (Rc<RefCell<World>>, Fake) {
@@ -534,6 +569,29 @@ mod tests {
     }
 
     #[test]
+    fn a_popped_out_team_chat_is_never_mistaken_for_the_meeting() {
+        let (w, app) = zoom(World {
+            dm_window: true,
+            ..World::default()
+        });
+        assert_eq!(zoom::post(&app, MSG, QUICK), Ok(()));
+        let w = w.borrow();
+        assert_eq!(w.sent, [MSG]);
+        assert!(w.team_chat_draft.is_empty());
+
+        let (w, app) = zoom(World {
+            dm_window: true,
+            meeting: false,
+            ..World::default()
+        });
+        assert_eq!(
+            zoom::post(&app, MSG, QUICK).unwrap_err().stage,
+            Stage::FindMeeting
+        );
+        assert!(w.borrow().team_chat_draft.is_empty());
+    }
+
+    #[test]
     fn a_failed_send_clears_our_text_and_says_so() {
         let (w, app) = zoom(World {
             send_works: false,
@@ -556,6 +614,20 @@ mod tests {
         });
         assert_eq!(zoom::post(&app, MSG, QUICK), Ok(()));
         assert_eq!(w.borrow().sent, [earlier, MSG.to_string()]);
+    }
+
+    #[test]
+    fn never_posts_late() {
+        let (w, app) = zoom(World::default());
+        let slow = Patience {
+            within: std::time::Duration::ZERO,
+            ..QUICK
+        };
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        assert_eq!(zoom::post(&app, MSG, slow).unwrap_err().stage, Stage::Type);
+        let w = w.borrow();
+        assert!(w.sent.is_empty() && w.draft.is_empty());
+        assert!(!w.chat_open, "panel restored");
     }
 
     #[test]
