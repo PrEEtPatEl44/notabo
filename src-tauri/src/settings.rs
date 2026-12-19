@@ -81,6 +81,10 @@ impl Default for Consent {
 pub struct Detection {
     /// Notice Zoom and Google Meet calls and offer to start a note.
     pub detect_meetings: bool,
+    /// Offer to take notes when Zoom starts using the mic.
+    pub zoom: bool,
+    /// Offer when a browser with a Google Meet call open uses the mic.
+    pub meet: bool,
     /// Stop transcribing when the call ends.
     pub auto_stop: bool,
 }
@@ -89,6 +93,8 @@ impl Default for Detection {
     fn default() -> Self {
         Self {
             detect_meetings: true,
+            zoom: true,
+            meet: true,
             auto_stop: true,
         }
     }
@@ -165,6 +171,20 @@ mod tests {
             Some("https://porridge.example.com")
         );
         assert_eq!(back.ai.chat_model, "openai/gpt-6.2-sol");
+    }
+
+    #[test]
+    fn settings_saved_before_per_app_detection_still_load() {
+        let store = Store::open_in_memory().unwrap();
+        let old = r#"{"server_url":"https://p.example.com","detection":{"detect_meetings":false,"auto_stop":true}}"#;
+        store.set_setting(KEY, old).unwrap();
+        let s = Settings::load(&store).unwrap();
+        assert_eq!(s.server_url.as_deref(), Some("https://p.example.com"));
+        assert!(!s.detection.detect_meetings, "kept what was saved");
+        assert!(
+            s.detection.zoom && s.detection.meet,
+            "new toggles default on"
+        );
     }
 
     #[test]

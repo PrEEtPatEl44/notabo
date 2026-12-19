@@ -1,5 +1,6 @@
 mod commands;
 mod connection;
+mod detect;
 mod google_sign_in;
 mod recording;
 mod secrets;
@@ -12,6 +13,9 @@ use tauri::{Manager, Runtime};
 /// Registers every command the UI can call (shared with the contract test).
 fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
+        detect::detected_meeting,
+        detect::dismiss_detected,
+        detect::take_notes_for_detected,
         commands::create_meeting,
         commands::get_meeting,
         commands::list_meetings,
@@ -67,21 +71,20 @@ pub fn run() {
             app.manage(secret_store());
             app.manage(dev_env());
             app.manage(commands::Recorder::default());
+            app.manage(detect::Detected::default());
+            detect::spawn(app.handle().clone());
             // The menu-bar icon is a nicety; never let it stop the app starting.
             if let Err(e) = tray::install(app.handle()) {
                 eprintln!("porridge: menu-bar icon unavailable: {e}");
             }
             Ok(())
         })
-        // Closing the window while recording only hides it: the recording
-        // keeps going, with the menu-bar icon to bring it back or stop.
+        // Closing the main window only hides it: a recording keeps going
+        // (with the menu-bar icon to bring it back or stop), and calls are
+        // still noticed. The Dock icon brings it back; ⌘Q quits.
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event
-                && window
-                    .app_handle()
-                    .state::<commands::Recorder>()
-                    .active
-                    .load(std::sync::atomic::Ordering::Relaxed)
+                && window.label() == "main"
             {
                 api.prevent_close();
                 let _ = window.hide();
