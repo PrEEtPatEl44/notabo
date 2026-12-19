@@ -17,9 +17,15 @@ fn wait(kind: &str, gone: bool) -> ! {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
     while std::time::Instant::now() < deadline {
         let users = porridge_detect::mic_users().unwrap_or_default();
-        let on = users.iter().filter_map(porridge_detect::classify).any(|s| matches(&s));
+        let on = users
+            .iter()
+            .filter_map(porridge_detect::classify)
+            .any(|s| matches(&s));
         if on != gone {
-            for u in users.iter().filter(|u| porridge_detect::classify(u).is_some_and(|s| matches(&s))) {
+            for u in users
+                .iter()
+                .filter(|u| porridge_detect::classify(u).is_some_and(|s| matches(&s)))
+            {
                 println!("  seen: bundle {:?} app {:?}", u.bundle_id, u.app_bundle);
             }
             std::process::exit(0);

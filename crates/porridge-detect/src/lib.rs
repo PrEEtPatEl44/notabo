@@ -244,6 +244,26 @@ mod tests {
         );
     }
 
+    /// What CoreAudio reported on a real Mac (macOS 27) during the live
+    /// checks in docs/TESTING.md: a solo Zoom meeting and a Meet in Brave.
+    #[test]
+    fn mic_users_seen_in_live_calls() {
+        assert_eq!(
+            classify(&user(66184, "us.zoom.xos", "zoom.us.app")),
+            Some(Source::Zoom)
+        );
+        assert_eq!(
+            classify(&user(
+                12265,
+                "com.brave.Browser.helper",
+                "Brave Browser.app"
+            )),
+            Some(Source::Browser(Browser::Brave))
+        );
+        // Porridge's own capture shows up without a bundle id in dev builds.
+        assert_eq!(classify(&user(67531, "", "")), None);
+    }
+
     #[test]
     fn ignores_porridge_itself() {
         let users = [user(10, "us.zoom.xos", ""), user(99, "us.zoom.xos", "")];
