@@ -8,11 +8,12 @@ use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use porridge_detect::{Browser, Event, Source, Tracker};
+use porridge_detect::Source;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 
-use crate::autostop::{Action, AutoStop, Countdown, Reason, Tick};
+use crate::autostop::{Action, AutoStop, Countdown, Reason};
+use crate::brain::{self, Brain, Input};
 use crate::commands::{self, Db, Recorder, Result};
 use crate::settings::Settings;
 
@@ -26,10 +27,6 @@ const SILENCE: Duration = Duration::from_secs(15 * 60);
 /// (in case muting releases the mic).
 const OTHERS_QUIET: Duration = Duration::from_secs(8);
 const POLL: Duration = Duration::from_secs(1);
-/// A mic test or a voice search shouldn't prompt.
-const HOLD: Duration = Duration::from_secs(5);
-/// A brief mic drop (switching devices, rejoining) isn't the end of a call.
-const GRACE: Duration = Duration::from_secs(10);
 
 /// Auto-stop's state, shared with the countdown window's commands.
 pub struct Ending(Mutex<AutoStop>);
@@ -68,38 +65,6 @@ enum DetectEvent {
     Ended { source: Source },
 }
 
-fn wanted(settings: &Settings, s: Source) -> bool {
-    let d = &settings.detection;
-    d.detect_meetings
-        && match s {
-            Source::Zoom => d.zoom,
-            Source::Browser(_) => d.meet,
-        }
-}
-
-/// What to call a call, or `None` if it isn't one (a browser using the mic
-/// with no Meet call open). A browser that can't be checked (Firefox, or
-/// Automation permission refused) is offered with a generic label.
-fn label(s: Source) -> Option<String> {
-    match s {
-        Source::Zoom => Some("Zoom".into()),
-        Source::Browser(b) => match porridge_detect::meet::has_meet_call(b) {
-            Some(true) => Some("Google Meet".into()),
-            Some(false) => None,
-            None => Some(format!("a call in {}", short(b))),
-        },
-    }
-}
-
-fn short(b: Browser) -> &'static str {
-    match b {
-        Browser::Chrome => "Chrome",
-        Browser::Edge => "Edge",
-        Browser::Brave => "Brave",
-        other => other.name(),
-    }
-}
-
 pub fn spawn<R: Runtime>(app: AppHandle<R>) {
     std::thread::Builder::new()
         .name("porridge-detect".into())
@@ -107,102 +72,76 @@ pub fn spawn<R: Runtime>(app: AppHandle<R>) {
         .ok();
 }
 
+/// Feeds `Brain` once a second from the OS and carries out what it decides.
 fn watch<R: Runtime>(app: AppHandle<R>) {
     let own = std::process::id() as i32;
-    let mut tracker = Tracker::new(HOLD, GRACE);
-    #[cfg(debug_assertions)]
+    let mut brain = Brain::default();
     let launched = Instant::now();
     let mut asleep = porridge_detect::time_asleep();
-    // Carried until auto-stop gets a tick (it skips ticks while the
-    // recorder is busy starting or stopping).
-    let mut ended: Vec<Source> = Vec::new();
-    let mut slept = false;
     loop {
         std::thread::sleep(POLL);
         let now_asleep = porridge_detect::time_asleep();
-        if let (Some(before), Some(after)) = (asleep, now_asleep) {
-            slept |= after.saturating_sub(before) > Duration::from_secs(30);
-        }
+        let slept = brain::slept(asleep, now_asleep);
         asleep = now_asleep;
         let settings = app
             .state::<Db>()
             .run(|s| Ok(Settings::load(s).unwrap_or_default()))
             .unwrap_or_default();
-        // Every call is tracked (auto-stop needs to know when it ends);
-        // the settings only decide whether to prompt.
-        #[allow(unused_mut)]
         let mut present: HashSet<Source> = match porridge_detect::mic_users() {
             Ok(users) => porridge_detect::sources(&users, own),
             Err(_) => HashSet::new(),
         };
-        // Dev builds: `PORRIDGE_FAKE_CALL=zoom` pretends Zoom is on a call
-        // for the first minute, to try the prompt without joining one. It
-        // ends so a real Zoom call later still prompts.
-        #[cfg(debug_assertions)]
-        if std::env::var("PORRIDGE_FAKE_CALL").as_deref() == Ok("zoom")
-            && launched.elapsed() < Duration::from_secs(60)
-        {
-            present.insert(Source::Zoom);
+        if cfg!(debug_assertions) {
+            let var = std::env::var("PORRIDGE_FAKE_CALL").ok();
+            present.extend(brain::fake_call(var.as_deref(), launched.elapsed()));
         }
-        let events = tracker.update(Instant::now(), &present);
-        ended.extend(events.iter().filter_map(|e| match e {
-            Event::Ended(s) => Some(*s),
-            Event::Started(_) => None,
-        }));
-        if let Some(recording) = app.state::<Recorder>().try_snapshot() {
-            let ending = app.state::<Ending>();
-            let actions = ending.0.lock().map(|mut a| {
-                a.tick(Tick {
-                    now: Instant::now(),
-                    recording,
-                    present: &present,
-                    ended: &ended,
-                    enabled: settings.detection.auto_stop,
-                    slept,
-                })
+        let ending = app.state::<Ending>();
+        let mut autostop = ending.0.lock().ok();
+        let out = brain.step(
+            autostop.as_deref_mut(),
+            Input {
+                now: Instant::now(),
+                present: &present,
+                settings: &settings,
+                recording: app.state::<Recorder>().try_snapshot(),
+                slept,
+            },
+        );
+        drop(autostop);
+        for action in out.actions {
+            act(&app, action);
+        }
+        for s in out.offer {
+            // Asking a browser can wait on a permission dialog; don't hold up
+            // the next seconds meanwhile.
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let label = brain::label(s, porridge_detect::meet::has_meet_call);
+                // Already taking notes: nothing to offer.
+                if app.state::<Recorder>().active.load(Ordering::Relaxed) {
+                    return;
+                }
+                if let Some(label) = label {
+                    show(
+                        &app,
+                        Prompt {
+                            source: Some(s),
+                            label,
+                        },
+                    );
+                }
             });
-            for action in actions.unwrap_or_default() {
-                act(&app, action);
-            }
-            ended.clear();
-            slept = false;
         }
-        for event in events {
-            match event {
-                Event::Started(s) if !wanted(&settings, s) => {}
-                Event::Started(s) => {
-                    // Asking a browser can wait on a permission dialog; don't
-                    // hold up other calls' events meanwhile.
-                    let app = app.clone();
-                    std::thread::spawn(move || {
-                        let label = label(s);
-                        // Already taking notes: nothing to offer.
-                        if app.state::<Recorder>().active.load(Ordering::Relaxed) {
-                            return;
-                        }
-                        if let Some(label) = label {
-                            show(
-                                &app,
-                                Prompt {
-                                    source: Some(s),
-                                    label,
-                                },
-                            );
-                        }
-                    });
-                }
-                Event::Ended(s) => {
-                    let _ = app.emit("detect", DetectEvent::Ended { source: s });
-                    let showing = app
-                        .state::<Detected>()
-                        .0
-                        .lock()
-                        .ok()
-                        .and_then(|p| p.as_ref()?.source);
-                    if showing == Some(s) {
-                        hide(&app);
-                    }
-                }
+        for s in out.ended {
+            let _ = app.emit("detect", DetectEvent::Ended { source: s });
+            let showing = app
+                .state::<Detected>()
+                .0
+                .lock()
+                .ok()
+                .and_then(|p| p.as_ref()?.source);
+            if showing == Some(s) {
+                hide(&app);
             }
         }
     }
@@ -369,19 +308,4 @@ pub async fn take_notes_for_detected<R: Runtime>(app: AppHandle<R>) -> Result<()
     crate::tray::show_main(&app);
     let _ = app.emit("open-note", meeting.id);
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn per_app_toggles() {
-        let mut s = Settings::default();
-        assert!(wanted(&s, Source::Zoom) && wanted(&s, Source::Browser(Browser::Arc)));
-        s.detection.meet = false;
-        assert!(wanted(&s, Source::Zoom) && !wanted(&s, Source::Browser(Browser::Arc)));
-        s.detection.detect_meetings = false;
-        assert!(!wanted(&s, Source::Zoom));
-    }
 }
