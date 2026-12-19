@@ -420,6 +420,29 @@ impl Store {
         Ok(())
     }
 
+    pub fn delete_template(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM templates WHERE id = ?1", [id])?;
+        // Notes that used it fall back to the default template.
+        self.conn.execute(
+            "UPDATE meetings SET template_id = NULL WHERE template_id = ?1",
+            [id],
+        )?;
+        Ok(())
+    }
+
+    /// The template a meeting's notes are written with (`None`: the default).
+    pub fn set_meeting_template(&self, id: MeetingId, template_id: Option<&str>) -> Result<()> {
+        let n = self.conn.execute(
+            "UPDATE meetings SET template_id = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id.to_string(), template_id, ts(Utc::now())],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(id));
+        }
+        Ok(())
+    }
+
     pub fn templates(&self) -> Result<Vec<Template>> {
         let mut stmt = self
             .conn

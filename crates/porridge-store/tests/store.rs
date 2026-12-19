@@ -422,3 +422,23 @@ fn upgrades_a_v1_database_without_losing_data() {
     store.set_setting("app", "{\"a\":2}").unwrap();
     assert_eq!(store.setting("app").unwrap().as_deref(), Some("{\"a\":2}"));
 }
+
+#[test]
+fn templates_attach_to_meetings_and_deleting_falls_back() {
+    let store = Store::open_in_memory().unwrap();
+    let m = store.create_meeting("1:1").unwrap();
+    let t = porridge_core::Template {
+        id: "custom-1".into(),
+        name: "Mine".into(),
+        instructions: "Bullets only".into(),
+        built_in: false,
+    };
+    store.upsert_template(&t).unwrap();
+    store.set_meeting_template(m.id, Some("custom-1")).unwrap();
+    let r = store.get_meeting(m.id).unwrap().unwrap();
+    assert_eq!(r.meeting.template_id.as_deref(), Some("custom-1"));
+    store.delete_template("custom-1").unwrap();
+    assert!(store.templates().unwrap().is_empty());
+    let r = store.get_meeting(m.id).unwrap().unwrap();
+    assert_eq!(r.meeting.template_id, None);
+}

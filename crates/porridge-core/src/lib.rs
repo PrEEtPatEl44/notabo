@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub mod echo;
+pub mod templates;
 
 /// Default model for chat with meetings (OpenRouter model id). Users can pick
 /// another in the model picker.
