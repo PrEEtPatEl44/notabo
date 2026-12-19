@@ -63,6 +63,10 @@ pub struct AutoStop {
     others_quiet: Duration,
     meeting: Option<MeetingId>,
     seen: HashSet<Source>,
+    /// Calls from this recording that ended and haven't come back. Kept
+    /// across ticks, so a moment of sound right after the end doesn't lose
+    /// the stop.
+    ended: HashSet<Source>,
     /// "Keep recording" after a call ended: no more call-end stops.
     kept: bool,
     /// Silence is counted from no earlier than this (resume, Keep recording).
@@ -79,6 +83,7 @@ impl AutoStop {
             others_quiet,
             meeting: None,
             seen: HashSet::new(),
+            ended: HashSet::new(),
             kept: false,
             quiet_floor: None,
             was_paused: false,
@@ -115,6 +120,9 @@ impl AutoStop {
             self.quiet_floor = Some(t.now);
         }
         self.seen.extend(t.present.iter().copied());
+        self.ended
+            .extend(t.ended.iter().filter(|s| self.seen.contains(s)).copied());
+        self.ended.retain(|s| !t.present.contains(s));
 
         if !t.enabled {
             if self.countdown.take().is_some() {
@@ -163,14 +171,10 @@ impl AutoStop {
         let others_quiet = rec.others_quiet_for.is_none_or(|q| q >= self.others_quiet);
         let call_over = !self.kept
             && others_quiet
-            && t.ended.iter().any(|s| self.seen.contains(s))
+            && !self.ended.is_empty()
             && !self.seen.iter().any(|s| t.present.contains(s));
         let reason = if call_over {
-            t.ended
-                .iter()
-                .copied()
-                .find(|s| self.seen.contains(s))
-                .map(Reason::CallEnded)
+            self.ended.iter().next().copied().map(Reason::CallEnded)
         } else if quiet >= self.silence {
             Some(Reason::Silence)
         } else {
@@ -194,6 +198,7 @@ impl AutoStop {
         }
         self.meeting = meeting;
         self.seen.clear();
+        self.ended.clear();
         self.kept = false;
         self.quiet_floor = None;
         self.was_paused = false;
@@ -384,6 +389,37 @@ mod tests {
                 ..s.at(20)
             })
             .is_empty()
+        );
+    }
+
+    #[test]
+    fn sound_right_after_the_call_only_delays_the_countdown() {
+        let mut s = sim();
+        s.run(At {
+            present: &[ZOOM],
+            ..s.at(0)
+        });
+        assert!(
+            s.run(At {
+                ended: &[ZOOM],
+                others_quiet: Some(2),
+                ..s.at(20)
+            })
+            .is_empty()
+        );
+        assert!(
+            s.run(At {
+                others_quiet: Some(5),
+                ..s.at(23)
+            })
+            .is_empty()
+        );
+        assert_eq!(
+            shown(&s.run(At {
+                others_quiet: Some(10),
+                ..s.at(28)
+            })),
+            Some(Reason::CallEnded(ZOOM))
         );
     }
 

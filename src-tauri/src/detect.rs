@@ -112,15 +112,18 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
     let mut tracker = Tracker::new(HOLD, GRACE);
     #[cfg(debug_assertions)]
     let launched = Instant::now();
-    // Instant stops while the Mac sleeps; the wall clock doesn't. A gap
-    // between them since the last tick means the Mac slept.
-    let mut last = (Instant::now(), std::time::SystemTime::now());
+    let mut asleep = porridge_detect::time_asleep();
+    // Carried until auto-stop gets a tick (it skips ticks while the
+    // recorder is busy starting or stopping).
+    let mut ended: Vec<Source> = Vec::new();
+    let mut slept = false;
     loop {
         std::thread::sleep(POLL);
-        let now = (Instant::now(), std::time::SystemTime::now());
-        let wall = now.1.duration_since(last.1).unwrap_or_default();
-        let slept = wall > now.0.duration_since(last.0) + Duration::from_secs(30);
-        last = now;
+        let now_asleep = porridge_detect::time_asleep();
+        if let (Some(before), Some(after)) = (asleep, now_asleep) {
+            slept |= after.saturating_sub(before) > Duration::from_secs(30);
+        }
+        asleep = now_asleep;
         let settings = app
             .state::<Db>()
             .run(|s| Ok(Settings::load(s).unwrap_or_default()))
@@ -142,13 +145,10 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
             present.insert(Source::Zoom);
         }
         let events = tracker.update(Instant::now(), &present);
-        let ended: Vec<Source> = events
-            .iter()
-            .filter_map(|e| match e {
-                Event::Ended(s) => Some(*s),
-                Event::Started(_) => None,
-            })
-            .collect();
+        ended.extend(events.iter().filter_map(|e| match e {
+            Event::Ended(s) => Some(*s),
+            Event::Started(_) => None,
+        }));
         if let Some(recording) = app.state::<Recorder>().try_snapshot() {
             let ending = app.state::<Ending>();
             let actions = ending.0.lock().map(|mut a| {
@@ -164,6 +164,8 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
             for action in actions.unwrap_or_default() {
                 act(&app, action);
             }
+            ended.clear();
+            slept = false;
         }
         for event in events {
             match event {
@@ -222,8 +224,7 @@ fn act<R: Runtime>(app: &AppHandle<R>, action: Action) {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 // Only the meeting the countdown was for.
-                let still = app.state::<Recorder>().try_snapshot().flatten();
-                if still.is_some_and(|r| r.meeting_id == id) {
+                if app.state::<Recorder>().meeting_id().await == Some(id) {
                     let _ = commands::stop_and_enhance(&app).await;
                 }
             });
