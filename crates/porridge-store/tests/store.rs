@@ -10,7 +10,7 @@ use porridge_core::{
 use porridge_store::{Store, StoreError};
 use uuid::Uuid;
 
-const LATEST: usize = 3;
+const LATEST: usize = 4;
 
 fn segment(id: MeetingId, channel: Channel, at: u64, text: &str) -> TranscriptSegment {
     TranscriptSegment {
@@ -441,4 +441,24 @@ fn templates_attach_to_meetings_and_deleting_falls_back() {
     assert!(store.templates().unwrap().is_empty());
     let r = store.get_meeting(m.id).unwrap().unwrap();
     assert_eq!(r.meeting.template_id, None);
+}
+
+#[test]
+fn chat_is_kept_per_meeting_in_order() {
+    let store = Store::open_in_memory().unwrap();
+    let a = store.create_meeting("a").unwrap();
+    let b = store.create_meeting("b").unwrap();
+    store.append_chat(a.id, "user", "What did I miss?").unwrap();
+    store
+        .append_chat(a.id, "assistant", "Pricing [T2]")
+        .unwrap();
+    store.append_chat(b.id, "user", "other").unwrap();
+    let chat = store.chat(a.id).unwrap();
+    assert_eq!(
+        chat.iter().map(|m| m.role.as_str()).collect::<Vec<_>>(),
+        ["user", "assistant"]
+    );
+    assert_eq!(chat[1].content, "Pricing [T2]");
+    store.purge(a.id).unwrap();
+    assert!(store.chat(a.id).unwrap().is_empty());
 }
