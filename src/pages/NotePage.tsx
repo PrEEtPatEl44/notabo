@@ -65,7 +65,10 @@ export function NotePage({ meetingId }: { meetingId: string }) {
     });
     templatesApi.list().then((t) => live && setTemplateList(t), () => {});
     recording.status().then((s) => {
-      if (live && s?.meeting_id === meetingId) setState(s.paused ? "paused" : "recording");
+      if (live && s?.meeting_id === meetingId) {
+        setState(s.paused ? "paused" : "recording");
+        setShowTranscript(true);
+      }
     });
     return () => {
       live = false;

@@ -10,7 +10,7 @@ export interface Settings {
   transcription: { provider: TranscriptionProvider; model: string; language: string; keep_recordings: boolean };
   ai: { notes_model: string; chat_model: string };
   consent: { enabled: boolean; message: string };
-  detection: { detect_meetings: boolean; auto_stop: boolean };
+  detection: { detect_meetings: boolean; zoom: boolean; meet: boolean; auto_stop: boolean };
 }
 
 export interface SettingsView {

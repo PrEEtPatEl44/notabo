@@ -288,3 +288,19 @@ input, textarea, select { font: inherit; color: inherit; }
 .recipe__prompt { margin: 4px 0 0; font-size: var(--text-sm); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .recipes__new { margin: 16px 0 4px; }
 .tplform select { font: inherit; font-size: var(--text-sm); padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); color: var(--fg); }
+
+/* Settings: options under a toggle */
+.settings__sub { margin: 2px 0 6px 28px; display: grid; gap: 6px; }
+
+/* "Meeting detected" popup window (src-tauri/src/detect.rs) */
+html.is-popup, html.is-popup body { background: transparent; overflow: hidden; }
+.detected {
+  height: 100vh; box-sizing: border-box; display: flex; align-items: center; gap: 10px;
+  padding: 10px 10px 10px 14px; background: var(--bg); color: var(--fg);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-lg); cursor: default; user-select: none;
+}
+.detected__text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.detected__text strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.detected__kicker { font-size: var(--text-sm); color: var(--fg-secondary); }
+.detected__error { font-size: var(--text-sm); color: var(--danger); }
+.detected__close { background: none; border: 0; color: var(--fg-secondary); font-size: 18px; cursor: pointer; padding: 2px 6px; }

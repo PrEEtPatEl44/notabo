@@ -159,6 +159,24 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
           checked={s.detection.detect_meetings}
           onChange={(v) => update((d) => (d.detection.detect_meetings = v))}
         />
+        {s.detection.detect_meetings && (
+          <div className="settings__sub">
+            <Toggle
+              label="Zoom"
+              checked={s.detection.zoom}
+              onChange={(v) => update((d) => (d.detection.zoom = v))}
+            />
+            <Toggle
+              label="Google Meet (Chrome, Arc, Edge, Brave, Safari)"
+              checked={s.detection.meet}
+              onChange={(v) => update((d) => (d.detection.meet = v))}
+            />
+            <p className="settings__hint">
+              To spot a Meet call, Porridge asks your browser whether a meet.google.com call is open. macOS asks
+              once per browser for permission. Porridge only learns yes or no, never your other tabs.
+            </p>
+          </div>
+        )}
         <Toggle
           label="Stop transcribing when the call ends"
           checked={s.detection.auto_stop}
