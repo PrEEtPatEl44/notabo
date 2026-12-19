@@ -244,3 +244,17 @@ input, textarea, select { font: inherit; color: inherit; }
 .enhanced__actions { margin-top: 18px; font-size: var(--text-sm); color: var(--fg-secondary); }
 .note__generate { margin-top: 12px; }
 .tline--source { outline: 2px solid color-mix(in srgb, var(--live) 55%, transparent); }
+
+/* Templates (PRE-63) */
+.chip--select { width: auto; flex: 0 0 auto; height: auto; border: 0; font: inherit; font-size: var(--text-sm); color: var(--fg-secondary); cursor: pointer; appearance: none; padding-right: 22px; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: right 11px center, right 7px center; background-size: 4px 4px; background-repeat: no-repeat; background-color: var(--bg-hover); }
+.notepad-wrap { position: relative; }
+.slashmenu { position: absolute; z-index: 5; min-width: 240px; margin: 0; padding: 4px; list-style: none; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: 0 8px 24px #00000024; font-size: var(--text-sm); }
+.slashmenu li { padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+.slashmenu li[aria-selected="true"], .slashmenu li:hover { background: var(--bg-hover); }
+.tpllist { list-style: none; margin: 0 0 12px; padding: 0; }
+.tpllist li { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px dashed var(--border); font-size: var(--text-sm); }
+.tpllist__actions { display: flex; gap: 12px; }
+.tplform { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.tplform textarea, .tplform input { font: inherit; font-size: var(--text-sm); padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); color: var(--fg); }
+.tplform__buttons { display: flex; gap: 8px; }
+.settings__error { color: #b42318; font-size: var(--text-sm); margin-top: 8px; }

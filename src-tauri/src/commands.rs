@@ -521,11 +521,15 @@ async fn write_notes<R: tauri::Runtime>(
         effective_url(&settings, &dev).ok_or("Connect your Porridge server in Settings first")?;
     let token = effective_token(&app.state::<Secrets>(), &dev)?
         .ok_or("Sign in to your Porridge server in Settings first")?;
+    let template = match record.meeting.template_id.as_deref() {
+        Some(tid) => all_templates(&db)?.into_iter().find(|t| t.id == tid),
+        None => None,
+    };
     let (messages, index) = prompt(&Input {
         title: &record.meeting.title,
         raw_notes: &record.raw_notes,
         transcript: &transcript,
-        template: None,
+        template: template.as_ref(),
     });
     emit(EnhanceEvent::Started { meeting_id: id });
     let client = porridge_llm::Client::new(&url, token);
@@ -588,4 +592,69 @@ pub async fn recording_status(recorder: State<'_, Recorder>) -> Result<Option<Re
             paused: s.is_paused(),
             elapsed_secs: s.started.elapsed().as_secs(),
         }))
+}
+
+// ---------- templates ----------
+
+/// Built-in templates first (General leading), then custom ones by name.
+fn all_templates(db: &Db) -> Result<Vec<porridge_core::Template>> {
+    let mut all = porridge_core::templates::built_in();
+    all.extend(db.run(|s| s.templates())?);
+    Ok(all)
+}
+
+#[tauri::command]
+pub fn list_templates(db: State<'_, Db>) -> Result<Vec<porridge_core::Template>> {
+    all_templates(&db)
+}
+
+/// Creates (empty `id`) or updates a custom template. Built-ins can't be changed.
+#[tauri::command]
+pub fn save_template(
+    db: State<'_, Db>,
+    template: porridge_core::Template,
+) -> Result<porridge_core::Template> {
+    let name = template.name.trim();
+    let instructions = template.instructions.trim();
+    if name.is_empty() || instructions.is_empty() {
+        return Err("A template needs a name and instructions".into());
+    }
+    if porridge_core::templates::is_built_in(&template.id) {
+        return Err("Built-in templates can't be changed; duplicate one instead".into());
+    }
+    let t = porridge_core::Template {
+        id: if template.id.is_empty() {
+            MeetingId::now_v7().to_string()
+        } else {
+            template.id
+        },
+        name: name.into(),
+        instructions: instructions.into(),
+        built_in: false,
+    };
+    with(&db, |s| s.upsert_template(&t))?;
+    Ok(t)
+}
+
+#[tauri::command]
+pub fn delete_template(db: State<'_, Db>, id: String) -> Result<()> {
+    if porridge_core::templates::is_built_in(&id) {
+        return Err("Built-in templates can't be deleted".into());
+    }
+    with(&db, |s| s.delete_template(&id))
+}
+
+/// Sets the template a note's enhanced notes are written with.
+#[tauri::command]
+pub fn set_note_template(
+    db: State<'_, Db>,
+    id: MeetingId,
+    template_id: Option<String>,
+) -> Result<()> {
+    if let Some(tid) = template_id.as_deref()
+        && !all_templates(&db)?.iter().any(|t| t.id == tid)
+    {
+        return Err("That template no longer exists".into());
+    }
+    with(&db, |s| s.set_meeting_template(id, template_id.as_deref()))
 }

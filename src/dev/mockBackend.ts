@@ -15,6 +15,12 @@ const meetings: (Meeting & {
   enhanced?: NoteBlock[] | null;
   enhanced_edited?: boolean;
 })[] = [];
+// Mirrors porridge_core::templates::built_in (names only matter here).
+const BUILT_IN = [
+  ["general", "General"], ["one-on-one", "1:1"], ["standup", "Standup"],
+  ["customer-call", "Customer / sales call"], ["interview", "Interview"], ["kickoff", "Project kickoff"],
+].map(([id, name]) => ({ id, name, instructions: `${name} structure`, built_in: true }));
+let customTemplates: { id: string; name: string; instructions: string; built_in: boolean }[] = [];
 const transcripts: Record<string, { channel: "mic" | "system"; text: string; start_ms: number }[]> = {};
 
 // A scripted call: interim then final lines, levels, as the real recorder emits.
@@ -53,7 +59,11 @@ function enhance(id: string): Promise<NoteBlock[]> {
     setTimeout(() => {
       const t = transcripts[id] ?? [];
       const blocks: NoteBlock[] = [
-        { text: "Renewal and pricing check-in.", ai_generated: true, sources: [] },
+        {
+          text: `Renewal and pricing check-in (${[...BUILT_IN, ...customTemplates].find((x) => x.id === (m.template_id ?? "general"))?.name ?? "General"}).`,
+          ai_generated: true,
+          sources: [],
+        },
         { text: "### Renewal", ai_generated: true, sources: [] },
         ...t.map((line, i) => ({
           text: i === 0 ? "- Reviewed the renewal" : "- Pricing is the main open question",
@@ -177,6 +187,24 @@ export function install() {
       case "stop_recording": {
         const id = stopScript();
         void enhance(id);
+        return null;
+      }
+      case "list_templates":
+        return [...BUILT_IN, ...[...customTemplates].sort((x, y) => x.name.localeCompare(y.name))];
+      case "save_template": {
+        const t = a.template;
+        if (!t.name.trim() || !t.instructions.trim()) throw "A template needs a name and instructions";
+        const saved = { ...t, id: t.id || crypto.randomUUID(), built_in: false };
+        customTemplates = [...customTemplates.filter((x) => x.id !== saved.id), saved];
+        return saved;
+      }
+      case "delete_template":
+        customTemplates = customTemplates.filter((x) => x.id !== a.id);
+        for (const m of meetings) if (m.template_id === a.id) m.template_id = null;
+        return null;
+      case "set_note_template": {
+        const m = meetings.find((x) => x.id === a.id);
+        if (m) m.template_id = a.templateId;
         return null;
       }
       case "enhance_notes":
