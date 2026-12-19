@@ -27,6 +27,9 @@ dist-ssr
 /target
 # Local-only reverse-engineering material (screenshots of the reference app, extracted bundles)
 /reference/
+# Notes from studying Granola stay on this Mac only.
+/docs/granola-reference.md
+/docs/ui-spec.md
 .env
 *.local.md
 

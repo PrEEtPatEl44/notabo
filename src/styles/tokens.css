@@ -1,7 +1,7 @@
 /*
  * Porridge design tokens.
- * Palette values follow the reference app's "oats" scale (see docs/granola-reference.md).
- * Semantic colours follow the simple light/dark themes in docs/ui-spec.md; they are not an exact match.
+ * Porridge's own warm-grey and olive scales, stepped by lightness.
+ * Semantic colours are simple light and dark themes, not an exact match.
  * Fonts are the open-source fallbacks only: Inter, IBM Plex Serif, JetBrains Mono.
  */
 :root {
@@ -9,36 +9,36 @@
   color-scheme: light dark;
 
   /* Scales */
-  --neutral-50: #fcfcf8;
-  --neutral-100: #f7f7f2;
-  --neutral-150: #f2f2ec;
-  --neutral-200: #eaebe5;
-  --neutral-300: #d5d5d2;
-  --neutral-400: #acada8;
-  --neutral-450: #9e9e99;
-  --neutral-500: #818179;
-  --neutral-600: #72726e;
-  --neutral-700: #4e4d4b;
-  --neutral-750: #363635;
+  --neutral-50: #fcfbfa;
+  --neutral-100: #f7f7f4;
+  --neutral-150: #f2f1ee;
+  --neutral-200: #eae9e5;
+  --neutral-300: #d6d5d2;
+  --neutral-400: #adaca8;
+  --neutral-450: #9e9d98;
+  --neutral-500: #83817a;
+  --neutral-600: #72716c;
+  --neutral-700: #4e4d4a;
+  --neutral-750: #373636;
   --neutral-800: #292929;
   --neutral-900: #212121;
   --neutral-950: #1e1e1e;
-  --green-50: #f2f6e1;
-  --green-100: #e5eacd;
-  --green-200: #d1e043;
-  --green-300: #b2c248;
-  --green-400: #788c15;
-  --green-500: #5b6f00;
-  --green-600: #434625;
-  --grass-500: #74bd00;
-  --red-300: #e95d3d;
-  --yellow-200: #febe29;
-  --blue-300: #4691e2;
+  --green-50: #f4f7e7;
+  --green-100: #e6eace;
+  --green-200: #ccde44;
+  --green-300: #acbe4a;
+  --green-400: #768c15;
+  --green-500: #5b7200;
+  --green-600: #444626;
+  --grass-500: #69ba00;
+  --red-300: #e85f3d;
+  --yellow-200: #fdbd28;
+  --blue-300: #458de1;
 
   /* Semantic: light */
-  --bg: #f8f7f3;
-  --bg-window: #f1f0ea;
-  --bg-sidebar: #f1f0ea;
+  --bg: #f8f7f5;
+  --bg-window: #f0efeb;
+  --bg-sidebar: var(--bg-window);
   --bg-elevated: #fff;
   --bg-hover: color-mix(in srgb, var(--neutral-900) 5%, transparent);
   --bg-selected: color-mix(in srgb, var(--neutral-900) 8%, transparent);
@@ -49,12 +49,13 @@
   --fg-tertiary: var(--neutral-400);
   --fg-ai: var(--neutral-500); /* AI-written note text is grey; the user's own text uses --fg */
   --fg-accent: var(--green-500);
-  --border: #625a220f;
-  --border-strong: #56512e1f;
-  --border-stronger: #47432a33;
+  --border: color-mix(in srgb, var(--neutral-700) 6%, transparent);
+  --border-strong: color-mix(in srgb, var(--neutral-700) 12%, transparent);
+  --border-stronger: color-mix(in srgb, var(--neutral-700) 20%, transparent);
   --live: var(--grass-500);
-  --danger: #d9502f;
-  --shadow-pop: 0 1px 2px #47432a14, 0 8px 24px #47432a14;
+  --danger: #d94d2e;
+  --shadow-pop: 0 1px 2px color-mix(in srgb, var(--neutral-700) 8%, transparent),
+    0 8px 24px color-mix(in srgb, var(--neutral-700) 8%, transparent);
 
   /* Type */
   --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -91,9 +92,9 @@
     --bg-accent: color-mix(in srgb, var(--green-400) 12%, transparent);
     --fg: #ececec;
     --fg-strong: #fff;
-    --fg-secondary: #9e9e99;
+    --fg-secondary: var(--neutral-450);
     --fg-tertiary: var(--neutral-600);
-    --fg-ai: #a8a8a3;
+    --fg-ai: #aaa9a4;
     --fg-accent: var(--green-300);
     --border: #ffffff14;
     --border-strong: #ffffff26;

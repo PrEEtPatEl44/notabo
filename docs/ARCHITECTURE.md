@@ -31,7 +31,7 @@
 | LLM through OpenRouter | One key, any model; the user picks the model for notes and chat. |
 | Provider keys only on porridge-server | Anything stored on a laptop can be recovered by its user, Keychain included. Like Granola (checked in its bundle), the app gets short-lived Deepgram tokens from the server, and LLM calls go through the server. The app signs in with Google and holds only a revocable session token from the server. |
 | One image: docker compose + AWS Lambda | Fully self-hostable. On AWS the same image runs behind a Lambda function URL (Lambda Web Adapter, response streaming), with secrets in SSM. See `SELF-HOSTING.md`. |
-| Consent message and participant names via macOS Accessibility | This is how the reference app does it (see `granola-reference.md`). No meeting bot, and no browser extension needed for v1. |
+| Consent message and participant names via macOS Accessibility | This is how the reference app does it. No meeting bot, and no browser extension needed for v1. |
 | MCP: local stdio first | Works with Claude Desktop / Claude Code immediately, with no server. A remote MCP with OAuth comes with the sync server. |
 | Open fonts only | Inter (sans), IBM Plex Serif (display), JetBrains Mono. These are the reference app's own fallbacks; its primary fonts are commercial. |
 
