@@ -96,7 +96,7 @@ mod contract_tests;
 
 fn secret_store() -> secrets::Secrets {
     #[cfg(target_os = "macos")]
-    return Box::new(secrets::Keychain::device_token());
+    return Box::new(secrets::Cached::new(secrets::Keychain::device_token()));
     #[cfg(not(target_os = "macos"))]
     return Box::new(secrets::Memory::default());
 }

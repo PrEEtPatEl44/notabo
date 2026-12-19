@@ -48,6 +48,10 @@ impl SecretStore for Keychain {
     }
 
     fn set(&self, value: &str) -> Result<(), String> {
+        // Replace rather than update: a new item's access list belongs to
+        // the app writing it, so this build can read it without a prompt
+        // (an updated item would keep an older build's access list).
+        self.delete()?;
         security_framework::passwords::set_generic_password(
             self.service,
             self.account,
@@ -62,6 +66,48 @@ impl SecretStore for Keychain {
             Err(e) if e.code() != NOT_FOUND => Err(format!("Keychain: {e}")),
             _ => Ok(()),
         }
+    }
+}
+
+/// Reads the underlying store once, then answers from memory until the
+/// token changes. Each Keychain read can show a macOS prompt, so the app
+/// must not read it on every action.
+pub struct Cached<S> {
+    inner: S,
+    /// `None` until the first successful read.
+    value: Mutex<Option<Option<String>>>,
+}
+
+impl<S> Cached<S> {
+    pub fn new(inner: S) -> Self {
+        Self {
+            inner,
+            value: Mutex::new(None),
+        }
+    }
+}
+
+impl<S: SecretStore> SecretStore for Cached<S> {
+    fn get(&self) -> Result<Option<String>, String> {
+        let mut value = self.value.lock().map_err(|_| "secret cache poisoned")?;
+        if let Some(known) = value.as_ref() {
+            return Ok(known.clone());
+        }
+        let read = self.inner.get()?;
+        *value = Some(read.clone());
+        Ok(read)
+    }
+    fn set(&self, v: &str) -> Result<(), String> {
+        let mut value = self.value.lock().map_err(|_| "secret cache poisoned")?;
+        self.inner.set(v)?;
+        *value = Some(Some(v.to_string()));
+        Ok(())
+    }
+    fn delete(&self) -> Result<(), String> {
+        let mut value = self.value.lock().map_err(|_| "secret cache poisoned")?;
+        self.inner.delete()?;
+        *value = Some(None);
+        Ok(())
     }
 }
 
@@ -81,6 +127,49 @@ impl SecretStore for Memory {
     fn delete(&self) -> Result<(), String> {
         *self.0.lock().unwrap() = None;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[derive(Default)]
+    struct Counting {
+        inner: Memory,
+        reads: AtomicUsize,
+    }
+    impl SecretStore for Counting {
+        fn get(&self) -> Result<Option<String>, String> {
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            self.inner.get()
+        }
+        fn set(&self, v: &str) -> Result<(), String> {
+            self.inner.set(v)
+        }
+        fn delete(&self) -> Result<(), String> {
+            self.inner.delete()
+        }
+    }
+
+    #[test]
+    fn reads_the_store_once() {
+        let c = Cached::new(Counting::default());
+        c.inner.inner.set("pss_a").unwrap();
+        for _ in 0..5 {
+            assert_eq!(c.get().unwrap().as_deref(), Some("pss_a"));
+        }
+        assert_eq!(c.inner.reads.load(Ordering::Relaxed), 1);
+        c.set("pss_b").unwrap();
+        assert_eq!(c.get().unwrap().as_deref(), Some("pss_b"));
+        c.delete().unwrap();
+        assert_eq!(c.get().unwrap(), None);
+        assert_eq!(
+            c.inner.reads.load(Ordering::Relaxed),
+            1,
+            "no re-reads after set/delete"
+        );
     }
 }
 
