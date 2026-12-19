@@ -439,3 +439,11 @@ test("consent: a failed post offers Copy message and says what to allow", async 
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("I'm using Porridge");
   }
 });
+
+test("consent: posting in the chat is off until turned on", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Settings" }).click();
+  const post = page.getByRole("switch", { name: /Post this message to everyone/ });
+  await expect(post).not.toBeChecked();
+  await expect(page.getByRole("textbox", { name: "Consent message" })).toBeDisabled();
+});

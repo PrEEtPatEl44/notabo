@@ -62,15 +62,18 @@ impl Default for Ai {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Consent {
-    /// Post a message in the meeting chat when transcription starts.
-    pub enabled: bool,
+    /// Post the message in the meeting chat (to everyone) when a note starts
+    /// recording a call. Off unless turned on: it's seen by everyone in the
+    /// call. (Named `enabled` before it did anything; that old value, saved
+    /// as `true` for everyone, is deliberately ignored.)
+    pub post_in_chat: bool,
     pub message: String,
 }
 
 impl Default for Consent {
     fn default() -> Self {
         Self {
-            enabled: true,
+            post_in_chat: false,
             message: "I'm using Porridge to transcribe this meeting and take notes.".into(),
         }
     }
@@ -208,8 +211,19 @@ mod tests {
         let s = Settings::load(&store).unwrap();
         assert_eq!(s.ai.chat_model, "x");
         assert_eq!(s.ai.notes_model, "openai/gpt-6-sol");
-        assert!(s.consent.enabled);
+        assert!(!s.consent.post_in_chat, "off unless turned on");
         // Settings saved before keep_recordings existed keep the safe default.
         assert!(!s.transcription.keep_recordings);
+    }
+
+    #[test]
+    fn the_old_always_on_consent_value_does_not_turn_posting_on() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .set_setting(KEY, r#"{"consent":{"enabled":true,"message":"Hi all"}}"#)
+            .unwrap();
+        let s = Settings::load(&store).unwrap();
+        assert!(!s.consent.post_in_chat);
+        assert_eq!(s.consent.message, "Hi all");
     }
 }

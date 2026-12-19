@@ -36,6 +36,7 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). U
 
 **Consent message** (Porridge needs System Settings › Privacy & Security › Accessibility)
 - [ ] Alone in a Zoom meeting: `cargo run -p porridge-ax --example zoom_post -- "test"` prints PASS. It refuses to send unless you're the only participant.
+- [ ] Settings › Consent message is off on a fresh install; turn it on for the next checks.
 - [ ] Take notes in a Zoom call: the chat gets the Settings message once, the panel goes back to how it was, and the note says "Posted in Zoom chat".
 - [ ] Without the Accessibility permission, the note says what to allow and Copy message works.
 

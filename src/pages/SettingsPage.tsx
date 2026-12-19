@@ -135,14 +135,14 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
       <section className="settings__section">
         <h2 className="section-label">Consent message</h2>
         <Toggle
-          label="Post a message in the meeting chat when transcription starts"
-          checked={s.consent.enabled}
-          onChange={(v) => update((d) => (d.consent.enabled = v))}
+          label="Post this message to everyone in the Zoom chat when a note starts recording"
+          checked={s.consent.post_in_chat}
+          onChange={(v) => update((d) => (d.consent.post_in_chat = v))}
         />
         <textarea
           className="settings__textarea"
           rows={2}
-          disabled={!s.consent.enabled}
+          disabled={!s.consent.post_in_chat}
           defaultValue={s.consent.message}
           aria-label="Consent message"
           onBlur={(e) => {
