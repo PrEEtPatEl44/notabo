@@ -465,3 +465,39 @@ fn chat_is_kept_per_meeting_in_order() {
     store.purge(a.id).unwrap();
     assert!(store.chat(a.id).unwrap().is_empty());
 }
+
+#[test]
+fn read_only_open_sees_writes_and_refuses_to_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.db");
+    let writer = Store::open(&path).unwrap();
+    let m = writer.create_meeting("Weekly sync").unwrap();
+    let p = writer
+        .upsert_person("Ada", Some("ada@example.com"), None)
+        .unwrap();
+    writer.add_attendee(m.id, p.id).unwrap();
+
+    let reader = Store::open_read_only(&path).unwrap();
+    assert_eq!(reader.list_meetings(10, 0).unwrap().len(), 1);
+    let people = reader.people().unwrap();
+    assert_eq!((people[0].0.name.as_str(), people[0].1), ("Ada", 1));
+    // Later writes by the app are visible to the open reader.
+    writer.create_meeting("Retro").unwrap();
+    assert_eq!(reader.list_meetings(10, 0).unwrap().len(), 2);
+    assert!(reader.create_meeting("nope").is_err(), "read-only");
+}
+
+#[test]
+fn read_only_open_needs_an_up_to_date_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.db");
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("PRAGMA user_version = 1;")
+        .unwrap();
+    assert!(matches!(
+        Store::open_read_only(&path),
+        Err(porridge_store::StoreError::Outdated { .. })
+    ));
+    assert!(Store::open_read_only(dir.path().join("missing.db")).is_err());
+}
