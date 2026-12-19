@@ -2,6 +2,7 @@ mod autostop;
 mod brain;
 mod commands;
 mod connection;
+mod consent;
 mod detect;
 mod google_sign_in;
 mod recording;
@@ -20,6 +21,7 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         detect::take_notes_for_detected,
         detect::auto_stop_countdown,
         detect::keep_recording,
+        consent::consent_status,
         commands::create_meeting,
         commands::get_meeting,
         commands::list_meetings,
@@ -77,6 +79,7 @@ pub fn run() {
             app.manage(commands::Recorder::default());
             app.manage(detect::Detected::default());
             app.manage(detect::Ending::default());
+            app.manage(consent::Posts::default());
             detect::spawn(app.handle().clone());
             // The menu-bar icon is a nicety; never let it stop the app starting.
             if let Err(e) = tray::install(app.handle()) {

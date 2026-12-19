@@ -28,6 +28,7 @@ porridge-core.workspace = true
 porridge-store.workspace = true
 porridge-audio.workspace = true
 porridge-detect.workspace = true
+porridge-ax.workspace = true
 porridge-stt.workspace = true
 porridge-llm.workspace = true
 async-trait.workspace = true

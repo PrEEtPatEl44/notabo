@@ -3460,6 +3460,7 @@ dependencies = [
  "dotenvy",
  "getrandom 0.4.4",
  "porridge-audio",
+ "porridge-ax",
  "porridge-core",
  "porridge-detect",
  "porridge-llm",

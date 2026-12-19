@@ -56,6 +56,7 @@ fn app() -> (tauri::App<MockRuntime>, WebviewWindow<MockRuntime>) {
         .manage(super::commands::Recorder::default())
         .manage(super::detect::Detected::default())
         .manage(super::detect::Ending::default())
+        .manage(super::consent::Posts::default())
         .build(mock_context(noop_assets()))
         .unwrap();
     let webview = WebviewWindowBuilder::new(&app, "main", Default::default())
