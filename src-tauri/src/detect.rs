@@ -89,13 +89,22 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
             .state::<Db>()
             .run(|s| Ok(Settings::load(s).unwrap_or_default()))
             .unwrap_or_default();
-        let present: HashSet<Source> = match porridge_detect::mic_users() {
+        #[allow(unused_mut)]
+        let mut present: HashSet<Source> = match porridge_detect::mic_users() {
             Ok(users) => porridge_detect::sources(&users, own)
                 .into_iter()
                 .filter(|s| wanted(&settings, *s))
                 .collect(),
             Err(_) => HashSet::new(),
         };
+        // Dev builds: `PORRIDGE_FAKE_CALL=zoom` pretends Zoom is on a call,
+        // to try the prompt without joining one.
+        #[cfg(debug_assertions)]
+        if std::env::var("PORRIDGE_FAKE_CALL").as_deref() == Ok("zoom")
+            && wanted(&settings, Source::Zoom)
+        {
+            present.insert(Source::Zoom);
+        }
         for event in tracker.update(Instant::now(), &present) {
             match event {
                 Event::Started(s) => {

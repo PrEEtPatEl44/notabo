@@ -293,11 +293,11 @@ input, textarea, select { font: inherit; color: inherit; }
 .settings__sub { margin: 2px 0 6px 28px; display: grid; gap: 6px; }
 
 /* "Meeting detected" popup window (src-tauri/src/detect.rs) */
-html.is-popup, html.is-popup body { background: transparent; overflow: hidden; }
+html.is-popup, html.is-popup body { background: var(--bg); overflow: hidden; }
 .detected {
   height: 100vh; box-sizing: border-box; display: flex; align-items: center; gap: 10px;
   padding: 10px 10px 10px 14px; background: var(--bg); color: var(--fg);
-  border: 1px solid var(--border-strong); border-radius: var(--radius-lg); cursor: default; user-select: none;
+  border: 1px solid var(--border-strong); cursor: default; user-select: none;
 }
 .detected__text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .detected__text strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
