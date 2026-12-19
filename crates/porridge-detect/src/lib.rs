@@ -95,6 +95,32 @@ pub fn sources(users: &[MicUser], own_pid: i32) -> HashSet<Source> {
         .collect()
 }
 
+/// Total time this Mac has spent asleep since boot: the clock that keeps
+/// counting through sleep minus the one that doesn't (see `man
+/// clock_gettime`). Not affected by changing the system clock. `None`
+/// where this isn't supported.
+pub fn time_asleep() -> Option<Duration> {
+    #[cfg(target_os = "macos")]
+    {
+        let read = |clock| {
+            let mut ts = libc::timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            };
+            // SAFETY: ts is a valid out-pointer for clock_gettime.
+            (unsafe { libc::clock_gettime(clock, &mut ts) } == 0)
+                .then(|| Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32))
+        };
+        let awake_or_asleep = read(libc::CLOCK_MONOTONIC)?;
+        let awake = read(libc::CLOCK_UPTIME_RAW)?;
+        Some(awake_or_asleep.saturating_sub(awake))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
 /// Processes using the microphone now. Empty where this isn't supported.
 pub fn mic_users() -> Result<Vec<MicUser>, String> {
     #[cfg(target_os = "macos")]
@@ -274,6 +300,21 @@ mod tests {
             t.update(t0 + Duration::from_secs(30), &HashSet::new())
                 .len()
                 == 1
+        );
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod sleep_tests {
+    #[test]
+    fn time_asleep_is_stable_while_awake() {
+        let a = super::time_asleep().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let b = super::time_asleep().unwrap();
+        let drift = b.abs_diff(a);
+        assert!(
+            drift < std::time::Duration::from_millis(100),
+            "{a:?} -> {b:?}"
         );
     }
 }

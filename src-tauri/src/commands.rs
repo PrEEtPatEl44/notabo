@@ -282,6 +282,25 @@ pub struct Recorder {
     pub active: std::sync::atomic::AtomicBool,
 }
 
+impl Recorder {
+    /// The note being recorded, waiting for the recorder if it's busy.
+    pub async fn meeting_id(&self) -> Option<MeetingId> {
+        self.session.lock().await.as_ref().map(|s| s.meeting_id)
+    }
+
+    /// The recording as auto-stop sees it, for the detector thread. `None`
+    /// if the recorder is busy (starting or stopping): skip this tick.
+    pub fn try_snapshot(&self) -> Option<Option<crate::autostop::Recording>> {
+        let slot = self.session.try_lock().ok()?;
+        Some(slot.as_ref().map(|s| crate::autostop::Recording {
+            meeting_id: s.meeting_id,
+            paused: s.is_paused(),
+            quiet_for: s.quiet_for(),
+            others_quiet_for: s.others_quiet_for(),
+        }))
+    }
+}
+
 #[derive(Serialize)]
 pub struct RecordingStatus {
     pub meeting_id: MeetingId,

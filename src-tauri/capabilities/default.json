@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capability for the main window",
-  "windows": ["main", "detected"],
+  "windows": ["main", "detected", "autostop"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

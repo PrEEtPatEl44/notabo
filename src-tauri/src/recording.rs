@@ -107,6 +107,9 @@ pub struct Session {
     readers: Vec<JoinHandle<()>>,
     watchdog: JoinHandle<()>,
     sink: Sink,
+    /// Milliseconds since `started` when any side, and each side, last heard sound.
+    heard: Arc<AtomicU64>,
+    heard_by: Vec<(Channel, Arc<AtomicU64>)>,
 }
 
 impl Session {
@@ -137,7 +140,10 @@ impl Session {
 
         let mut pumps = Vec::new();
         let mut readers = Vec::new();
+        let mut heard_by = Vec::new();
         for source in sources {
+            let side = Arc::new(AtomicU64::new(0));
+            heard_by.push((source.channel, side.clone()));
             let (audio_tx, events) = provider
                 .start_stream(source.channel)
                 .await
@@ -147,7 +153,7 @@ impl Session {
                 audio_tx,
                 paused.clone(),
                 stop_rx.clone(),
-                heard.clone(),
+                [heard.clone(), side],
                 started,
                 sink.clone(),
                 on_failed.clone(),
@@ -162,7 +168,7 @@ impl Session {
             )));
         }
         let watchdog = tokio::spawn(watch_silence(
-            heard,
+            heard.clone(),
             started,
             paused.clone(),
             stop_rx,
@@ -182,7 +188,23 @@ impl Session {
             readers,
             watchdog,
             sink,
+            heard,
+            heard_by,
         })
+    }
+
+    /// How long nothing has been heard on any side.
+    pub fn quiet_for(&self) -> std::time::Duration {
+        quiet(&self.heard, self.started)
+    }
+
+    /// How long the other people (system audio) have been quiet, if that
+    /// side is being recorded.
+    pub fn others_quiet_for(&self) -> Option<std::time::Duration> {
+        self.heard_by
+            .iter()
+            .find(|(c, _)| *c == Channel::System)
+            .map(|(_, h)| quiet(h, self.started))
     }
 
     pub fn is_paused(&self) -> bool {
@@ -224,13 +246,18 @@ impl Session {
     }
 }
 
+fn quiet(heard: &AtomicU64, started: Instant) -> std::time::Duration {
+    let now = started.elapsed().as_millis() as u64;
+    std::time::Duration::from_millis(now.saturating_sub(heard.load(Ordering::Relaxed)))
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn pump(
     mut source: Source,
     audio: porridge_stt::AudioSender,
     paused: Arc<AtomicBool>,
     mut stop: watch::Receiver<bool>,
-    heard: Arc<AtomicU64>,
+    heard: [Arc<AtomicU64>; 2],
     started: Instant,
     sink: Sink,
     on_failed: OnFailed,
@@ -251,7 +278,10 @@ async fn pump(
         };
         let db = porridge_audio::level_dbfs(&chunk);
         if db > HEARING_DBFS {
-            heard.store(started.elapsed().as_millis() as u64, Ordering::Relaxed);
+            let at = started.elapsed().as_millis() as u64;
+            for h in &heard {
+                h.store(at, Ordering::Relaxed);
+            }
         }
         sink(LiveEvent::Level {
             channel: source.channel,
