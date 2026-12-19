@@ -4,6 +4,7 @@ import { HomeIcon } from "./components/icons";
 import { HomePage } from "./pages/HomePage";
 import { NotePage } from "./pages/NotePage";
 import { Placeholder } from "./pages/Placeholder";
+import { RecipesPage } from "./pages/RecipesPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { settingsApi, type AppStatus } from "./lib/settings";
 import { store } from "./lib/store";
@@ -72,7 +73,7 @@ export default function App() {
           <Placeholder title="Customer calls" body="External sales and customer calls will be listed here, grouped by company." />
         )}
         {route === "people" && <Placeholder title="People" body="People and companies you meet will appear here." />}
-        {route === "recipes" && <Placeholder title="Recipes" body="Saved prompts you can run with / in chat." />}
+        {route === "recipes" && <RecipesPage />}
         {route === "settings" && <SettingsPage onChanged={refreshStatus} />}
       </main>
     </div>

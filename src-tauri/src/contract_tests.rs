@@ -20,6 +20,7 @@ const WRAPPERS: &[&str] = &[
     include_str!("../../src/lib/notes.ts"),
     include_str!("../../src/lib/templates.ts"),
     include_str!("../../src/lib/chat.ts"),
+    include_str!("../../src/lib/recipes.ts"),
 ];
 
 /// `(command, argument names)` for each `invoke<…>("command", { a, b })`.
@@ -102,6 +103,9 @@ fn store_ts_matches_the_rust_commands() {
         }
         "templateId" => json!("standup"),
         "question" => json!("What did I miss?"),
+        "recipeCommand" => json!("action-items"),
+        "recipe" => json!({ "id": "", "slash_command": "/my-recap", "name": "My recap",
+                            "prompt": "Recap", "scope": "single_meeting", "built_in": false }),
         "blocks" => json!([{ "text": "- a", "ai_generated": true, "sources": [] }]),
         other => panic!("store.ts sends `{other}`: add a sample value for it here"),
     };
