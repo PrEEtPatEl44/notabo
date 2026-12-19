@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { chat as chatApi, onChat, pieces, type ChatMessage, type Spans } from "../lib/chat";
+import { chat as chatApi, onChat, pieces, plain, type ChatMessage, type Spans } from "../lib/chat";
+import { recipes as recipesApi, type Recipe } from "../lib/recipes";
 
 type Span = { start_ms: number; end_ms: number };
 
@@ -13,6 +14,7 @@ export function MeetingChat({
   hasContent,
   onCite,
   onOpen,
+  onAddToNotes,
 }: {
   meetingId: string;
   live: boolean;
@@ -21,8 +23,12 @@ export function MeetingChat({
   onCite: (span: Span) => void;
   /** The conversation opened (the page hides the transcript so they don't overlap). */
   onOpen: () => void;
+  /** Adds an answer to the note; `undefined` while that isn't possible. */
+  onAddToNotes?: (answer: ChatMessage) => void;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [recipeList, setRecipeList] = useState<Recipe[]>([]);
+  const [active, setActive] = useState(0);
   // Numbering for the answer that's streaming now (saved answers carry their own).
   const [spans, setSpans] = useState<Spans>([]);
   const [open, setOpenState] = useState(false);
@@ -68,19 +74,24 @@ export function MeetingChat({
   }, [meetingId]);
 
   useEffect(() => {
+    recipesApi.list().then((r) => setRecipeList(r.filter((x) => x.scope === "single_meeting")), () => {});
+  }, []);
+
+  useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [messages, answer, open]);
 
   const busy = answer !== null;
-  const ask = (q: string) => {
+  const ask = (q: string, recipe: string | null = null) => {
     q = q.trim();
-    if (!q || busy) return;
+    if ((!q && !recipe) || busy) return;
     setOpen(true);
     setError(null);
     setQuestion("");
     setAnswer("");
-    setMessages((m) => [...m, { role: "user", content: q, cites: {}, created_at: new Date().toISOString() }]);
-    chatApi.ask(meetingId, q).catch((e) => {
+    const label = recipe ? `/${recipe}${q ? ` ${q}` : ""}` : null;
+    setMessages((m) => [...m, { role: "user", content: q, label, cites: {}, created_at: new Date().toISOString() }]);
+    chatApi.ask(meetingId, q, recipe).catch((e) => {
       setError(String(e));
       setAnswer(null);
     });
@@ -90,6 +101,20 @@ export function MeetingChat({
     if (!hits.length) return;
     setOpen(false);
     onCite({ start_ms: Math.min(...hits.map((s) => s[0])), end_ms: Math.max(...hits.map((s) => s[1])) });
+  };
+
+  // "/" at the start of the bar lists recipes; text after "/cmd " is extra instructions.
+  const slash = /^\/([\w-]*)$/.exec(question);
+  const matches = slash ? recipeList.filter((r) => r.slash_command.startsWith(slash[1].toLowerCase()) || r.name.toLowerCase().includes(slash[1].toLowerCase())) : [];
+  const typedRecipe = /^\/([\w-]+)\s+(.*)$/.exec(question);
+  const runRecipe = (r: Recipe, extra = "") => ask(extra, r.slash_command);
+  const submit = () => {
+    if (typedRecipe) {
+      const r = recipeList.find((x) => x.slash_command === typedRecipe[1].toLowerCase());
+      if (r) return runRecipe(r, typedRecipe[2]);
+    }
+    if (slash && matches.length) return runRecipe(matches[Math.min(active, matches.length - 1)]);
+    ask(question);
   };
 
   const suggestions = live ? LIVE_SUGGESTIONS : AFTER_SUGGESTIONS;
@@ -107,7 +132,13 @@ export function MeetingChat({
             <p className="muted chat__empty">Ask about this meeting{live ? " — it works while it's still going" : ""}.</p>
           )}
           {messages.map((m, i) => (
-            <Bubble key={i} message={m} lookup={(n) => m.cites[n]} onCite={cite} />
+            <Bubble
+              key={i}
+              message={m}
+              lookup={(n) => m.cites[n]}
+              onCite={cite}
+              onAdd={onAddToNotes && (() => onAddToNotes(m))}
+            />
           ))}
           {busy && (
             <Bubble
@@ -125,7 +156,7 @@ export function MeetingChat({
           <div ref={endRef} />
         </div>
       )}
-      {hasContent && (open || messages.length === 0) && !busy && (
+      {hasContent && (open || messages.length === 0) && !busy && !question.startsWith("/") && (
         <div className="chat__suggest" aria-label="Suggested questions">
           {suggestions.map((s) => (
             <button key={s} className="chip chip--btn" onClick={() => ask(s)}>
@@ -134,24 +165,56 @@ export function MeetingChat({
           ))}
         </div>
       )}
+      {matches.length > 0 && (
+        <ul className="slashmenu slashmenu--chat" role="listbox" aria-label="Recipes">
+          {matches.map((r, i) => (
+            <li
+              key={r.id}
+              role="option"
+              aria-selected={i === active}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                runRecipe(r);
+              }}
+            >
+              <strong>/{r.slash_command}</strong> <span className="muted">{r.name}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <form
         className="askbar"
         onSubmit={(e) => {
           e.preventDefault();
-          ask(question);
+          submit();
         }}
       >
         <input
           aria-label="Ask anything"
-          placeholder="Ask anything"
+          placeholder="Ask anything, or / for recipes"
           value={question}
+          onKeyDown={(e) => {
+            if (!matches.length) return;
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              setActive((a) => (a + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
+            } else if (e.key === "Tab") {
+              e.preventDefault();
+              setQuestion(`/${matches[Math.min(active, matches.length - 1)].slash_command} `);
+            } else if (e.key === "Escape") {
+              setQuestion("");
+            }
+          }}
           onFocus={() => {
             wantOpen.current = true;
             if (messages.length) setOpen(true);
           }}
           onBlur={() => (wantOpen.current = false)}
           onClick={() => messages.length > 0 && setOpen(true)}
-          onChange={(e) => setQuestion(e.target.value)}
+          onChange={(e) => {
+            setQuestion(e.target.value);
+            setActive(0);
+          }}
           disabled={busy}
         />
       </form>
@@ -163,15 +226,19 @@ function Bubble({
   message,
   lookup,
   onCite,
+  onAdd,
   streaming,
 }: {
   message: ChatMessage;
   /** The time span transcript line `n` had when this answer was written. */
   lookup: (n: number) => [number, number] | undefined;
   onCite: (spans: [number, number][]) => void;
+  onAdd?: () => void;
   streaming?: boolean;
 }) {
-  if (message.role === "user") return <div className="chat__q">{message.content}</div>;
+  const [copied, setCopied] = useState(false);
+  if (message.role === "user")
+    return <div className={message.label ? "chat__q chat__q--recipe" : "chat__q"}>{message.label ?? message.content}</div>;
   return (
     <div className="chat__a" aria-busy={streaming || undefined}>
       {pieces(message.content).map((p, i) => {
@@ -191,6 +258,26 @@ function Bubble({
           </button>
         );
       })}
+      {!streaming && (
+        <div className="chat__actions">
+          <button
+            className="linkbtn"
+            onClick={() =>
+              navigator.clipboard.writeText(plain(message.content)).then(() => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              })
+            }
+          >
+            {copied ? "Copied" : "Copy"}
+          </button>
+          {onAdd && (
+            <button className="linkbtn" onClick={onAdd}>
+              Add to notes
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

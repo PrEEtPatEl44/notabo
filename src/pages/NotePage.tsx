@@ -3,6 +3,7 @@ import { store, type Channel, type NoteBlock, type SourceRef, type TranscriptSeg
 import { onLive, recording, type RecordingState } from "../lib/recording";
 import { notes as notesApi, onEnhance, stripTags } from "../lib/notes";
 import { MeetingChat } from "../components/MeetingChat";
+import { pieces, plain, type ChatMessage } from "../lib/chat";
 import { GENERAL, templates as templatesApi, type Template } from "../lib/templates";
 
 interface Line {
@@ -38,6 +39,11 @@ export function NotePage({ meetingId }: { meetingId: string }) {
   const [highlight, setHighlight] = useState<Span | null>(null);
   const [templateList, setTemplateList] = useState<Template[]>([]);
   const [templateId, setTemplateId] = useState<string>(GENERAL);
+  // Bumped to remount the notepad after text is added from outside it (it
+  // owns its content once mounted, and would save over the addition).
+  const [padKey, setPadKey] = useState(0);
+  const notesRef = useRef<string | null>(null);
+  notesRef.current = notes;
 
   // Load the note, its saved transcript, and whether it's recording now.
   useEffect(() => {
@@ -177,6 +183,38 @@ export function NotePage({ meetingId }: { meetingId: string }) {
       }
     });
 
+  // A chat answer goes into the enhanced notes (with its sources) if there
+  // are any, otherwise at the end of my notes.
+  const addToNotes = (m: ChatMessage) => {
+    if (enhanced?.length) {
+      const blocks: NoteBlock[] = m.content
+        .split("\n")
+        .filter((l) => l.trim())
+        .map((l) => ({
+          text: plain(l),
+          ai_generated: true,
+          sources: pieces(l)
+            .flatMap((p) => ("cite" in p ? p.cite : []))
+            .map((n) => m.cites[n])
+            .filter((s): s is [number, number] => !!s)
+            .map(([start_ms, end_ms]) => ({ kind: "transcript" as const, start_ms, end_ms })),
+        }));
+      const next = [...enhanced, ...blocks];
+      setEnhanced(next);
+      setEdited(true);
+      setView("enhanced");
+      notesApi.saveEnhanced(meetingId, next).catch((e) => setError(String(e)));
+    } else {
+      const current = notesRef.current ?? "";
+      const next = (current.trim() ? `${current.trimEnd()}\n\n` : "") + plain(m.content);
+      setNotes(next);
+      notesRef.current = next;
+      store.setRawNotes(meetingId, next);
+      setView("mine");
+      setPadKey((k) => k + 1);
+    }
+  };
+
   const editBlock = (i: number, text: string) => {
     if (!enhanced || enhanced[i].text === text) return;
     const next = enhanced.map((b, j) => (j === i ? { ...b, text } : b));
@@ -278,10 +316,12 @@ export function NotePage({ meetingId }: { meetingId: string }) {
       ) : (
         notes !== null && (
           <Notepad
+            key={padKey}
             initial={notes}
             templates={templateList}
             onPickTemplate={chooseTemplate}
             onSave={(text) => {
+              notesRef.current = text;
               setNotes(text);
               store.setRawNotes(meetingId, text);
             }}
@@ -351,6 +391,7 @@ export function NotePage({ meetingId }: { meetingId: string }) {
           meetingId={meetingId}
           live={live}
           onOpen={() => setShowTranscript(false)}
+          onAddToNotes={writing === null ? addToNotes : undefined}
           hasContent={live || lines.length > 0 || Boolean(notes?.trim())}
           onCite={(span) => {
             setHighlight(span);
