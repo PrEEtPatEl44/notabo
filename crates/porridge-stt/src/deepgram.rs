@@ -543,7 +543,7 @@ mod tests {
     #[test]
     fn url_has_expected_params() {
         let mut cfg = DeepgramConfig::new("k");
-        cfg.keyterms = vec!["Porridge".into(), "Docebo".into()];
+        cfg.keyterms = vec!["Porridge".into(), "Acme".into()];
         cfg.language = Some("en".into());
         let url = cfg.listen_url(true).unwrap();
         let q: Vec<(String, String)> = url.query_pairs().into_owned().collect();
@@ -553,7 +553,7 @@ mod tests {
         assert!(has("sample_rate", "16000"));
         assert!(has("interim_results", "true"));
         assert!(has("diarize_model", "latest"));
-        assert!(has("keyterm", "Porridge") && has("keyterm", "Docebo"));
+        assert!(has("keyterm", "Porridge") && has("keyterm", "Acme"));
         assert!(has("language", "en"));
         let no_diarize = cfg.listen_url(false).unwrap();
         assert!(!no_diarize.query_pairs().any(|(k, _)| k == "diarize_model"));
