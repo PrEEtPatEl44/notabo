@@ -658,3 +658,128 @@ pub fn set_note_template(
     }
     with(&db, |s| s.set_meeting_template(id, template_id.as_deref()))
 }
+
+// ---------- chat with a meeting ----------
+
+/// Events sent to the UI (as the `chat` Tauri event) while an answer streams.
+#[derive(Serialize, Clone)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ChatEvent {
+    /// `spans[i]` is the time span `[T{i+1}]` refers to while this answer streams.
+    Started {
+        meeting_id: MeetingId,
+        spans: Vec<(u64, u64)>,
+    },
+    Delta {
+        meeting_id: MeetingId,
+        text: String,
+    },
+    Done {
+        meeting_id: MeetingId,
+        message: porridge_store::ChatMessage,
+    },
+    Error {
+        meeting_id: MeetingId,
+        message: String,
+    },
+}
+
+/// The meeting's chat so far; each answer carries its own pinned citations.
+#[tauri::command]
+pub fn get_chat(db: State<'_, Db>, id: MeetingId) -> Result<Vec<porridge_store::ChatMessage>> {
+    with(&db, |s| s.chat(id))
+}
+
+/// Answers a question about the meeting (live or finished), streaming
+/// `chat` events, and saves both turns.
+#[tauri::command]
+pub async fn ask_meeting<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    id: MeetingId,
+    question: String,
+) -> Result<porridge_store::ChatMessage> {
+    use tauri::Emitter;
+    let question = question.trim().to_string();
+    if question.is_empty() {
+        return Err("Ask a question first".into());
+    }
+    let emit = |e: ChatEvent| {
+        let _ = app.emit("chat", e);
+    };
+    let result = answer(&app, id, &question, &emit).await;
+    match &result {
+        Ok(message) => emit(ChatEvent::Done {
+            meeting_id: id,
+            message: message.clone(),
+        }),
+        Err(message) => emit(ChatEvent::Error {
+            meeting_id: id,
+            message: message.clone(),
+        }),
+    }
+    result
+}
+
+async fn answer<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    id: MeetingId,
+    question: &str,
+    emit: &impl Fn(ChatEvent),
+) -> Result<porridge_store::ChatMessage> {
+    use porridge_llm::chat::{Input, prompt};
+    let db = app.state::<Db>();
+    let record = db
+        .run(|s| s.get_meeting(id))?
+        .ok_or("This note no longer exists")?;
+    let transcript = db.run(|s| s.transcript(id))?;
+    let history: Vec<(String, String)> = db
+        .run(|s| s.chat(id))?
+        .into_iter()
+        .map(|m| (m.role, m.content))
+        .collect();
+    let settings = load_settings(&db);
+    let dev = app.state::<DevEnv>();
+    let url =
+        effective_url(&settings, &dev).ok_or("Connect your Porridge server in Settings first")?;
+    let token = effective_token(&app.state::<Secrets>(), &dev)?
+        .ok_or("Sign in to your Porridge server in Settings first")?;
+    let live = app
+        .state::<Recorder>()
+        .session
+        .lock()
+        .await
+        .as_ref()
+        .is_some_and(|s| s.meeting_id == id);
+    let (messages, spans) = prompt(&Input {
+        title: &record.meeting.title,
+        raw_notes: &record.raw_notes,
+        enhanced: record.enhanced_notes.as_deref(),
+        transcript: &transcript,
+        history: &history,
+        question,
+        live,
+    });
+    emit(ChatEvent::Started {
+        meeting_id: id,
+        spans: spans.clone(),
+    });
+    let mut rx = porridge_llm::Client::new(&url, token)
+        .stream_chat(&settings.ai.chat_model, &messages)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut text = String::new();
+    while let Some(delta) = rx.recv().await {
+        let delta = delta.map_err(|e| e.to_string())?;
+        text.push_str(&delta);
+        emit(ChatEvent::Delta {
+            meeting_id: id,
+            text: delta,
+        });
+    }
+    if text.trim().is_empty() {
+        return Err("The AI model returned an empty answer; try again".into());
+    }
+    let answer = text.trim();
+    let cites = porridge_llm::chat::cited(answer, &spans);
+    db.run(|s| s.append_chat_exchange(id, question, answer, &cites))
+}

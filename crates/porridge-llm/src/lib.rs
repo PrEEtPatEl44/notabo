@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+pub mod chat;
 pub mod enhance;
 
 #[derive(Debug, thiserror::Error)]

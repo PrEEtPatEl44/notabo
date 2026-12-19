@@ -26,6 +26,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_initial.sql"),
     include_str!("../migrations/0002_settings.sql"),
     include_str!("../migrations/0003_enhanced_edited.sql"),
+    include_str!("../migrations/0004_chat.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -66,6 +67,19 @@ pub struct MeetingSummary {
     pub started_at: DateTime<Utc>,
     pub ended_at: Option<DateTime<Utc>>,
     pub deleted_at: Option<DateTime<Utc>>,
+}
+
+/// Where each `[T#]` in an answer points: line number to `(start_ms, end_ms)`.
+pub type Cites = std::collections::BTreeMap<u32, (u64, u64)>;
+
+/// One message in a meeting's chat.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ChatMessage {
+    /// `user` or `assistant`.
+    pub role: String,
+    pub content: String,
+    pub cites: Cites,
+    pub created_at: DateTime<Utc>,
 }
 
 /// Everything about one meeting except its transcript.
@@ -311,6 +325,66 @@ impl Store {
                 end_ms: end_ms as u64,
                 text,
                 is_final: true,
+            })
+        })
+        .collect()
+    }
+
+    // ---------- chat ----------
+
+    /// Saves a question and its answer together (so a failed answer leaves
+    /// no dangling question), returning the saved answer.
+    pub fn append_chat_exchange(
+        &self,
+        meeting: MeetingId,
+        question: &str,
+        answer: &str,
+        cites: &Cites,
+    ) -> Result<ChatMessage> {
+        let now = Utc::now();
+        let cites_json =
+            serde_json::to_string(cites).map_err(|e| StoreError::Invalid(e.to_string()))?;
+        let tx = self.conn.unchecked_transaction()?;
+        for (role, content, cites) in [
+            ("user", question, "{}"),
+            ("assistant", answer, cites_json.as_str()),
+        ] {
+            tx.execute(
+                "INSERT INTO chat_messages (meeting_id, role, content, cites, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![meeting.to_string(), role, content, cites, ts(now)],
+            )?;
+        }
+        tx.commit()?;
+        Ok(ChatMessage {
+            role: "assistant".into(),
+            content: answer.into(),
+            cites: cites.clone(),
+            created_at: now,
+        })
+    }
+
+    /// A meeting's chat, oldest first.
+    pub fn chat(&self, meeting: MeetingId) -> Result<Vec<ChatMessage>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT role, content, cites, created_at FROM chat_messages
+             WHERE meeting_id = ?1 ORDER BY id",
+        )?;
+        let rows = stmt.query_map([meeting.to_string()], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (role, content, cites, created_at) = row?;
+            Ok(ChatMessage {
+                role,
+                content,
+                cites: serde_json::from_str(&cites).unwrap_or_default(),
+                created_at: parse_ts(&created_at)?,
             })
         })
         .collect()
