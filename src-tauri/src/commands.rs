@@ -447,6 +447,15 @@ pub async fn stop_recording<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Resu
 /// the background. Discard and failed sessions don't come through here.
 pub async fn stop_and_enhance<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<()> {
     let id = stop_session(app).await?;
+    // Never replace notes the user edited without asking: the note offers
+    // "Regenerate anyway" instead.
+    let edited = app
+        .state::<Db>()
+        .run(|s| s.get_meeting(id))?
+        .is_some_and(|r| r.enhanced_edited && r.enhanced_notes.is_some());
+    if edited {
+        return Ok(());
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let _ = enhance(&app, id).await;

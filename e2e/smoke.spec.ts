@@ -45,7 +45,7 @@ test("new note: transcribe live, pause, stop, keep the transcript", async ({ pag
 
   await page.getByRole("button", { name: "Pause" }).click();
   await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
-  await page.getByRole("button", { name: "Resume" }).click();
+  await page.getByRole("button", { name: "Start transcribing" }).click(); // shows "Resume"
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(page.getByRole("button", { name: "Start transcribing" })).toHaveText(/Resume/);
   await expect(transcript.locator(".tline")).toHaveCount(2);
@@ -242,6 +242,30 @@ test("recipes: run with / in chat, add the answer to notes, manage my own", asyn
   await expect(page.getByLabel("Enhanced notes").getByText("send the pricing sheet")).toBeVisible();
   await page.getByRole("textbox", { name: "Ask anything" }).click();
   await expect(page.getByRole("log", { name: "Chat" }).locator(".chat__q")).toHaveText("/action-items");
+});
+
+test("recipes: resuming and stopping doesn't regenerate over notes I added to", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New note" }).click();
+  await page.getByRole("button", { name: "Start transcribing" }).click();
+  await expect(page.getByText("pricing is my main question.")).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  const notes = page.getByLabel("Enhanced notes");
+  await expect(notes.getByText("Reviewed the renewal")).toBeVisible();
+
+  await page.getByRole("textbox", { name: "Ask anything" }).fill("/action-items");
+  await page.keyboard.press("Enter");
+  const log = page.getByRole("log", { name: "Chat" });
+  await log.getByRole("button", { name: "Add to notes" }).click();
+  await expect(notes.getByText("Me: send the pricing sheet")).toBeVisible();
+
+  // Resume, then Stop: the added line stays, and regenerating is offered instead.
+  await page.getByRole("button", { name: "Start transcribing" }).click(); // shows "Resume"
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByRole("button", { name: "Regenerate anyway" })).toBeVisible();
+  await page.waitForTimeout(800); // longer than the mock's notes stream
+  await expect(notes.getByText("Me: send the pricing sheet")).toBeVisible();
 });
 
 test("recipes: an answer added during the call survives typing in my notes", async ({ page }) => {

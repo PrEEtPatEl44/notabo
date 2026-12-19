@@ -33,6 +33,8 @@ export function NotePage({ meetingId }: { meetingId: string }) {
   const [discarded, setDiscarded] = useState(false);
   const [enhanced, setEnhanced] = useState<NoteBlock[] | null>(null);
   const [edited, setEdited] = useState(false);
+  const editedRef = useRef(false);
+  editedRef.current = edited;
   const [writing, setWriting] = useState<string | null>(null);
   const [view, setView] = useState<"enhanced" | "mine">("mine");
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
@@ -94,6 +96,11 @@ export function NotePage({ meetingId }: { meetingId: string }) {
             setLevels({ mic: 0, system: 0 });
             setInterim({});
             setCanDiscard(false);
+            // Stop doesn't regenerate edited notes (see stop_and_enhance); offer it.
+            if (editedRef.current) {
+              setView("enhanced");
+              setConfirmRegenerate(true);
+            }
           }
           break;
         case "warning":
