@@ -185,7 +185,10 @@ test("chat: ask during the call, citations open the transcript, history is kept"
   await page.getByRole("button", { name: "Stop" }).click();
   await page.getByRole("button", { name: "Back to Home" }).click();
   await page.getByRole("button", { name: /^Chat test/ }).click();
-  await page.getByRole("textbox", { name: "Ask anything" }).focus();
+  await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue("Chat test");
+  // Suggestions are hidden once a chat exists, so this also waits for the history to load.
+  await expect(page.getByRole("button", { name: "Summarize this meeting" })).toHaveCount(0);
+  await page.getByRole("textbox", { name: "Ask anything" }).click();
   await expect(page.getByRole("log", { name: "Chat" }).locator(".chat__q")).toHaveCount(2);
 });
 

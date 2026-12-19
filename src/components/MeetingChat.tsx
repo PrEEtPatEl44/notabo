@@ -34,11 +34,17 @@ export function MeetingChat({
   const [answer, setAnswer] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  // The bar was focused before the history loaded: open it once it arrives.
+  const wantOpen = useRef(false);
 
   useEffect(() => {
     let alive = true;
     chatApi.get(meetingId).then(
-      (m) => alive && setMessages(m),
+      (m) => {
+        if (!alive) return;
+        setMessages(m);
+        if (wantOpen.current && m.length) setOpen(true);
+      },
       () => {},
     );
     const un = onChat((e) => {
@@ -139,7 +145,12 @@ export function MeetingChat({
           aria-label="Ask anything"
           placeholder="Ask anything"
           value={question}
-          onFocus={() => messages.length > 0 && setOpen(true)}
+          onFocus={() => {
+            wantOpen.current = true;
+            if (messages.length) setOpen(true);
+          }}
+          onBlur={() => (wantOpen.current = false)}
+          onClick={() => messages.length > 0 && setOpen(true)}
           onChange={(e) => setQuestion(e.target.value)}
           disabled={busy}
         />
