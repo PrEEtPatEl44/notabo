@@ -19,6 +19,7 @@ const WRAPPERS: &[&str] = &[
     include_str!("../../src/lib/recording.ts"),
     include_str!("../../src/lib/notes.ts"),
     include_str!("../../src/lib/templates.ts"),
+    include_str!("../../src/lib/chat.ts"),
 ];
 
 /// `(command, argument names)` for each `invoke<…>("command", { a, b })`.
@@ -100,6 +101,7 @@ fn store_ts_matches_the_rust_commands() {
             json!({ "id": "", "name": "Mine", "instructions": "Bullets", "built_in": false })
         }
         "templateId" => json!("standup"),
+        "question" => json!("What did I miss?"),
         "blocks" => json!([{ "text": "- a", "ai_generated": true, "sources": [] }]),
         other => panic!("store.ts sends `{other}`: add a sample value for it here"),
     };
@@ -118,7 +120,7 @@ fn store_ts_matches_the_rust_commands() {
         // must fail with a readable message rather than a missing command.
         if let Some(expect) = match cmd.as_str() {
             "start_recording" => Some("server"),
-            "enhance_notes" => Some("server"),
+            "enhance_notes" | "ask_meeting" => Some("server"),
             "pause_recording" | "stop_recording" | "discard_recording" => {
                 Some("Nothing is recording")
             }

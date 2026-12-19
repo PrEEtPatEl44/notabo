@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { store, type Channel, type NoteBlock, type SourceRef, type TranscriptSegment } from "../lib/store";
 import { onLive, recording, type RecordingState } from "../lib/recording";
 import { notes as notesApi, onEnhance, stripTags } from "../lib/notes";
+import { MeetingChat } from "../components/MeetingChat";
 import { GENERAL, templates as templatesApi, type Template } from "../lib/templates";
 
 interface Line {
@@ -346,7 +347,16 @@ export function NotePage({ meetingId }: { meetingId: string }) {
             {showTranscript ? "Hide transcript" : "Transcript"}
           </button>
         )}
-        <div className="askbar">Ask anything</div>
+        <MeetingChat
+          meetingId={meetingId}
+          live={live}
+          onOpen={() => setShowTranscript(false)}
+          hasContent={live || lines.length > 0 || Boolean(notes?.trim())}
+          onCite={(span) => {
+            setHighlight(span);
+            setShowTranscript(true);
+          }}
+        />
       </div>
       {canDiscard && live && (
         <p className="note__discard">

@@ -7,6 +7,7 @@ import { emit } from "@tauri-apps/api/event";
 import type { LiveEvent } from "../lib/recording";
 import type { Meeting, MeetingSummary, NoteBlock } from "../lib/store";
 import type { EnhanceEvent } from "../lib/notes";
+import type { ChatEvent, ChatMessage } from "../lib/chat";
 import type { ConnectionReport, Settings } from "../lib/settings";
 
 const meetings: (Meeting & {
@@ -22,6 +23,32 @@ const BUILT_IN = [
 ].map(([id, name]) => ({ id, name, instructions: `${name} structure`, built_in: true }));
 let customTemplates: { id: string; name: string; instructions: string; built_in: boolean }[] = [];
 const transcripts: Record<string, { channel: "mic" | "system"; text: string; start_ms: number }[]> = {};
+
+const chats: Record<string, ChatMessage[]> = {};
+const spansOf = (id: string): [number, number][] => (transcripts[id] ?? []).map((l) => [l.start_ms, l.start_ms + 300]);
+function ask(id: string, question: string): Promise<ChatMessage> {
+  const fire = (e: ChatEvent) => void emit("chat", e);
+  const now = () => new Date().toISOString();
+  chats[id] ??= [];
+  fire({ type: "started", meeting_id: id, spans: spansOf(id) });
+  const n = (transcripts[id] ?? []).length;
+  const answer = n
+    ? `They want to look at the renewal [T1] and you said pricing is your main question [T${n}].`
+    : "Nothing has been said yet.";
+  const parts = answer.match(/.{1,16}/gs) ?? [];
+  return new Promise((resolve) => {
+    parts.forEach((text, i) => setTimeout(() => fire({ type: "delta", meeting_id: id, text }), 30 * (i + 1)));
+    setTimeout(() => {
+      // Pinned at answer time, as the real command does.
+      const spans = spansOf(id);
+      const cites = Object.fromEntries([1, n].filter((k) => spans[k - 1]).map((k) => [String(k), spans[k - 1]]));
+      const message: ChatMessage = { role: "assistant", content: answer, cites, created_at: now() };
+      chats[id].push({ role: "user", content: question, cites: {}, created_at: now() }, message);
+      fire({ type: "done", meeting_id: id, message });
+      resolve(message);
+    }, 30 * (parts.length + 2));
+  });
+}
 
 // A scripted call: interim then final lines, levels, as the real recorder emits.
 let live: { id: string; paused: boolean; timers: ReturnType<typeof setTimeout>[] } | null = null;
@@ -209,6 +236,10 @@ export function install() {
       }
       case "enhance_notes":
         return enhance(a.id);
+      case "get_chat":
+        return chats[a.id] ?? [];
+      case "ask_meeting":
+        return ask(a.id, a.question);
       case "save_enhanced_notes": {
         const m = meetings.find((x) => x.id === a.id);
         if (m) {

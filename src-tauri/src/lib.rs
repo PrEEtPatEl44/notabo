@@ -40,6 +40,8 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::save_template,
         commands::delete_template,
         commands::set_note_template,
+        commands::get_chat,
+        commands::ask_meeting,
     ])
 }
 
