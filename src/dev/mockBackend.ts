@@ -142,6 +142,7 @@ function stopScript() {
   send({ type: "state", meeting_id: id, state: "stopped" });
   return id;
 }
+const consentPosts: Record<string, unknown> = {};
 let settings: Settings = {
   server_url: null,
   transcription: { provider: "deepgram", model: "nova-3", language: "en", keep_recordings: false },
@@ -226,10 +227,27 @@ export function install() {
           meeting_id: a.id, channel: t.channel, speaker: null, person_id: null,
           start_ms: t.start_ms, end_ms: t.start_ms + 300, text: t.text, is_final: true,
         }));
-      case "start_recording":
+      case "start_recording": {
         if (live) throw "Another note is recording. Stop it first.";
         startScript(a.id);
+        // Tests set window.__mockConsent to "posted", "failed" or "permission".
+        const kind = (window as any).__mockConsent as string | undefined;
+        if (kind) {
+          const post = {
+            meeting_id: a.id, app: "Zoom", message: settings.consent.message,
+            posted: kind === "posted",
+            reason: kind === "posted" ? null : kind === "permission"
+              ? "Porridge needs Accessibility permission to post in the chat."
+              : "Zoom's chat box didn't appear.",
+            needs_permission: kind === "permission",
+          };
+          consentPosts[a.id] = post;
+          setTimeout(() => void emit("consent", post), 200);
+        }
         return null;
+      }
+      case "consent_status":
+        return consentPosts[a.id] ?? null;
       case "pause_recording":
         if (!live) throw "Nothing is recording";
         live.paused = a.paused;

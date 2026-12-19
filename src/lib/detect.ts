@@ -38,3 +38,24 @@ export const autoStop = {
 export function onAutoStop(handler: () => void): Promise<UnlistenFn> {
   return listen("autostop", () => handler());
 }
+
+/** How posting "this meeting is being transcribed" in the call's chat went. */
+export interface ConsentPost {
+  meeting_id: string;
+  /** "Zoom". */
+  app: string;
+  message: string;
+  posted: boolean;
+  /** Why it wasn't posted. */
+  reason: string | null;
+  /** Porridge isn't allowed to use Accessibility yet. */
+  needs_permission: boolean;
+}
+
+export const consent = {
+  status: (id: string) => invoke<ConsentPost | null>("consent_status", { id }),
+};
+
+export function onConsent(handler: (post: ConsentPost) => void): Promise<UnlistenFn> {
+  return listen<ConsentPost>("consent", (e) => handler(e.payload));
+}
