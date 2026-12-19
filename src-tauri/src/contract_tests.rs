@@ -18,6 +18,7 @@ const WRAPPERS: &[&str] = &[
     include_str!("../../src/lib/settings.ts"),
     include_str!("../../src/lib/recording.ts"),
     include_str!("../../src/lib/notes.ts"),
+    include_str!("../../src/lib/templates.ts"),
 ];
 
 /// `(command, argument names)` for each `invoke<…>("command", { a, b })`.
@@ -95,6 +96,10 @@ fn store_ts_matches_the_rust_commands() {
         "limit" => json!(10),
         "offset" => json!(0),
         "paused" => json!(true),
+        "template" => {
+            json!({ "id": "", "name": "Mine", "instructions": "Bullets", "built_in": false })
+        }
+        "templateId" => json!("standup"),
         "blocks" => json!([{ "text": "- a", "ai_generated": true, "sources": [] }]),
         other => panic!("store.ts sends `{other}`: add a sample value for it here"),
     };

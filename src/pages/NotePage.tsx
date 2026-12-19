@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { store, type Channel, type NoteBlock, type SourceRef, type TranscriptSegment } from "../lib/store";
 import { onLive, recording, type RecordingState } from "../lib/recording";
 import { notes as notesApi, onEnhance, stripTags } from "../lib/notes";
+import { GENERAL, templates as templatesApi, type Template } from "../lib/templates";
 
 interface Line {
   channel: Channel;
@@ -34,6 +35,8 @@ export function NotePage({ meetingId }: { meetingId: string }) {
   const [view, setView] = useState<"enhanced" | "mine">("mine");
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [highlight, setHighlight] = useState<Span | null>(null);
+  const [templateList, setTemplateList] = useState<Template[]>([]);
+  const [templateId, setTemplateId] = useState<string>(GENERAL);
 
   // Load the note, its saved transcript, and whether it's recording now.
   useEffect(() => {
@@ -43,6 +46,7 @@ export function NotePage({ meetingId }: { meetingId: string }) {
       setTitle(r.meeting.title);
       setNotes(r.raw_notes);
       setEnhanced(r.enhanced_notes);
+      setTemplateId(r.meeting.template_id ?? GENERAL);
       setEdited(r.enhanced_edited);
       if (r.enhanced_notes?.length) setView("enhanced");
     });
@@ -50,6 +54,7 @@ export function NotePage({ meetingId }: { meetingId: string }) {
       if (live)
         setLines(segs.map((s) => ({ channel: s.channel, text: s.text, start_ms: s.start_ms, end_ms: s.end_ms })));
     });
+    templatesApi.list().then((t) => live && setTemplateList(t), () => {});
     recording.status().then((s) => {
       if (live && s?.meeting_id === meetingId) setState(s.paused ? "paused" : "recording");
     });
@@ -156,6 +161,21 @@ export function NotePage({ meetingId }: { meetingId: string }) {
       await notesApi.enhance(meetingId);
     });
 
+  // Switching template rewrites existing notes in the new shape.
+  const chooseTemplate = (id: string) =>
+    run(async () => {
+      await templatesApi.setForNote(meetingId, id === GENERAL ? null : id);
+      setTemplateId(id);
+      if (enhanced && state === "stopped" && writing === null) {
+        if (edited) {
+          setView("enhanced");
+          setConfirmRegenerate(true);
+        } else {
+          await notesApi.enhance(meetingId);
+        }
+      }
+    });
+
   const editBlock = (i: number, text: string) => {
     if (!enhanced || enhanced[i].text === text) return;
     const next = enhanced.map((b, j) => (j === i ? { ...b, text } : b));
@@ -201,6 +221,20 @@ export function NotePage({ meetingId }: { meetingId: string }) {
       <div className="note__meta">
         <span className="chip">Today</span>
         <span className="chip">Me</span>
+        {templateList.length > 0 && (
+          <select
+            className="chip chip--select"
+            aria-label="Template"
+            value={templateId}
+            onChange={(e) => chooseTemplate(e.target.value)}
+          >
+            {templateList.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        )}
         {(enhanced || writing !== null) && (
           <div className="segmented" role="tablist" aria-label="Notes view">
             <button role="tab" aria-selected={view === "mine"} onClick={() => setView("mine")}>
@@ -244,6 +278,8 @@ export function NotePage({ meetingId }: { meetingId: string }) {
         notes !== null && (
           <Notepad
             initial={notes}
+            templates={templateList}
+            onPickTemplate={chooseTemplate}
             onSave={(text) => {
               setNotes(text);
               store.setRawNotes(meetingId, text);
@@ -344,9 +380,23 @@ function Bars({ levels, hearing, paused }: { levels: Record<Channel, number>; he
   );
 }
 
-function Notepad({ initial, onSave }: { initial: string; onSave: (text: string) => void }) {
+function Notepad({
+  initial,
+  onSave,
+  templates,
+  onPickTemplate,
+}: {
+  initial: string;
+  onSave: (text: string) => void;
+  templates: Template[];
+  onPickTemplate: (id: string) => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // "/" picker: the text typed after the slash, and the highlighted option.
+  const [slash, setSlash] = useState<string | null>(null);
+  const [active, setActive] = useState(0);
+  const [menuAt, setMenuAt] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   // Set once on mount; later saves don't reset the cursor.
   useEffect(() => {
     if (ref.current) {
@@ -359,19 +409,97 @@ function Notepad({ initial, onSave }: { initial: string; onSave: (text: string) 
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => ref.current && onSave(ref.current.innerText), 500);
   };
+  const beforeCaret = (): { node: Text; offset: number; text: string } | null => {
+    const sel = window.getSelection();
+    const node = sel?.anchorNode;
+    if (!sel || !node || node.nodeType !== Node.TEXT_NODE || !ref.current?.contains(node)) return null;
+    return { node: node as Text, offset: sel.anchorOffset, text: (node.textContent ?? "").slice(0, sel.anchorOffset) };
+  };
+  const updateSlash = () => {
+    const at = beforeCaret();
+    const m = at && /(?:^|\s)\/([\w-]*)$/.exec(at.text);
+    setSlash(m ? m[1] : null);
+    setActive(0);
+    // Open the menu just under the caret.
+    const sel = window.getSelection();
+    const wrap = ref.current?.parentElement;
+    if (m && sel?.rangeCount && wrap) {
+      const r = sel.getRangeAt(0).getBoundingClientRect();
+      const w = wrap.getBoundingClientRect();
+      setMenuAt({ top: r.bottom - w.top + 4, left: Math.max(0, r.left - w.left - 8) });
+    }
+  };
+  const matches = slash === null ? [] : templates.filter((t) => t.name.toLowerCase().includes(slash.toLowerCase()));
+  const pick = (t: Template) => {
+    const at = beforeCaret();
+    if (at && slash !== null) {
+      // Remove the "/query" that opened the picker.
+      const full = at.node.textContent ?? "";
+      const start = at.offset - slash.length - 1;
+      at.node.textContent = full.slice(0, start) + full.slice(at.offset);
+      const range = document.createRange();
+      range.setStart(at.node, start);
+      range.collapse(true);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+    }
+    setSlash(null);
+    save();
+    onPickTemplate(t.id);
+  };
   return (
-    <div
-      ref={ref}
-      className="notepad"
-      contentEditable
-      data-placeholder="Write notes…"
-      role="textbox"
-      aria-multiline="true"
-      aria-label="My notes"
-      suppressContentEditableWarning
-      onInput={save}
-      onBlur={() => ref.current && onSave(ref.current.innerText)}
-    />
+    <div className="notepad-wrap">
+      <div
+        ref={ref}
+        className="notepad"
+        contentEditable
+        data-placeholder="Write notes… (type / to pick a template)"
+        role="textbox"
+        aria-multiline="true"
+        aria-label="My notes"
+        suppressContentEditableWarning
+        onInput={() => {
+          save();
+          updateSlash();
+        }}
+        onKeyDown={(e) => {
+          if (slash === null || matches.length === 0) return;
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            setActive((a) => (a + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
+          } else if (e.key === "Enter" || e.key === "Tab") {
+            e.preventDefault();
+            pick(matches[Math.min(active, matches.length - 1)]);
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            setSlash(null);
+          }
+        }}
+        onBlur={() => {
+          setSlash(null);
+          if (ref.current) onSave(ref.current.innerText);
+        }}
+      />
+      {slash !== null && matches.length > 0 && (
+        <ul className="slashmenu" role="listbox" aria-label="Templates" style={menuAt}>
+          {matches.map((t, i) => (
+            <li
+              key={t.id}
+              role="option"
+              aria-selected={i === active}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(t);
+              }}
+            >
+              {t.name}
+              {!t.built_in && <span className="muted"> · custom</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
