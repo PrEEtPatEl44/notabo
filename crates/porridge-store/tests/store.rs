@@ -10,7 +10,7 @@ use porridge_core::{
 use porridge_store::{Store, StoreError};
 use uuid::Uuid;
 
-const LATEST: usize = 4;
+const LATEST: usize = 5;
 
 fn segment(id: MeetingId, channel: Channel, at: u64, text: &str) -> TranscriptSegment {
     TranscriptSegment {
@@ -450,11 +450,21 @@ fn chat_is_kept_per_meeting_in_order() {
     let b = store.create_meeting("b").unwrap();
     let cites = porridge_store::Cites::from([(2, (5_000, 7_000))]);
     store
-        .append_chat_exchange(a.id, "What did I miss?", "Pricing [T2]", &cites)
+        .append_chat_exchange(a.id, "What did I miss?", None, "Pricing [T2]", &cites)
         .unwrap();
     store
-        .append_chat_exchange(b.id, "other", "x", &Default::default())
+        .append_chat_exchange(
+            b.id,
+            "List every action item",
+            Some("/action-items"),
+            "x",
+            &Default::default(),
+        )
         .unwrap();
+    assert_eq!(
+        store.chat(b.id).unwrap()[0].label.as_deref(),
+        Some("/action-items")
+    );
     let chat = store.chat(a.id).unwrap();
     assert_eq!(
         chat.iter().map(|m| m.role.as_str()).collect::<Vec<_>>(),
@@ -464,6 +474,23 @@ fn chat_is_kept_per_meeting_in_order() {
     assert_eq!(chat[1].cites, cites, "citations stay pinned to their times");
     store.purge(a.id).unwrap();
     assert!(store.chat(a.id).unwrap().is_empty());
+}
+
+#[test]
+fn custom_recipes_round_trip_and_delete() {
+    let store = Store::open_in_memory().unwrap();
+    let r = porridge_core::Recipe {
+        id: "r1".into(),
+        slash_command: "standup-summary".into(),
+        name: "Standup summary".into(),
+        prompt: "Summarise".into(),
+        scope: porridge_core::RecipeScope::SingleMeeting,
+        built_in: false,
+    };
+    store.upsert_recipe(&r).unwrap();
+    assert_eq!(store.recipes().unwrap()[0].slash_command, "standup-summary");
+    store.delete_recipe("r1").unwrap();
+    assert!(store.recipes().unwrap().is_empty());
 }
 
 #[test]

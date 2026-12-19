@@ -8,6 +8,7 @@ import type { LiveEvent } from "../lib/recording";
 import type { Meeting, MeetingSummary, NoteBlock } from "../lib/store";
 import type { EnhanceEvent } from "../lib/notes";
 import type { ChatEvent, ChatMessage } from "../lib/chat";
+import type { Recipe } from "../lib/recipes";
 import type { ConnectionReport, Settings } from "../lib/settings";
 
 const meetings: (Meeting & {
@@ -26,13 +27,36 @@ const transcripts: Record<string, { channel: "mic" | "system"; text: string; sta
 
 const chats: Record<string, ChatMessage[]> = {};
 const spansOf = (id: string): [number, number][] => (transcripts[id] ?? []).map((l) => [l.start_ms, l.start_ms + 300]);
-function ask(id: string, question: string): Promise<ChatMessage> {
+// Mirrors porridge_core::recipes::built_in (commands and scopes matter here).
+const BUILT_IN_RECIPES: Recipe[] = [
+  ["follow-up-email", "Follow-up email", "single_meeting"],
+  ["action-items", "Action items", "single_meeting"],
+  ["decisions", "Decisions", "single_meeting"],
+  ["coach", "Sales call coaching", "single_meeting"],
+  ["weekly-recap", "Weekly recap", "multi_meeting"],
+  ["objections", "Objections raised", "multi_meeting"],
+].map(([cmd, name, scope]) => ({
+  id: `builtin-${cmd}`,
+  slash_command: cmd,
+  name,
+  prompt: `${name} prompt`,
+  scope: scope as Recipe["scope"],
+  built_in: true,
+}));
+let customRecipes: Recipe[] = [];
+
+function ask(id: string, question: string, recipe: string | null = null): Promise<ChatMessage> {
+  if (recipe && ![...BUILT_IN_RECIPES, ...customRecipes].some((r) => r.slash_command === recipe))
+    return Promise.reject(`There's no /${recipe} recipe`);
+  const label = recipe ? `/${recipe}${question ? ` ${question}` : ""}` : null;
   const fire = (e: ChatEvent) => void emit("chat", e);
   const now = () => new Date().toISOString();
   chats[id] ??= [];
   fire({ type: "started", meeting_id: id, spans: spansOf(id) });
   const n = (transcripts[id] ?? []).length;
-  const answer = n
+  const answer = recipe === "action-items"
+    ? `- [ ] Me: send the pricing sheet [T${n}]`
+    : n
     ? `They want to look at the renewal [T1] and you said pricing is your main question [T${n}].`
     : "Nothing has been said yet.";
   const parts = answer.match(/.{1,16}/gs) ?? [];
@@ -43,7 +67,7 @@ function ask(id: string, question: string): Promise<ChatMessage> {
       const spans = spansOf(id);
       const cites = Object.fromEntries([1, n].filter((k) => spans[k - 1]).map((k) => [String(k), spans[k - 1]]));
       const message: ChatMessage = { role: "assistant", content: answer, cites, created_at: now() };
-      chats[id].push({ role: "user", content: question, cites: {}, created_at: now() }, message);
+      chats[id].push({ role: "user", content: recipe ? `${recipe} prompt` : question, label, cites: {}, created_at: now() }, message);
       fire({ type: "done", meeting_id: id, message });
       resolve(message);
     }, 30 * (parts.length + 2));
@@ -213,7 +237,9 @@ export function install() {
         return null;
       case "stop_recording": {
         const id = stopScript();
-        void enhance(id);
+        const m = meetings.find((x) => x.id === id);
+        // Like stop_and_enhance: edited notes aren't regenerated without asking.
+        if (!(m?.enhanced && m.enhanced_edited)) void enhance(id);
         return null;
       }
       case "list_templates":
@@ -239,7 +265,23 @@ export function install() {
       case "get_chat":
         return chats[a.id] ?? [];
       case "ask_meeting":
-        return ask(a.id, a.question);
+        return ask(a.id, a.question, a.recipeCommand);
+      case "list_recipes":
+        return [...BUILT_IN_RECIPES, ...[...customRecipes].sort((x, y) => x.slash_command.localeCompare(y.slash_command))];
+      case "save_recipe": {
+        const r = a.recipe as Recipe;
+        const cmd = r.slash_command.trim().replace(/^\//, "").toLowerCase().replace(/[ _]/g, "-");
+        if (!r.name.trim() || !r.prompt.trim()) throw "A recipe needs a name and a prompt";
+        if (!/^[a-z0-9-]+$/.test(cmd)) throw "The command can use only letters, numbers and dashes, like /follow-up";
+        if (BUILT_IN_RECIPES.some((b) => b.slash_command === cmd)) throw `/${cmd} is a built-in recipe; pick another command`;
+        if (customRecipes.some((c) => c.slash_command === cmd && c.id !== r.id)) throw `You already have a /${cmd} recipe`;
+        const saved = { ...r, slash_command: cmd, id: r.id || crypto.randomUUID(), built_in: false };
+        customRecipes = [...customRecipes.filter((x) => x.id !== saved.id), saved];
+        return saved;
+      }
+      case "delete_recipe":
+        customRecipes = customRecipes.filter((x) => x.id !== a.id);
+        return null;
       case "save_enhanced_notes": {
         const m = meetings.find((x) => x.id === a.id);
         if (m) {

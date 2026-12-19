@@ -27,6 +27,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0002_settings.sql"),
     include_str!("../migrations/0003_enhanced_edited.sql"),
     include_str!("../migrations/0004_chat.sql"),
+    include_str!("../migrations/0005_chat_label.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -80,6 +81,8 @@ pub struct ChatMessage {
     /// `user` or `assistant`.
     pub role: String,
     pub content: String,
+    /// Shown instead of `content` (a recipe run: `/action-items`).
+    pub label: Option<String>,
     pub cites: Cites,
     pub created_at: DateTime<Utc>,
 }
@@ -357,10 +360,13 @@ impl Store {
 
     /// Saves a question and its answer together (so a failed answer leaves
     /// no dangling question), returning the saved answer.
+    /// `label` is what the chat shows for the question instead of its text
+    /// (a recipe run shows `/action-items`, not the whole prompt).
     pub fn append_chat_exchange(
         &self,
         meeting: MeetingId,
         question: &str,
+        label: Option<&str>,
         answer: &str,
         cites: &Cites,
     ) -> Result<ChatMessage> {
@@ -368,20 +374,21 @@ impl Store {
         let cites_json =
             serde_json::to_string(cites).map_err(|e| StoreError::Invalid(e.to_string()))?;
         let tx = self.conn.unchecked_transaction()?;
-        for (role, content, cites) in [
-            ("user", question, "{}"),
-            ("assistant", answer, cites_json.as_str()),
+        for (role, content, label, cites) in [
+            ("user", question, label, "{}"),
+            ("assistant", answer, None, cites_json.as_str()),
         ] {
             tx.execute(
-                "INSERT INTO chat_messages (meeting_id, role, content, cites, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![meeting.to_string(), role, content, cites, ts(now)],
+                "INSERT INTO chat_messages (meeting_id, role, content, label, cites, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![meeting.to_string(), role, content, label, cites, ts(now)],
             )?;
         }
         tx.commit()?;
         Ok(ChatMessage {
             role: "assistant".into(),
             content: answer.into(),
+            label: None,
             cites: cites.clone(),
             created_at: now,
         })
@@ -390,7 +397,7 @@ impl Store {
     /// A meeting's chat, oldest first.
     pub fn chat(&self, meeting: MeetingId) -> Result<Vec<ChatMessage>> {
         let mut stmt = self.conn.prepare(
-            "SELECT role, content, cites, created_at FROM chat_messages
+            "SELECT role, content, cites, created_at, label FROM chat_messages
              WHERE meeting_id = ?1 ORDER BY id",
         )?;
         let rows = stmt.query_map([meeting.to_string()], |r| {
@@ -399,13 +406,15 @@ impl Store {
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
             ))
         })?;
         rows.map(|row| {
-            let (role, content, cites, created_at) = row?;
+            let (role, content, cites, created_at, label) = row?;
             Ok(ChatMessage {
                 role,
                 content,
+                label,
                 cites: serde_json::from_str(&cites).unwrap_or_default(),
                 created_at: parse_ts(&created_at)?,
             })
@@ -587,6 +596,12 @@ impl Store {
                 r.built_in
             ],
         )?;
+        Ok(())
+    }
+
+    pub fn delete_recipe(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM recipes WHERE id = ?1", [id])?;
         Ok(())
     }
 

@@ -447,6 +447,15 @@ pub async fn stop_recording<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Resu
 /// the background. Discard and failed sessions don't come through here.
 pub async fn stop_and_enhance<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<()> {
     let id = stop_session(app).await?;
+    // Never replace notes the user edited without asking: the note offers
+    // "Regenerate anyway" instead.
+    let edited = app
+        .state::<Db>()
+        .run(|s| s.get_meeting(id))?
+        .is_some_and(|r| r.enhanced_edited && r.enhanced_notes.is_some());
+    if edited {
+        return Ok(());
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let _ = enhance(&app, id).await;
@@ -697,16 +706,48 @@ pub async fn ask_meeting<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     id: MeetingId,
     question: String,
+    recipe_command: Option<String>,
 ) -> Result<porridge_store::ChatMessage> {
     use tauri::Emitter;
     let question = question.trim().to_string();
-    if question.is_empty() {
-        return Err("Ask a question first".into());
-    }
+    // A recipe run: the model gets the recipe's prompt (plus anything typed
+    // after the command); the chat shows "/command …".
+    let (question, label) = match recipe_command
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+    {
+        Some(cmd) => {
+            let cmd = porridge_core::recipes::normalize_command(cmd).unwrap_or_default();
+            let db = app.state::<Db>();
+            let r = all_recipes(&db)?
+                .into_iter()
+                .find(|r| r.slash_command == cmd)
+                .ok_or_else(|| format!("There's no /{cmd} recipe"))?;
+            if r.scope != porridge_core::RecipeScope::SingleMeeting {
+                return Err(format!(
+                    "/{cmd} runs across meetings; it isn't available in a note yet"
+                ));
+            }
+            let label = if question.is_empty() {
+                format!("/{cmd}")
+            } else {
+                format!("/{cmd} {question}")
+            };
+            let prompt = if question.is_empty() {
+                r.prompt
+            } else {
+                format!("{}\n\nAlso: {question}", r.prompt)
+            };
+            (prompt, Some(label))
+        }
+        None if question.is_empty() => return Err("Ask a question first".into()),
+        None => (question, None),
+    };
     let emit = |e: ChatEvent| {
         let _ = app.emit("chat", e);
     };
-    let result = answer(&app, id, &question, &emit).await;
+    let result = answer(&app, id, &question, label.as_deref(), &emit).await;
     match &result {
         Ok(message) => emit(ChatEvent::Done {
             meeting_id: id,
@@ -724,6 +765,7 @@ async fn answer<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     id: MeetingId,
     question: &str,
+    label: Option<&str>,
     emit: &impl Fn(ChatEvent),
 ) -> Result<porridge_store::ChatMessage> {
     use porridge_llm::chat::{Input, prompt};
@@ -781,5 +823,70 @@ async fn answer<R: tauri::Runtime>(
     }
     let answer = text.trim();
     let cites = porridge_llm::chat::cited(answer, &spans);
-    db.run(|s| s.append_chat_exchange(id, question, answer, &cites))
+    db.run(|s| s.append_chat_exchange(id, question, label, answer, &cites))
+}
+
+// ---------- recipes ----------
+
+/// Built-in recipes first (in menu order), then custom ones by command.
+fn all_recipes(db: &Db) -> Result<Vec<porridge_core::Recipe>> {
+    let mut all = porridge_core::recipes::built_in();
+    all.extend(db.run(|s| s.recipes())?);
+    Ok(all)
+}
+
+#[tauri::command]
+pub fn list_recipes(db: State<'_, Db>) -> Result<Vec<porridge_core::Recipe>> {
+    all_recipes(&db)
+}
+
+/// Creates (empty `id`) or updates a custom recipe. Built-ins can't be changed.
+#[tauri::command]
+pub fn save_recipe(
+    db: State<'_, Db>,
+    recipe: porridge_core::Recipe,
+) -> Result<porridge_core::Recipe> {
+    use porridge_core::recipes::{is_built_in_command, is_built_in_id, normalize_command};
+    if is_built_in_id(&recipe.id) {
+        return Err("Built-in recipes can't be changed; duplicate one instead".into());
+    }
+    let name = recipe.name.trim();
+    let prompt = recipe.prompt.trim();
+    if name.is_empty() || prompt.is_empty() {
+        return Err("A recipe needs a name and a prompt".into());
+    }
+    let cmd = normalize_command(&recipe.slash_command)
+        .ok_or("The command can use only letters, numbers and dashes, like /follow-up")?;
+    if is_built_in_command(&cmd) {
+        return Err(format!("/{cmd} is a built-in recipe; pick another command"));
+    }
+    if db
+        .run(|s| s.recipes())?
+        .iter()
+        .any(|r| r.slash_command == cmd && r.id != recipe.id)
+    {
+        return Err(format!("You already have a /{cmd} recipe"));
+    }
+    let r = porridge_core::Recipe {
+        id: if recipe.id.is_empty() {
+            MeetingId::now_v7().to_string()
+        } else {
+            recipe.id
+        },
+        slash_command: cmd,
+        name: name.into(),
+        prompt: prompt.into(),
+        scope: recipe.scope,
+        built_in: false,
+    };
+    with(&db, |s| s.upsert_recipe(&r))?;
+    Ok(r)
+}
+
+#[tauri::command]
+pub fn delete_recipe(db: State<'_, Db>, id: String) -> Result<()> {
+    if porridge_core::recipes::is_built_in_id(&id) {
+        return Err("Built-in recipes can't be deleted".into());
+    }
+    with(&db, |s| s.delete_recipe(&id))
 }

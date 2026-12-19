@@ -192,6 +192,117 @@ test("chat: ask during the call, citations open the transcript, history is kept"
   await expect(page.getByRole("log", { name: "Chat" }).locator(".chat__q")).toHaveCount(2);
 });
 
+test("recipes: run with / in chat, add the answer to notes, manage my own", async ({ page }) => {
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await page.goto("/");
+  await nav.getByRole("button", { name: "Recipes", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Built-in" }).getByText("/follow-up-email")).toBeVisible();
+  // Built-in commands can't be reused; then save my own.
+  await page.getByRole("button", { name: "New recipe" }).click();
+  const editor = page.getByRole("region", { name: "Recipe editor" });
+  await editor.getByRole("textbox", { name: "Name" }).fill("Risks");
+  await editor.getByRole("textbox", { name: "Command" }).fill("/coach");
+  await editor.getByRole("textbox", { name: "Prompt" }).fill("List the risks raised");
+  await editor.getByRole("button", { name: "Save recipe" }).click();
+  await expect(page.getByRole("alert")).toContainText("built-in");
+  await editor.getByRole("textbox", { name: "Command" }).fill("/Risks");
+  await editor.getByRole("button", { name: "Save recipe" }).click();
+  await expect(page.getByRole("region", { name: "My recipes" }).getByText("/risks")).toBeVisible();
+
+  // Run one on a meeting from the chat's / menu.
+  await nav.getByRole("button", { name: "Home", exact: true }).click();
+  await page.getByRole("button", { name: "New note" }).click();
+  await page.getByRole("textbox", { name: "Note title" }).fill("Recipe test");
+  await page.getByRole("textbox", { name: "Note title" }).blur();
+  await page.getByRole("button", { name: "Start transcribing" }).click();
+  await expect(page.getByText("pricing is my main question.")).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByLabel("Enhanced notes").getByText("Reviewed the renewal")).toBeVisible();
+
+  const ask = page.getByRole("textbox", { name: "Ask anything" });
+  await ask.fill("/act");
+  const menu = page.getByRole("listbox", { name: "Recipes" });
+  await expect(menu.getByRole("option")).toHaveText([/action-items/]);
+  await expect(menu).not.toContainText("weekly-recap"); // multi-meeting ones aren't offered here
+  await page.keyboard.press("Enter");
+  const log = page.getByRole("log", { name: "Chat" });
+  await expect(log.locator(".chat__q")).toHaveText("/action-items");
+  await expect(log.getByText("send the pricing sheet")).toBeVisible();
+
+  // Enhanced notes exist after Stop, so the answer goes there with its source.
+  await log.getByRole("button", { name: "Add to notes" }).click();
+  const notes = page.getByLabel("Enhanced notes");
+  const added = notes.locator(".nb", { hasText: "Me: send the pricing sheet" });
+  await expect(added).toBeVisible();
+  await expect(added.getByRole("button", { name: /source/i })).toBeVisible(); // its transcript citation came along
+
+  // Reopening shows the recipe label, not the prompt, and the added line.
+  await page.getByRole("button", { name: "Back to Home" }).click();
+  await page.getByRole("button", { name: /^Recipe test/ }).click();
+  await expect(page.getByLabel("Enhanced notes").getByText("send the pricing sheet")).toBeVisible();
+  await page.getByRole("textbox", { name: "Ask anything" }).click();
+  await expect(page.getByRole("log", { name: "Chat" }).locator(".chat__q")).toHaveText("/action-items");
+});
+
+test("recipes: resuming and stopping doesn't regenerate over notes I added to", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New note" }).click();
+  await page.getByRole("button", { name: "Start transcribing" }).click();
+  await expect(page.getByText("pricing is my main question.")).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  const notes = page.getByLabel("Enhanced notes");
+  await expect(notes.getByText("Reviewed the renewal")).toBeVisible();
+
+  await page.getByRole("textbox", { name: "Ask anything" }).fill("/action-items");
+  await page.keyboard.press("Enter");
+  const log = page.getByRole("log", { name: "Chat" });
+  await log.getByRole("button", { name: "Add to notes" }).click();
+  await expect(notes.getByText("Me: send the pricing sheet")).toBeVisible();
+
+  // Resume, then Stop: the added line stays, and regenerating is offered instead.
+  await page.getByRole("button", { name: "Start transcribing" }).click(); // shows "Resume"
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByRole("button", { name: "Regenerate anyway" })).toBeVisible();
+  await page.waitForTimeout(800); // longer than the mock's notes stream
+  await expect(notes.getByText("Me: send the pricing sheet")).toBeVisible();
+});
+
+test("recipes: an answer added during the call survives typing in my notes", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New note" }).click();
+  await page.getByRole("textbox", { name: "Note title" }).fill("Live add");
+  await page.getByRole("textbox", { name: "Note title" }).blur();
+  await page.getByRole("button", { name: "Start transcribing" }).click();
+  await expect(page.getByText("pricing is my main question.")).toBeVisible();
+  const pad = page.getByRole("textbox", { name: "My notes" });
+  await pad.click();
+  await page.keyboard.type("my own line");
+
+  await page.getByRole("textbox", { name: "Ask anything" }).fill("/action-items");
+  await page.keyboard.press("Enter");
+  const log = page.getByRole("log", { name: "Chat" });
+  await expect(log.getByText("send the pricing sheet")).toBeVisible();
+  // No enhanced notes yet (still recording), so it goes into my notes.
+  await log.getByRole("button", { name: "Add to notes" }).click();
+  await expect(pad).toContainText("my own line");
+  await expect(pad).toContainText("- [ ] Me: send the pricing sheet");
+
+  // Keep typing: the added text must not be saved over.
+  await pad.click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type(" and more");
+  await pad.blur();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await page.getByRole("button", { name: "Back to Home" }).click();
+  await page.getByRole("button", { name: /^Live add/ }).click();
+  await page.getByRole("tab", { name: "My notes" }).click();
+  const reopened = page.getByRole("textbox", { name: "My notes" });
+  await expect(reopened).toContainText("my own line");
+  await expect(reopened).toContainText("send the pricing sheet");
+  await expect(reopened).toContainText("and more");
+});
+
 test("started by mistake: discard moves the note to the trash", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "New note" }).click();
