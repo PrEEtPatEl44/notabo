@@ -665,7 +665,7 @@ pub fn set_note_template(
 #[derive(Serialize, Clone)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ChatEvent {
-    /// `spans[i]` is the time span `[T{i+1}]` refers to.
+    /// `spans[i]` is the time span `[T{i+1}]` refers to while this answer streams.
     Started {
         meeting_id: MeetingId,
         spans: Vec<(u64, u64)>,
@@ -684,20 +684,10 @@ pub enum ChatEvent {
     },
 }
 
-#[derive(Serialize)]
-pub struct ChatView {
-    pub messages: Vec<porridge_store::ChatMessage>,
-    /// Time span of each `[T#]` citation, as of now.
-    pub spans: Vec<(u64, u64)>,
-}
-
-/// The meeting's chat so far.
+/// The meeting's chat so far; each answer carries its own pinned citations.
 #[tauri::command]
-pub fn get_chat(db: State<'_, Db>, id: MeetingId) -> Result<ChatView> {
-    let messages = with(&db, |s| s.chat(id))?;
-    let transcript = with(&db, |s| s.transcript(id))?;
-    let (_, spans) = porridge_llm::enhance::number_transcript(&transcript);
-    Ok(ChatView { messages, spans })
+pub fn get_chat(db: State<'_, Db>, id: MeetingId) -> Result<Vec<porridge_store::ChatMessage>> {
+    with(&db, |s| s.chat(id))
 }
 
 /// Answers a question about the meeting (live or finished), streaming
@@ -769,10 +759,9 @@ async fn answer<R: tauri::Runtime>(
         question,
         live,
     });
-    db.run(|s| s.append_chat(id, "user", question))?;
     emit(ChatEvent::Started {
         meeting_id: id,
-        spans,
+        spans: spans.clone(),
     });
     let mut rx = porridge_llm::Client::new(&url, token)
         .stream_chat(&settings.ai.chat_model, &messages)
@@ -790,5 +779,7 @@ async fn answer<R: tauri::Runtime>(
     if text.trim().is_empty() {
         return Err("The AI model returned an empty answer; try again".into());
     }
-    db.run(|s| s.append_chat(id, "assistant", text.trim()))
+    let answer = text.trim();
+    let cites = porridge_llm::chat::cited(answer, &spans);
+    db.run(|s| s.append_chat_exchange(id, question, answer, &cites))
 }

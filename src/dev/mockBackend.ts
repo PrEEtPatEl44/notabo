@@ -29,7 +29,7 @@ const spansOf = (id: string): [number, number][] => (transcripts[id] ?? []).map(
 function ask(id: string, question: string): Promise<ChatMessage> {
   const fire = (e: ChatEvent) => void emit("chat", e);
   const now = () => new Date().toISOString();
-  (chats[id] ??= []).push({ role: "user", content: question, created_at: now() });
+  chats[id] ??= [];
   fire({ type: "started", meeting_id: id, spans: spansOf(id) });
   const n = (transcripts[id] ?? []).length;
   const answer = n
@@ -39,8 +39,11 @@ function ask(id: string, question: string): Promise<ChatMessage> {
   return new Promise((resolve) => {
     parts.forEach((text, i) => setTimeout(() => fire({ type: "delta", meeting_id: id, text }), 30 * (i + 1)));
     setTimeout(() => {
-      const message: ChatMessage = { role: "assistant", content: answer, created_at: now() };
-      chats[id].push(message);
+      // Pinned at answer time, as the real command does.
+      const spans = spansOf(id);
+      const cites = Object.fromEntries([1, n].filter((k) => spans[k - 1]).map((k) => [String(k), spans[k - 1]]));
+      const message: ChatMessage = { role: "assistant", content: answer, cites, created_at: now() };
+      chats[id].push({ role: "user", content: question, cites: {}, created_at: now() }, message);
       fire({ type: "done", meeting_id: id, message });
       resolve(message);
     }, 30 * (parts.length + 2));
@@ -234,7 +237,7 @@ export function install() {
       case "enhance_notes":
         return enhance(a.id);
       case "get_chat":
-        return { messages: chats[a.id] ?? [], spans: spansOf(a.id) };
+        return chats[a.id] ?? [];
       case "ask_meeting":
         return ask(a.id, a.question);
       case "save_enhanced_notes": {
