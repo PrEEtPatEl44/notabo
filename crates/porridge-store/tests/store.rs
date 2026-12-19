@@ -448,17 +448,20 @@ fn chat_is_kept_per_meeting_in_order() {
     let store = Store::open_in_memory().unwrap();
     let a = store.create_meeting("a").unwrap();
     let b = store.create_meeting("b").unwrap();
-    store.append_chat(a.id, "user", "What did I miss?").unwrap();
+    let cites = porridge_store::Cites::from([(2, (5_000, 7_000))]);
     store
-        .append_chat(a.id, "assistant", "Pricing [T2]")
+        .append_chat_exchange(a.id, "What did I miss?", "Pricing [T2]", &cites)
         .unwrap();
-    store.append_chat(b.id, "user", "other").unwrap();
+    store
+        .append_chat_exchange(b.id, "other", "x", &Default::default())
+        .unwrap();
     let chat = store.chat(a.id).unwrap();
     assert_eq!(
         chat.iter().map(|m| m.role.as_str()).collect::<Vec<_>>(),
         ["user", "assistant"]
     );
     assert_eq!(chat[1].content, "Pricing [T2]");
+    assert_eq!(chat[1].cites, cites, "citations stay pinned to their times");
     store.purge(a.id).unwrap();
     assert!(store.chat(a.id).unwrap().is_empty());
 }
