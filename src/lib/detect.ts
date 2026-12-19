@@ -22,3 +22,19 @@ export function onOpenNote(handler: (id: string) => void): Promise<UnlistenFn> {
 export function onDetected(handler: () => void): Promise<UnlistenFn> {
   return listen("detected", () => handler());
 }
+
+export interface AutoStopCountdown {
+  /** "Zoom call ended", "Nothing heard for 15 minutes". */
+  message: string;
+  remaining_ms: number;
+}
+
+export const autoStop = {
+  countdown: () => invoke<AutoStopCountdown | null>("auto_stop_countdown"),
+  keep: () => invoke<void>("keep_recording"),
+};
+
+/** The countdown started again (the window was already open). */
+export function onAutoStop(handler: () => void): Promise<UnlistenFn> {
+  return listen("autostop", () => handler());
+}

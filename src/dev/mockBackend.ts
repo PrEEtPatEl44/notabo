@@ -298,6 +298,9 @@ export function install() {
       }
       case "detected_meeting":
         return { label: "Zoom" };
+      case "auto_stop_countdown":
+        return { message: "Zoom call ended", remaining_ms: 15000 };
+      case "keep_recording":
       case "take_notes_for_detected":
       case "dismiss_detected":
         ((window as any).__detectCalls ??= []).push(cmd);
