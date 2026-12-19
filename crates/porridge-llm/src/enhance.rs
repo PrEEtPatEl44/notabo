@@ -33,7 +33,6 @@ pub struct Index {
 }
 
 pub fn prompt(input: &Input) -> (Vec<Message>, Index) {
-    let transcript = echo::drop_echoes(input.transcript.to_vec());
     let raw_notes: Vec<String> = input
         .raw_notes
         .lines()
@@ -50,20 +49,8 @@ pub fn prompt(input: &Input) -> (Vec<Message>, Index) {
         body.push_str(&format!("N{} {}\n", i + 1, l));
     }
     body.push_str("\n## Transcript\n");
-    if transcript.is_empty() {
-        body.push_str("(none)\n");
-    }
-    for (i, s) in transcript.iter().enumerate() {
-        let who = match s.channel {
-            Channel::Mic => "Me".to_string(),
-            Channel::System => s
-                .speaker
-                .as_ref()
-                .map(|sp| format!("Them ({sp})"))
-                .unwrap_or_else(|| "Them".into()),
-        };
-        body.push_str(&format!("T{} {}: {}\n", i + 1, who, s.text.trim()));
-    }
+    let (lines, spans) = number_transcript(input.transcript);
+    body.push_str(&lines);
 
     let template = input
         .template
@@ -79,10 +66,36 @@ with legal [N3]`. Cite only line ids that exist. Headings get no tags.\n\n\
 Structure: {template}"
     );
     let index = Index {
-        transcript: transcript.iter().map(|s| (s.start_ms, s.end_ms)).collect(),
+        transcript: spans,
         raw_notes,
     };
     (vec![Message::system(system), Message::user(body)], index)
+}
+
+/// The transcript as numbered `T#` lines (speaker echo dropped), and the
+/// time span of each line. Chat uses the same numbering, so `[T#]` means the
+/// same thing everywhere.
+pub fn number_transcript(transcript: &[TranscriptSegment]) -> (String, Vec<(u64, u64)>) {
+    let transcript = echo::drop_echoes(transcript.to_vec());
+    if transcript.is_empty() {
+        return ("(none)\n".into(), Vec::new());
+    }
+    let mut out = String::new();
+    for (i, s) in transcript.iter().enumerate() {
+        let who = match s.channel {
+            Channel::Mic => "Me".to_string(),
+            Channel::System => s
+                .speaker
+                .as_ref()
+                .map(|sp| format!("Them ({sp})"))
+                .unwrap_or_else(|| "Them".into()),
+        };
+        out.push_str(&format!("T{} {}: {}\n", i + 1, who, s.text.trim()));
+    }
+    (
+        out,
+        transcript.iter().map(|s| (s.start_ms, s.end_ms)).collect(),
+    )
 }
 
 /// Parses the model's full answer into note blocks with checked sources.
