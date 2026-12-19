@@ -1,0 +1,44 @@
+# Testing
+
+## What runs on every PR (CI)
+
+| Check | Covers |
+|---|---|
+| `cargo test --workspace --exclude porridge` | store, LLM prompts and citations, MCP server over stdio, `porridge-detect` (classifying apps, the call tracker, the Meet AppleScript and URL check, the sleep clock) |
+| `cargo test -p porridge` | settings, the TS ↔ Rust command contract, auto-stop (`autostop.rs`), and the **detection timelines** in `brain.rs`: a call prompts, ends, counts down and stops, second by second |
+| `pnpm test:ui --project=webkit` | the UI against a mock backend, including the Meeting detected and Stopping soon windows and recipes |
+
+## What can't run in CI
+
+Hosted macOS runners have no microphone, no Zoom, and can't grant macOS permissions. So real calls are checked on your Mac:
+
+```sh
+scripts/live-check.sh            # unit checks, the mic, then a solo Zoom and Meet call
+scripts/live-check.sh --no-calls # just the parts that need no call
+```
+
+## Before merging detection, auto-stop or recipe changes
+
+Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). Use calls with only yourself in them.
+
+**Detection**
+- [ ] Solo Zoom meeting, unmuted: "Meeting detected · Zoom" appears top right within ~6 s.
+- [ ] Instant Google Meet in Chrome: "Meeting detected · Google Meet" appears (first time: macOS asks to let the app control Chrome).
+- [ ] Take notes opens a recording note; Dismiss closes the prompt.
+- [ ] Settings › Zoom off: no prompt for Zoom, but auto-stop still works on a note you started yourself.
+
+**Auto-stop**
+- [ ] End the call: "Call ended · Stopping in 15 s" appears ~10 s later; letting it run out stops the note and writes AI notes.
+- [ ] Keep recording cancels it and the note keeps recording.
+- [ ] Muted for 20 s mid-call: no countdown.
+- [ ] Close the lid while recording, reopen: the note has stopped.
+- [ ] Auto-stop switch off: nothing stops by itself.
+
+**Recipes**
+- [ ] In a note's chat, `/action-items` answers with a checklist and citations.
+- [ ] Copy and Add to notes work on the answer.
+- [ ] A custom recipe can be created, used and deleted.
+
+**Shortcuts for trying things without a call (dev builds only)**
+- `PORRIDGE_FAKE_CALL=zoom`: pretends Zoom is on a call for the first minute.
+- `PORRIDGE_SILENCE_SECS=30`: the silence stop after 30 s instead of 15 min.
