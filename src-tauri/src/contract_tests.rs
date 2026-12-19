@@ -21,6 +21,7 @@ const WRAPPERS: &[&str] = &[
     include_str!("../../src/lib/templates.ts"),
     include_str!("../../src/lib/chat.ts"),
     include_str!("../../src/lib/recipes.ts"),
+    include_str!("../../src/lib/detect.ts"),
 ];
 
 /// `(command, argument names)` for each `invoke<…>("command", { a, b })`.
@@ -53,6 +54,7 @@ fn app() -> (tauri::App<MockRuntime>, WebviewWindow<MockRuntime>) {
         .manage::<super::secrets::Secrets>(Box::new(super::secrets::Memory::default()))
         .manage(super::commands::DevEnv::default())
         .manage(super::commands::Recorder::default())
+        .manage(super::detect::Detected::default())
         .build(mock_context(noop_assets()))
         .unwrap();
     let webview = WebviewWindowBuilder::new(&app, "main", Default::default())
@@ -124,7 +126,7 @@ fn store_ts_matches_the_rust_commands() {
         // must fail with a readable message rather than a missing command.
         if let Some(expect) = match cmd.as_str() {
             "start_recording" => Some("server"),
-            "enhance_notes" | "ask_meeting" => Some("server"),
+            "enhance_notes" | "ask_meeting" | "take_notes_for_detected" => Some("server"),
             "pause_recording" | "stop_recording" | "discard_recording" => {
                 Some("Nothing is recording")
             }

@@ -3461,6 +3461,7 @@ dependencies = [
  "getrandom 0.4.4",
  "porridge-audio",
  "porridge-core",
+ "porridge-detect",
  "porridge-llm",
  "porridge-store",
  "porridge-stt",
@@ -3496,6 +3497,16 @@ dependencies = [
  "chrono",
  "serde",
  "uuid",
+]
+
+[[package]]
+name = "porridge-detect"
+version = "0.1.0"
+dependencies = [
+ "cidre",
+ "cpal",
+ "libc",
+ "serde",
 ]
 
 [[package]]

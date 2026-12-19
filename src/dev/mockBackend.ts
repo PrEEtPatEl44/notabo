@@ -147,7 +147,7 @@ let settings: Settings = {
   transcription: { provider: "deepgram", model: "nova-3", language: "en", keep_recordings: false },
   ai: { notes_model: "openai/gpt-6-sol", chat_model: "openai/gpt-6-sol" },
   consent: { enabled: true, message: "I'm using Porridge to transcribe this meeting and take notes." },
-  detection: { detect_meetings: true, auto_stop: true },
+  detection: { detect_meetings: true, zoom: true, meet: true, auto_stop: true },
 };
 let deviceToken: string | null = null;
 let signedInEmail: string | null = null;
@@ -296,6 +296,12 @@ export function install() {
         if (m) m.deleted_at = new Date().toISOString();
         return null;
       }
+      case "detected_meeting":
+        return { label: "Zoom" };
+      case "take_notes_for_detected":
+      case "dismiss_detected":
+        ((window as any).__detectCalls ??= []).push(cmd);
+        return null;
       case "recording_status":
         return live ? { meeting_id: live.id, paused: live.paused, elapsed_secs: 1 } : null;
       case "list_meetings":

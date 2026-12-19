@@ -51,7 +51,7 @@ pub struct DevEnv {
     pub device_token: Option<String>,
 }
 
-type Result<T> = std::result::Result<T, String>;
+pub type Result<T> = std::result::Result<T, String>;
 
 fn with<T>(db: &State<'_, Db>, f: impl FnOnce(&Store) -> porridge_store::Result<T>) -> Result<T> {
     db.run(f)

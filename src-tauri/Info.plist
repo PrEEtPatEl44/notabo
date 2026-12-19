@@ -6,5 +6,7 @@
 	<string>Porridge transcribes what you say in meetings. Audio stays on your Mac except while it is being transcribed.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Porridge records your computer's audio during calls so it can transcribe the other people, without adding a bot to the meeting.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Porridge asks your browser whether a Google Meet call is open, so it can offer to take notes. It only learns yes or no, never your other tabs.</string>
 </dict>
 </plist>

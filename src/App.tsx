@@ -8,6 +8,7 @@ import { RecipesPage } from "./pages/RecipesPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { settingsApi, type AppStatus } from "./lib/settings";
 import { store } from "./lib/store";
+import { onOpenNote } from "./lib/detect";
 
 export default function App() {
   const [route, setRoute] = useState<Route>("home");
@@ -28,6 +29,16 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [openSearch]);
+  // "Take notes" on a detected call opens its note here.
+  useEffect(() => {
+    const unlisten = onOpenNote((id) => {
+      setNoteId(id);
+      setRoute("note");
+    });
+    return () => {
+      void unlisten.then((f) => f());
+    };
+  }, []);
   // The note page is full width, like Granola: no sidebar, a back pill to Home.
   const focus = route === "note";
   const [status, setStatus] = useState<AppStatus | null>(null);
