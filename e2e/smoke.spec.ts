@@ -423,8 +423,10 @@ test("consent: the note says the message was posted in Zoom chat", async ({ page
   await expect(notice).toHaveCount(0);
 });
 
-test("consent: a failed post offers Copy message and says what to allow", async ({ page, context }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
+test("consent: a failed post offers Copy message and says what to allow", async ({ page, context, browserName }) => {
+  const canReadClipboard = await context
+    .grantPermissions(["clipboard-read", "clipboard-write"])
+    .then(() => browserName === "chromium", () => false);
   await page.goto("/");
   await page.evaluate(() => ((window as any).__mockConsent = "permission"));
   await page.getByRole("button", { name: "New note" }).click();
@@ -432,5 +434,8 @@ test("consent: a failed post offers Copy message and says what to allow", async 
   const notice = page.getByRole("alert").filter({ hasText: "Couldn’t post" });
   await expect(notice).toContainText("Privacy & Security › Accessibility");
   await notice.getByRole("button", { name: "Copy message" }).click();
-  await expect(notice.getByRole("button", { name: /Copied|Copy message/ })).toBeVisible();
+  if (canReadClipboard) {
+    await expect(notice.getByRole("button", { name: "Copied" })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("I'm using Porridge");
+  }
 });
