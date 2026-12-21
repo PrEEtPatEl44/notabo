@@ -93,6 +93,8 @@ pub struct Detection {
     pub meet: bool,
     /// Stop transcribing when the call ends.
     pub auto_stop: bool,
+    /// Remind a minute before meetings in the calendar.
+    pub remind: bool,
 }
 
 impl Default for Detection {
@@ -102,6 +104,7 @@ impl Default for Detection {
             zoom: true,
             meet: true,
             auto_stop: true,
+            remind: true,
         }
     }
 }

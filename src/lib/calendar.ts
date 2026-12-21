@@ -43,3 +43,22 @@ export function onNoteLinked(handler: (id: string) => void): Promise<UnlistenFn>
 export const isOn = (e: CalendarEvent, now = Date.now()) =>
   (e.link !== null || e.attendees.length > 0) &&
   now >= Date.parse(e.start) - 15 * 60_000 && now < Date.parse(e.end);
+
+export interface ReminderMeeting {
+  title: string;
+  start: string;
+  /** There's a call to join. */
+  can_join: boolean;
+}
+
+export const reminder = {
+  current: () => invoke<ReminderMeeting | null>("reminder_meeting"),
+  /** Opens the call and starts the meeting's note. */
+  join: () => invoke<void>("join_reminder"),
+  dismiss: () => invoke<void>("dismiss_reminder"),
+};
+
+/** Another meeting is starting while the window is open. */
+export function onReminder(handler: () => void): Promise<UnlistenFn> {
+  return listen("reminder", () => handler());
+}
