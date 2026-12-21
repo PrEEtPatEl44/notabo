@@ -34,6 +34,15 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). U
 - [ ] Close the lid while recording, reopen: the note has stopped.
 - [ ] Auto-stop switch off: nothing stops by itself.
 
+**Saved audio** (Settings › Save meeting audio on this Mac)
+- [ ] Off: record and stop; nothing appears in `~/Library/Application Support/dev.porridge.app/recordings/`.
+- [ ] On: record a synthetic `say` script, pause for ~10 s in the middle, stop. Within a few seconds the note shows a player; `recordings/<note id>/take-0.m4a` exists, plays, and is about the transcript's length minus the pause (`afinfo` shows 2 ch, 16000 Hz, aac). Left is Me, right is Them.
+- [ ] Seek in the player (WebKit needs range requests for this).
+- [ ] Resume the note and stop again: a second part (`take-<offset>.m4a`) appears.
+- [ ] Show in Finder selects the file.
+- [ ] Move the note to the trash: the folder stays. Empty the trash: the folder is gone.
+- [ ] Quit the app mid-recording, relaunch: the take is finished into an `.m4a` on launch.
+
 **Consent message** (Porridge needs System Settings › Privacy & Security › Accessibility)
 - [ ] Alone in a Zoom meeting: `cargo run -p porridge-ax --example zoom_post -- "test"` prints PASS. It refuses to send unless you're the only participant.
 - [ ] Settings › Consent message is off on a fresh install; turn it on for the next checks.
