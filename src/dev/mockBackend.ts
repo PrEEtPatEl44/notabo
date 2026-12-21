@@ -145,6 +145,17 @@ function stopScript() {
   send({ type: "state", meeting_id: id, state: "stopped" });
   return id;
 }
+// Tests connect in Settings; `__mockCalendarError` is what a failed sync says.
+let calendarAccount: string | null = null;
+const inMinutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString();
+const event = (id: string, title: string, start: number) => ({
+  id, title, start: inMinutes(start), end: inMinutes(start + 30), link: "https://meet.google.com/abc-defg-hij",
+  attendees: [{ name: "Dana", email: "dana@example.com" }],
+});
+const calendarEvents = [
+  event("e1", "Renewal check-in", 5),
+  ...["Design review", "Planning", "Interview", "Retro"].map((t, i) => event(`e${i + 2}`, t, (i + 2) * 24 * 60)),
+];
 const consentPosts: Record<string, unknown> = {};
 let settings: Settings = {
   server_url: null,
@@ -398,6 +409,32 @@ export function install() {
           throw "The server URL must start with https:// (http:// only for localhost)";
         settings = a.settings;
         return null;
+      }
+      case "calendar_view":
+        return {
+          account: calendarAccount,
+          error: (window as any).__mockCalendarError ?? null,
+          upcoming: calendarAccount ? calendarEvents : [],
+        };
+      case "connect_calendar":
+        if (!deviceToken) throw "Sign in to your Porridge server first";
+        calendarAccount = "you@example.com";
+        void emit("calendar");
+        return null;
+      case "disconnect_calendar":
+        calendarAccount = null;
+        void emit("calendar");
+        return null;
+      case "open_event": {
+        const e = calendarEvents.find((x) => x.id === a.id)!;
+        const known = meetings.find((x) => x.calendar_event_id === e.id && !x.deleted_at);
+        if (known) return known.id;
+        const m = {
+          id: crypto.randomUUID(), title: e.title, started_at: new Date().toISOString(), ended_at: null, platform: null,
+          kind: null, calendar_event_id: e.id, template_id: null, raw_notes: "", deleted_at: null,
+        };
+        meetings.push(m);
+        return m.id;
       }
       case "sign_in_with_google":
         // The real command opens Google in the browser; here it succeeds at once.

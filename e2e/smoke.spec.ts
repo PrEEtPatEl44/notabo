@@ -28,7 +28,7 @@ test("home shows empty states and asks to connect a server", async ({ page }) =>
   const errors = watchErrors(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
-  await expect(page.getByText("No upcoming meetings")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Connect calendar" })).toBeVisible();
   await expect(page.getByText("No notes yet")).toBeVisible();
   await expect(page.getByText("Connect your Porridge server")).toBeVisible();
   expect(errors).toEqual([]);
@@ -541,4 +541,48 @@ test("overlay: can be turned off in Settings", async ({ page }) => {
   await nav.getByRole("button", { name: "Home" }).click();
   await nav.getByRole("button", { name: "Settings" }).click();
   await expect(toggle).not.toBeChecked();
+});
+
+test("calendar: connect in Settings, start the next meeting's note from Home", async ({ page }) => {
+  const errors = watchErrors(page);
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Connect calendar" }).click();
+
+  // Needs the server first.
+  await page.getByRole("button", { name: "Connect Google Calendar" }).click();
+  await expect(page.getByRole("alert")).toContainText("Sign in to your Porridge server first");
+  await page.getByLabel("Server URL").fill("https://porridge.example.com");
+  await page.getByLabel("Server URL").press("Enter");
+  await page.getByRole("button", { name: "Sign in with Google" }).click();
+  await page.getByRole("button", { name: "Connect Google Calendar" }).click();
+  await expect(page.getByText("Google Calendar: you@example.com")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await nav.getByRole("button", { name: "Home" }).click();
+  const next = page.getByRole("region", { name: "Coming up" });
+  await expect(next.getByRole("listitem")).toHaveCount(4);
+  await next.getByRole("button", { name: "Show more" }).click();
+  await expect(next.getByRole("listitem")).toHaveCount(5);
+
+  // Days away: opens the note to prepare, without transcribing.
+  await next.getByRole("button", { name: /Design review/ }).click();
+  await expect(page.getByLabel("Note title")).toHaveValue("Design review");
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Back to Home" }).click();
+
+  // About to start: transcribes at once.
+  await next.getByRole("button", { name: /Renewal check-in/ }).click();
+  await expect(page.getByLabel("Note title")).toHaveValue("Renewal check-in");
+  await heard(page);
+  await stop(page);
+  await page.getByRole("button", { name: "Back to Home" }).click();
+
+  // A sync problem shows where the meetings are.
+  await page.evaluate(() => ((window as any).__mockCalendarError = "Google Calendar is unreachable"));
+  await nav.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("alert")).toContainText("unreachable");
+  await page.getByRole("button", { name: "Disconnect" }).click();
+  await expect(page.getByRole("button", { name: "Connect Google Calendar" })).toBeVisible();
+  expect(errors).toEqual([]);
 });

@@ -1,5 +1,6 @@
 mod autostop;
 mod brain;
+mod calendar;
 mod commands;
 mod connection;
 mod consent;
@@ -24,6 +25,10 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         detect::auto_stop_countdown,
         detect::keep_recording,
         consent::consent_status,
+        calendar::calendar_view,
+        calendar::connect_calendar,
+        calendar::disconnect_calendar,
+        calendar::open_event,
         overlay::overlay_expand,
         overlay::open_recording_note,
         panel::drag_popup,
@@ -82,12 +87,15 @@ pub fn run() {
                 });
             app.manage(commands::Db::new(store));
             app.manage(secret_store());
+            app.manage(calendar_secret_store());
+            app.manage(calendar::Calendar::default());
             app.manage(dev_env());
             app.manage(commands::Recorder::default());
             app.manage(detect::Detected::default());
             app.manage(detect::Ending::default());
             app.manage(consent::Posts::default());
             detect::spawn(app.handle().clone());
+            calendar::spawn(app.handle().clone());
             // The menu-bar icon is a nicety; never let it stop the app starting.
             if let Err(e) = tray::install(app.handle()) {
                 eprintln!("porridge: menu-bar icon unavailable: {e}");
@@ -127,6 +135,14 @@ fn secret_store() -> secrets::Secrets {
     return Box::new(secrets::Cached::new(secrets::Keychain::device_token()));
     #[cfg(not(target_os = "macos"))]
     return Box::new(secrets::Memory::default());
+}
+
+fn calendar_secret_store() -> secrets::CalendarSecret {
+    #[cfg(target_os = "macos")]
+    let store = secrets::Cached::new(secrets::Keychain::google_calendar());
+    #[cfg(not(target_os = "macos"))]
+    let store = secrets::Memory::default();
+    secrets::CalendarSecret(Box::new(store))
 }
 
 /// Dev builds read `PORRIDGE_SERVER_URL` and `PORRIDGE_DEVICE_TOKEN` from the

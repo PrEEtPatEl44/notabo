@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -53,12 +53,27 @@ fn pkce() -> (String, String) {
 }
 
 /// The server's error message, or a fallback for `status`.
-async fn server_error(resp: reqwest::Response) -> String {
+pub async fn server_error(resp: reqwest::Response) -> String {
     let status = resp.status();
     match resp.json::<ServerError>().await {
         Ok(e) => e.error,
         Err(_) => format!("The server answered {status}"),
     }
+}
+
+/// What the user agreed to in the browser, for the server to trade for tokens.
+#[derive(Debug, Serialize)]
+pub struct Grant {
+    code: String,
+    code_verifier: String,
+    redirect_uri: String,
+}
+
+pub fn http() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|e| e.to_string())
 }
 
 /// Runs the whole sign-in. `open_browser` opens a URL in the system browser
@@ -68,11 +83,31 @@ pub async fn sign_in(
     open_browser: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<SignedIn, String> {
     let server = server_url.trim_end_matches('/');
-    let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let http = http()?;
+    let ask = [("scope", "openid email"), ("prompt", "select_account")];
+    let grant = authorize(&http, server, &ask, open_browser).await?;
+    let resp = http
+        .post(format!("{server}/v1/auth/google"))
+        .json(&grant)
+        .send()
+        .await
+        .map_err(|_| "The server stopped answering".to_string())?;
+    if !resp.status().is_success() {
+        return Err(server_error(resp).await);
+    }
+    resp.json::<SignedIn>()
+        .await
+        .map_err(|_| "Unexpected answer from the server".to_string())
+}
 
+/// Asks the user for `ask` (the scope and how to prompt) on Google's page in
+/// the browser and waits for the answer.
+pub async fn authorize(
+    http: &reqwest::Client,
+    server: &str,
+    ask: &[(&str, &str)],
+    open_browser: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<Grant, String> {
     let resp = http
         .get(format!("{server}/v1/auth/config"))
         .send()
@@ -98,20 +133,20 @@ pub async fn sign_in(
     let redirect_uri = format!("http://127.0.0.1:{port}");
     let (verifier, challenge) = pkce();
     let state = random_b64(16);
-    let auth_url = reqwest::Url::parse_with_params(
+    let mut auth_url = reqwest::Url::parse_with_params(
         GOOGLE_AUTH_URL,
         &[
             ("client_id", client_id.as_str()),
             ("redirect_uri", redirect_uri.as_str()),
             ("response_type", "code"),
-            ("scope", "openid email"),
             ("code_challenge", challenge.as_str()),
             ("code_challenge_method", "S256"),
             ("state", state.as_str()),
-            ("prompt", "select_account"),
         ],
     )
     .map_err(|e| e.to_string())?;
+
+    auth_url.query_pairs_mut().extend_pairs(ask);
 
     open_browser(auth_url.as_str())?;
 
@@ -119,22 +154,11 @@ pub async fn sign_in(
         .await
         .map_err(|_| "Sign-in timed out. Try again.".to_string())??;
 
-    let resp = http
-        .post(format!("{server}/v1/auth/google"))
-        .json(&serde_json::json!({
-            "code": code,
-            "code_verifier": verifier,
-            "redirect_uri": redirect_uri,
-        }))
-        .send()
-        .await
-        .map_err(|_| "The server stopped answering".to_string())?;
-    if !resp.status().is_success() {
-        return Err(server_error(resp).await);
-    }
-    resp.json::<SignedIn>()
-        .await
-        .map_err(|_| "Unexpected answer from the server".to_string())
+    Ok(Grant {
+        code,
+        code_verifier: verifier,
+        redirect_uri,
+    })
 }
 
 /// Serves the loopback redirect until Google's answer arrives. Other requests
@@ -184,7 +208,7 @@ async fn wait_for_code(listener: &TcpListener, state: &str) -> Result<String, St
         respond(
             &mut stream,
             200,
-            "Signed in to Porridge. You can close this tab and return to the app.",
+            "All set. You can close this tab and return to Porridge.",
         )
         .await;
         return Ok(code.unwrap_or_default());

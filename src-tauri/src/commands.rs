@@ -177,6 +177,16 @@ fn effective_url(settings: &Settings, dev: &DevEnv) -> Option<String> {
         .or_else(|| dev.server_url.clone())
 }
 
+/// The server's URL and this Mac's credential for it.
+pub fn server<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(String, String)> {
+    let dev = app.state::<DevEnv>();
+    let url = effective_url(&load_settings(&app.state()), &dev)
+        .ok_or("Add your Porridge server URL first")?;
+    let token = effective_token(&app.state::<Secrets>(), &dev)?
+        .ok_or("Sign in to your Porridge server first")?;
+    Ok((url.trim_end_matches('/').to_string(), token))
+}
+
 fn effective_token(secrets: &Secrets, dev: &DevEnv) -> Result<Option<String>> {
     Ok(secrets.get()?.or_else(|| dev.device_token.clone()))
 }
@@ -432,6 +442,9 @@ pub async fn start_recording<R: tauri::Runtime>(
     *slot = Some(session);
     recorder.active.store(true, Ordering::Relaxed);
     crate::tray::set_recording(&app, true);
+    if offset_ms == 0 {
+        crate::calendar::link_started(&app, id);
+    }
     crate::overlay::step_aside(&app);
     Ok(())
 }
