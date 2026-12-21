@@ -4,7 +4,7 @@
 //! browser (loopback redirect), then hands the code to the server. The server
 //! exchanges it with the client secret, checks the ID token's claims and the
 //! allowlist, and answers with its own session token. Google's tokens are
-//! never stored, and the client secret never leaves the server.
+//! never stored (nor are the calendar's, see `calendar_connect`), and the client secret never leaves the server.
 //!
 //! Session tokens are `pss_<payload>.<signature>`: a base64url JSON payload
 //! (`email`, `iat`, `exp`) signed with HMAC-SHA256 under

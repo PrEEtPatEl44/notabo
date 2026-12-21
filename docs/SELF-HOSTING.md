@@ -27,11 +27,30 @@ signed in with your own Google account:
 5. Set `PORRIDGE_ALLOWED_EMAILS` to the same people, and
    `PORRIDGE_SESSION_SECRET` to `openssl rand -hex 32`.
 
-Only the `openid` and `email` scopes are requested, so Google doesn't need to
+Signing in only requests the `openid` and `email` scopes, so Google doesn't need to
 verify the app. **`PORRIDGE_ALLOWED_EMAILS` is what keeps others out.** Google
 does not enforce the test-user list for these basic scopes: in a test on
 2026-12-18 another Google account got as far as the server, which refused it
 ("… isn't allowed to use this Porridge server") without issuing a session.
+
+### Google Calendar (optional)
+
+For **Settings › Calendar › Connect Google Calendar** in the app, in the same
+Google Cloud project:
+
+1. **APIs & Services › Library**: enable the **Google Calendar API**.
+2. **Google Auth Platform › Data Access**: add the scope
+   `https://www.googleapis.com/auth/calendar.readonly`.
+3. **Audience**: while the app is in *Testing*, only test users can connect,
+   and Google ends the connection after **7 days**, so the app asks to connect
+   again every week. **Publish app** stops that. Google then shows an
+   "unverified app" warning when you connect (Advanced › Go to …), which is
+   expected for your own server.
+
+The server only adds the client secret when the app trades Google's code or
+refresh token. It stores no Google token and never sees an event: the refresh
+token is in the Mac's Keychain, and the app reads the calendar from Google
+directly.
 
 ## Run with Docker Compose
 
@@ -60,6 +79,8 @@ Lambda behind a function URL, with secrets in SSM Parameter Store.
 | `POST /v1/auth/google` | none | `{ code, code_verifier, redirect_uri }` from the app's PKCE flow → `{ token, email, expires_at }` |
 | `POST /v1/stt/deepgram/token` | session or device token | `{ "token", "expires_in" }` for Deepgram's live API (`Authorization: Bearer <token>`) |
 | `GET /v1/providers/check` | session or device token | `{ "deepgram": {ok, message}, "openrouter": {ok, message} }`: checks the server's keys at no cost (used by the app's Test button) |
+| `POST /v1/calendar/google/connect` | session or device token | `{ code, code_verifier, redirect_uri }` for the read-only calendar scope → `{ refresh_token, access_token, expires_in }` |
+| `POST /v1/calendar/google/token` | session or device token | `{ refresh_token }` → `{ access_token, expires_in }`; a 409 `{ "code": "calendar_disconnected" }` means connect again |
 | `POST /v1/llm/chat/completions` | session or device token | OpenAI-style chat request, forwarded to OpenRouter; streams if `"stream": true` |
 
 Tokens are sent as `Authorization: Bearer …`. A 401 answers
