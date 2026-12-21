@@ -34,6 +34,14 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). U
 - [ ] Close the lid while recording, reopen: the note has stopped.
 - [ ] Auto-stop switch off: nothing stops by itself.
 
+**Overlay** (while recording, when Porridge isn't in front)
+- [ ] Take notes in a call, then click back to the call: a pill with sound bars and the time appears at the right of the screen. It goes away when Porridge is in front.
+- [ ] Make the call full screen: the pill is still there. So is the "Meeting detected" popup, if a call starts while another app is full screen.
+- [ ] Click the pill while typing in another app: the live transcript opens, new lines appear as people speak, and what you type still goes to the other app.
+- [ ] Drag it, open it and close it: it goes back to where you put it, also in the next recording.
+- [ ] Pause, Resume, Stop and Open note work. After Stop the overlay closes.
+- [ ] Settings › Transcription › "Show a small overlay above other apps while recording" turns it off, also during a recording.
+
 **Consent message** (Porridge needs System Settings › Privacy & Security › Accessibility)
 - [ ] Alone in a Zoom meeting: `cargo run -p porridge-ax --example zoom_post -- "test"` prints PASS. It refuses to send unless you're the only participant.
 - [ ] Settings › Consent message is off on a fresh install; turn it on for the next checks.
