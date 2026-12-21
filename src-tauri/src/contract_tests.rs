@@ -22,6 +22,7 @@ const WRAPPERS: &[&str] = &[
     include_str!("../../src/lib/chat.ts"),
     include_str!("../../src/lib/recipes.ts"),
     include_str!("../../src/lib/detect.ts"),
+    include_str!("../../src/lib/overlay.ts"),
 ];
 
 /// `(command, argument names)` for each `invoke<…>("command", { a, b })`.
@@ -57,6 +58,7 @@ fn app() -> (tauri::App<MockRuntime>, WebviewWindow<MockRuntime>) {
         .manage(super::detect::Detected::default())
         .manage(super::detect::Ending::default())
         .manage(super::consent::Posts::default())
+        .manage(super::overlay::Overlay::default())
         .build(mock_context(noop_assets()))
         .unwrap();
     let webview = WebviewWindowBuilder::new(&app, "main", Default::default())
@@ -101,7 +103,7 @@ fn store_ts_matches_the_rust_commands() {
         "query" => json!("pricing"),
         "limit" => json!(10),
         "offset" => json!(0),
-        "paused" => json!(true),
+        "paused" | "expanded" => json!(true),
         "template" => {
             json!({ "id": "", "name": "Mine", "instructions": "Bullets", "built_in": false })
         }
@@ -129,7 +131,7 @@ fn store_ts_matches_the_rust_commands() {
         if let Some(expect) = match cmd.as_str() {
             "start_recording" => Some("server"),
             "enhance_notes" | "ask_meeting" | "take_notes_for_detected" => Some("server"),
-            "pause_recording" | "stop_recording" | "discard_recording" => {
+            "pause_recording" | "stop_recording" | "discard_recording" | "open_recording_note" => {
                 Some("Nothing is recording")
             }
             _ => None,

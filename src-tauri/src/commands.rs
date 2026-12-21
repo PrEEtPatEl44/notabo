@@ -197,14 +197,22 @@ pub async fn get_settings(
 }
 
 #[tauri::command]
-pub fn save_settings(db: State<'_, Db>, settings: Settings) -> Result<()> {
+pub fn save_settings<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    db: State<'_, Db>,
+    settings: Settings,
+) -> Result<()> {
     let store = match &db.store {
         Ok(store) => store
             .lock()
             .map_err(|_| "the database is unavailable".to_string())?,
         Err(e) => return Err(format!("Settings can't be saved: {e}")),
     };
-    settings.save(&store)
+    settings.save(&store)?;
+    drop(store);
+    // The overlay may have been turned on or off.
+    crate::overlay::sync(&app);
+    Ok(())
 }
 
 /// Where the signed-in email is kept (not secret, unlike the session token).
@@ -424,6 +432,7 @@ pub async fn start_recording<R: tauri::Runtime>(
     *slot = Some(session);
     recorder.active.store(true, Ordering::Relaxed);
     crate::tray::set_recording(&app, true);
+    crate::overlay::sync(&app);
     Ok(())
 }
 
@@ -453,6 +462,7 @@ pub async fn stop_session<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Resul
         .active
         .store(false, std::sync::atomic::Ordering::Relaxed);
     crate::tray::set_recording(app, false);
+    crate::overlay::sync(app);
     let id = session.meeting_id;
     session.stop().await;
     app.state::<Db>()

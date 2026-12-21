@@ -10,12 +10,13 @@ use std::time::{Duration, Instant};
 
 use porridge_detect::Source;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::autostop::{Action, AutoStop, Countdown, Reason};
 use crate::brain::{self, Brain, Input};
 use crate::commands::{self, Db, Recorder, Result};
 use crate::consent;
+use crate::panel;
 use crate::settings::Settings;
 
 pub const WINDOW: &str = "detected";
@@ -160,14 +161,14 @@ fn act<R: Runtime>(app: &AppHandle<R>, action: Action) {
         Action::Show(_) => {
             if let Some(w) = app.get_webview_window(ENDING_WINDOW) {
                 let _ = w.emit("autostop", ());
-                let _ = w.show();
+                panel::show(app, ENDING_WINDOW);
             } else {
                 popup(app, ENDING_WINDOW, "ending", "Stopping soon", 1);
             }
         }
-        Action::Hide => close(app, ENDING_WINDOW),
+        Action::Hide => panel::close(app, ENDING_WINDOW),
         Action::Stop(id) => {
-            close(app, ENDING_WINDOW);
+            panel::close(app, ENDING_WINDOW);
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 // Only the meeting the countdown was for.
@@ -179,34 +180,23 @@ fn act<R: Runtime>(app: &AppHandle<R>, action: Action) {
     }
 }
 
-fn close<R: Runtime>(app: &AppHandle<R>, label: &str) {
-    if let Some(w) = app.get_webview_window(label) {
-        let _ = w.close();
-    }
-}
-
-/// A small always-on-top window at the top right; `slot` 1 sits under 0.
+/// A small floating panel at the top right; `slot` 1 sits under 0.
 fn popup<R: Runtime>(app: &AppHandle<R>, label: &str, hash: &str, title: &str, slot: u8) {
     let (w, h) = (340.0, 76.0);
-    let mut builder = WebviewWindowBuilder::new(
+    let y = 40.0 + f64::from(slot) * (h + 8.0);
+    let x = match app.primary_monitor() {
+        Ok(Some(m)) => m.size().to_logical::<f64>(m.scale_factor()).width - w - 16.0,
+        _ => 16.0,
+    };
+    let frame = panel::Frame { x, y, w, h };
+    panel::open(
         app,
         label,
-        WebviewUrl::App(format!("index.html#{hash}").into()),
-    )
-    .title(title)
-    .inner_size(w, h)
-    .resizable(false)
-    .decorations(false)
-    .always_on_top(true)
-    .visible_on_all_workspaces(true)
-    .skip_taskbar(true)
-    .focused(false);
-    if let Ok(Some(m)) = app.primary_monitor() {
-        let scale = m.scale_factor();
-        let size = m.size().to_logical::<f64>(scale);
-        builder = builder.position(size.width - w - 16.0, 40.0 + f64::from(slot) * (h + 8.0));
-    }
-    let _ = builder.build();
+        &format!("index.html#{hash}"),
+        title,
+        frame,
+        14.0,
+    );
 }
 
 fn show<R: Runtime>(app: &AppHandle<R>, prompt: Prompt) {
@@ -215,7 +205,7 @@ fn show<R: Runtime>(app: &AppHandle<R>, prompt: Prompt) {
     }
     if let Some(w) = app.get_webview_window(WINDOW) {
         let _ = w.emit("detected", ());
-        let _ = w.show();
+        panel::show(app, WINDOW);
         return;
     }
     popup(app, WINDOW, "detected", "Meeting detected", 0);
@@ -225,9 +215,7 @@ fn hide<R: Runtime>(app: &AppHandle<R>) {
     if let Ok(mut p) = app.state::<Detected>().0.lock() {
         *p = None;
     }
-    if let Some(w) = app.get_webview_window(WINDOW) {
-        let _ = w.close();
-    }
+    panel::close(app, WINDOW);
 }
 
 /// What the "Stopping soon" window shows.

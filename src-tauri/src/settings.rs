@@ -28,6 +28,8 @@ pub struct Transcription {
     /// Keep the meeting audio after it's transcribed. Off by default: audio
     /// is deleted once the transcript is saved.
     pub keep_recordings: bool,
+    /// Show the overlay while recording, when Porridge isn't in front.
+    pub show_overlay: bool,
 }
 
 impl Default for Transcription {
@@ -37,6 +39,7 @@ impl Default for Transcription {
             model: DEFAULT_TRANSCRIPTION_MODEL.into(),
             language: "en".into(),
             keep_recordings: false,
+            show_overlay: true,
         }
     }
 }

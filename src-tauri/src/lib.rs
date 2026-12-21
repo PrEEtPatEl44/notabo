@@ -5,6 +5,8 @@ mod connection;
 mod consent;
 mod detect;
 mod google_sign_in;
+mod overlay;
+mod panel;
 mod recording;
 mod secrets;
 mod settings;
@@ -22,6 +24,9 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         detect::auto_stop_countdown,
         detect::keep_recording,
         consent::consent_status,
+        overlay::overlay_expand,
+        overlay::open_recording_note,
+        panel::drag_popup,
         commands::create_meeting,
         commands::get_meeting,
         commands::list_meetings,
@@ -61,6 +66,8 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     with_commands(tauri::Builder::default())
+        // Ready before setup: the main window's first focus event needs it.
+        .manage(overlay::Overlay::default())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             // ~/Library/Application Support/<identifier>/porridge.db on macOS.
@@ -91,6 +98,7 @@ pub fn run() {
         // (with the menu-bar icon to bring it back or stop), and calls are
         // still noticed. The Dock icon brings it back; ⌘Q quits.
         .on_window_event(|window, event| {
+            overlay::on_window_event(window, event);
             if let tauri::WindowEvent::CloseRequested { api, .. } = event
                 && window.label() == "main"
             {
