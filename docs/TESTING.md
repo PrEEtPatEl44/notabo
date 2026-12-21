@@ -35,12 +35,18 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). U
 - [ ] Auto-stop switch off: nothing stops by itself.
 
 **Overlay** (while recording, when Porridge isn't in front)
-- [ ] Start a note: Porridge hides, the call is back in front with the keyboard, and a pill with sound bars and the time appears at the right of the screen. Open note, the Dock icon or the menu-bar icon brings Porridge back, and the pill goes away.
+- [ ] Start a note: Porridge hides, the call is back in front with the keyboard, and a small upright pill with sound bars appears at the right of the screen. Open note, the Dock icon or the menu-bar icon brings Porridge back, and the pill goes away.
 - [ ] Make the call full screen: the pill is still there. So is the "Meeting detected" popup, if a call starts while another app is full screen.
 - [ ] Click the pill while typing in another app: the live transcript opens, new lines appear as people speak, and what you type still goes to the other app.
 - [ ] Drag it anywhere and let go: it slides to the nearer side of the screen, and opens inwards from there. The next recording starts on that side, at that height.
-- [ ] Pause, Resume, Stop and Open note work. After Stop the overlay closes.
+- [ ] Stop, Open note and close work in the opened overlay. After Stop it closes.
 - [ ] Settings › Transcription › "Hide Porridge and show a small overlay while recording" turns it off, also during a recording. With it off, starting a note leaves the window open.
+
+**Live note**
+- [ ] New note starts transcribing by itself. While live, only the bars and stop button are in the header.
+- [ ] Transcript swaps with the notes, follows new lines, and stays put when scrolled up.
+- [ ] Stop writes the notes; Resume adds to the same note.
+- [ ] Not signed in to the server: New note stays open, says why it couldn't start, and can still be typed in.
 
 **Consent message** (Porridge needs System Settings › Privacy & Security › Accessibility)
 - [ ] Alone in a Zoom meeting: `cargo run -p porridge-ax --example zoom_post -- "test"` prints PASS. It refuses to send unless you're the only participant.

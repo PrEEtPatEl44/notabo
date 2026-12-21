@@ -13,7 +13,6 @@ export function MeetingChat({
   live,
   hasContent,
   onCite,
-  onOpen,
   onAddToNotes,
 }: {
   meetingId: string;
@@ -21,8 +20,6 @@ export function MeetingChat({
   /** There's a transcript or notes to ask about. */
   hasContent: boolean;
   onCite: (span: Span) => void;
-  /** The conversation opened (the page hides the transcript so they don't overlap). */
-  onOpen: () => void;
   /** Adds an answer to the note; `undefined` while that isn't possible. */
   onAddToNotes?: (answer: ChatMessage) => void;
 }) {
@@ -31,11 +28,8 @@ export function MeetingChat({
   const [active, setActive] = useState(0);
   // Numbering for the answer that's streaming now (saved answers carry their own).
   const [spans, setSpans] = useState<Spans>([]);
-  const [open, setOpenState] = useState(false);
-  const setOpen = (v: boolean) => {
-    setOpenState(v);
-    if (v) onOpen();
-  };
+  const [open, setOpen] = useState(false);
+  const [focused, setFocused] = useState(false);
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -156,10 +150,10 @@ export function MeetingChat({
           <div ref={endRef} />
         </div>
       )}
-      {hasContent && (open || messages.length === 0) && !busy && !question.startsWith("/") && (
+      {hasContent && (open || (focused && messages.length === 0)) && !busy && !question.startsWith("/") && (
         <div className="chat__suggest" aria-label="Suggested questions">
           {suggestions.map((s) => (
-            <button key={s} className="chip chip--btn" onClick={() => ask(s)}>
+            <button key={s} className="chip chip--btn" onMouseDown={(e) => e.preventDefault()} onClick={() => ask(s)}>
               {s}
             </button>
           ))}
@@ -191,7 +185,7 @@ export function MeetingChat({
       >
         <input
           aria-label="Ask anything"
-          placeholder="Ask anything, or / for recipes"
+          placeholder={focused ? "Ask anything, or / for recipes" : "Ask anything"}
           value={question}
           onKeyDown={(e) => {
             if (!matches.length) return;
@@ -207,9 +201,13 @@ export function MeetingChat({
           }}
           onFocus={() => {
             wantOpen.current = true;
+            setFocused(true);
             if (messages.length) setOpen(true);
           }}
-          onBlur={() => (wantOpen.current = false)}
+          onBlur={() => {
+            wantOpen.current = false;
+            setFocused(false);
+          }}
           onClick={() => messages.length > 0 && setOpen(true)}
           onChange={(e) => {
             setQuestion(e.target.value);

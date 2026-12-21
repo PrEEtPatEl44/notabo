@@ -13,6 +13,8 @@ import { onOpenNote } from "./lib/detect";
 export default function App() {
   const [route, setRoute] = useState<Route>("home");
   const [noteId, setNoteId] = useState<string | null>(null);
+  // The note just made with New note: it starts transcribing by itself.
+  const [startId, setStartId] = useState<string | null>(null);
   // Bumped to ask Home to focus its search box (sidebar Search, ⌘K anywhere).
   const [searchRequest, setSearchRequest] = useState(0);
   const openSearch = useCallback(() => {
@@ -39,7 +41,7 @@ export default function App() {
       void unlisten.then((f) => f());
     };
   }, []);
-  // The note page is full width, like Granola: no sidebar, a back pill to Home.
+  // The note page is full width: no sidebar, a back pill to Home.
   const focus = route === "note";
   const [status, setStatus] = useState<AppStatus | null>(null);
   const refreshStatus = useCallback(() => {
@@ -67,11 +69,13 @@ export default function App() {
           <HomePage
             onNewNote={async () => {
               const m = await store.createMeeting("New note");
+              setStartId(m.id);
               setNoteId(m.id);
               setRoute("note");
             }}
             searchRequest={searchRequest}
             onOpenNote={(id) => {
+              setStartId(null);
               setNoteId(id);
               setRoute("note");
             }}
@@ -79,7 +83,7 @@ export default function App() {
             onOpenSettings={() => setRoute("settings")}
           />
         )}
-        {route === "note" && noteId && <NotePage key={noteId} meetingId={noteId} />}
+        {route === "note" && noteId && <NotePage key={noteId} meetingId={noteId} startNow={noteId === startId} />}
         {route === "customer-calls" && (
           <Placeholder title="Customer calls" body="External sales and customer calls will be listed here, grouped by company." />
         )}

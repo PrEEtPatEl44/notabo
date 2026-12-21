@@ -14,7 +14,7 @@ use crate::panel::{self, Frame};
 use crate::settings::Settings;
 
 pub const WINDOW: &str = "overlay";
-const PILL: Size = (118.0, 40.0);
+const PILL: Size = (44.0, 78.0);
 const OPEN: Size = (340.0, 320.0);
 const CORNER: f64 = 20.0;
 /// The gap to the side it sticks to.
@@ -319,17 +319,17 @@ mod tests {
         assert_eq!(left.frame(PILL, BOTH), Some(at(6.0, 300.0, PILL)));
         assert_eq!(left.frame(OPEN, BOTH), Some(at(6.0, 300.0, OPEN)));
         let right = Dock::nearest(at(900.0, 300.0, PILL), BOTH).unwrap();
-        assert_eq!(right.frame(PILL, BOTH), Some(at(1316.0, 300.0, PILL)));
+        assert_eq!(right.frame(PILL, BOTH), Some(at(1390.0, 300.0, PILL)));
         // Off the top or bottom comes back on.
         let low = Dock::nearest(at(1300.0, 890.0, PILL), BOTH).unwrap();
-        assert_eq!(low.frame(PILL, BOTH), Some(at(1316.0, 854.0, PILL)));
+        assert_eq!(low.frame(PILL, BOTH), Some(at(1390.0, 816.0, PILL)));
     }
 
     #[test]
     fn opening_near_the_bottom_stays_on_screen_and_closing_goes_back() {
-        let dock = Dock::nearest(at(1300.0, 850.0, PILL), BOTH).unwrap();
+        let dock = Dock::nearest(at(1300.0, 800.0, PILL), BOTH).unwrap();
         assert_eq!(dock.frame(OPEN, BOTH).unwrap().y, 574.0);
-        assert_eq!(dock.frame(PILL, BOTH).unwrap().y, 850.0);
+        assert_eq!(dock.frame(PILL, BOTH).unwrap().y, 800.0);
     }
 
     #[test]
@@ -340,7 +340,7 @@ mod tests {
         assert_eq!(dock.frame(PILL, &[]), None);
         // Both screens meet at x = 0; each side belongs to its own screen.
         let seam = Dock::nearest(at(-130.0, 500.0, PILL), BOTH).unwrap();
-        assert_eq!(seam.frame(PILL, BOTH).unwrap().x, -124.0);
+        assert_eq!(seam.frame(PILL, BOTH).unwrap().x, -50.0);
     }
 
     #[test]
