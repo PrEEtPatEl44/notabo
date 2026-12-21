@@ -134,6 +134,29 @@ function enhance(id: string): Promise<NoteBlock[]> {
   });
 }
 
+// Saved audio per note (Settings › Save meeting audio), as data: URLs.
+const savedAudio: Record<string, { path: string; offset_ms: number }[]> = {};
+
+/** One second of 16 kHz mono silence as a WAV data: URL. */
+function silentWav(): string {
+  const n = 16000;
+  const buf = new DataView(new ArrayBuffer(44 + n * 2));
+  const str = (o: number, s: string) => [...s].forEach((c, i) => buf.setUint8(o + i, c.charCodeAt(0)));
+  str(0, "RIFF"); buf.setUint32(4, 36 + n * 2, true); str(8, "WAVE"); str(12, "fmt ");
+  buf.setUint32(16, 16, true); buf.setUint16(20, 1, true); buf.setUint16(22, 1, true);
+  buf.setUint32(24, 16000, true); buf.setUint32(28, 32000, true); buf.setUint16(32, 2, true);
+  buf.setUint16(34, 16, true); str(36, "data"); buf.setUint32(40, n * 2, true);
+  let bin = "";
+  new Uint8Array(buf.buffer).forEach((b) => (bin += String.fromCharCode(b)));
+  return "data:audio/wav;base64," + btoa(bin);
+}
+
+function saveAudio(id: string | null) {
+  if (!id || !settings.transcription.keep_recordings) return;
+  (savedAudio[id] ??= []).push({ path: silentWav(), offset_ms: savedAudio[id].length * 60000 });
+  setTimeout(() => void emit("recordings", id), 100);
+}
+
 function stopScript() {
   if (!live) throw "Nothing is recording";
   const id = live.id;
@@ -246,6 +269,12 @@ export function install() {
         }
         return null;
       }
+      case "list_recordings":
+        return savedAudio[a.id] ?? [];
+      case "reveal_recording":
+        if (!savedAudio[a.id]?.length) throw "This note has no saved audio";
+        ((window as any).__revealed ??= []).push(a.id);
+        return null;
       case "consent_status":
         return consentPosts[a.id] ?? null;
       case "pause_recording":
@@ -255,6 +284,7 @@ export function install() {
         return null;
       case "stop_recording": {
         const id = stopScript();
+        saveAudio(id);
         const m = meetings.find((x) => x.id === id);
         // Like stop_and_enhance: edited notes aren't regenerated without asking.
         if (!(m?.enhanced && m.enhanced_edited)) void enhance(id);
@@ -310,6 +340,7 @@ export function install() {
       }
       case "discard_recording": {
         const id = stopScript();
+        saveAudio(id);
         const m = meetings.find((x) => x.id === id);
         if (m) m.deleted_at = new Date().toISOString();
         return null;

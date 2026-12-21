@@ -4,6 +4,7 @@ import { onLive, recording, type RecordingState } from "../lib/recording";
 import { notes as notesApi, onEnhance, stripTags } from "../lib/notes";
 import { MeetingChat } from "../components/MeetingChat";
 import { ConsentNotice } from "../components/ConsentNotice";
+import { NoteAudio } from "../components/NoteAudio";
 import { pieces, plain, type ChatMessage } from "../lib/chat";
 import { GENERAL, templates as templatesApi, type Template } from "../lib/templates";
 
@@ -296,6 +297,7 @@ export function NotePage({ meetingId }: { meetingId: string }) {
           </div>
         )}
       </div>
+      <NoteAudio meetingId={meetingId} />
       {view === "enhanced" && (enhanced || writing !== null) ? (
         <div className="enhanced" aria-label="Enhanced notes" aria-busy={writing !== null}>
           {writing !== null ? (
