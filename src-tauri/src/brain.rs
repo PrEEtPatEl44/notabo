@@ -93,7 +93,7 @@ impl Brain {
             let mut calls: Vec<Source> = self.tracker.active().copied().collect();
             calls.sort_by_key(|s| format!("{s:?}"));
             for s in calls {
-                if can_post_consent(s) && self.consented.insert((rec.meeting_id, s)) {
+                if self.consented.insert((rec.meeting_id, s)) {
                     out.consent.push((rec.meeting_id, s));
                 }
             }
@@ -112,11 +112,6 @@ impl Brain {
         }
         out
     }
-}
-
-/// Calls whose chat Porridge can post in (Meet comes with PRE-71).
-pub fn can_post_consent(s: Source) -> bool {
-    matches!(s, Source::Zoom)
 }
 
 pub fn wants_prompt(settings: &Settings, s: Source) -> bool {
@@ -461,7 +456,7 @@ mod timeline {
     }
 
     #[test]
-    fn no_consent_when_off_or_in_a_browser_call_and_it_waits_for_a_busy_recorder() {
+    fn no_consent_when_off_once_in_a_browser_call_and_it_waits_for_a_busy_recorder() {
         let mut r = run(); // off by default
         r.seconds(0, 6, &[ZOOM])
             .take_notes_at(6)
@@ -473,7 +468,8 @@ mod timeline {
         r.seconds(0, 6, &[CHROME])
             .take_notes_at(6)
             .seconds(6, 30, &[CHROME]);
-        assert!(r.never("consent"), "Meet comes with PRE-71");
+        assert_eq!(r.at("consent Browser(Chrome)"), Some(6));
+        assert_eq!(count(&r, "consent Browser(Chrome)"), 1);
 
         let mut r = run();
         r.settings.consent.post_in_chat = true;
