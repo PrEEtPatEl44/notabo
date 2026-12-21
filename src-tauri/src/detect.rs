@@ -301,7 +301,11 @@ pub async fn take_notes_for_detected<R: Runtime>(app: AppHandle<R>) -> Result<()
         return Err(e);
     }
     hide(&app);
-    crate::tray::show_main(&app);
+    // Ready in the main window, which stays out of the way if the overlay
+    // is there to show the recording.
+    if !crate::overlay::turned_on(&app) {
+        crate::tray::show_main(&app);
+    }
     let _ = app.emit("open-note", meeting.id);
     Ok(())
 }

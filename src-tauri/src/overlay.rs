@@ -145,6 +145,32 @@ fn areas<R: Runtime>(app: &AppHandle<R>) -> Vec<Area> {
     primary.iter().chain(all.iter()).map(area).collect()
 }
 
+pub fn turned_on<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.state::<Db>()
+        .run(|s| Ok(Settings::load(s).unwrap_or_default()))
+        .unwrap_or_default()
+        .transcription
+        .show_overlay
+}
+
+/// A recording started: Porridge gets out of the way, leaving the overlay.
+/// The app is hidden rather than its window minimized, so the keyboard goes
+/// back to the call. With the overlay off, the window stays.
+pub fn step_aside<R: Runtime>(app: &AppHandle<R>) {
+    if turned_on(app) {
+        app.state::<Overlay>()
+            .main_in_front
+            .store(false, Ordering::Relaxed);
+        #[cfg(target_os = "macos")]
+        let _ = app.hide();
+        #[cfg(not(target_os = "macos"))]
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.minimize();
+        }
+    }
+    sync(app);
+}
+
 /// Shows or hides the overlay to match what's going on. Safe to call often
 /// and from anywhere: the work happens on its own thread.
 pub fn sync<R: Runtime>(app: &AppHandle<R>) {
@@ -157,12 +183,7 @@ pub fn sync<R: Runtime>(app: &AppHandle<R>) {
         let state = app.state::<Overlay>();
         let _one = lock(&state.syncing);
         let recording = app.state::<Recorder>().active.load(Ordering::Relaxed);
-        let on = app
-            .state::<Db>()
-            .run(|s| Ok(Settings::load(s).unwrap_or_default()))
-            .unwrap_or_default()
-            .transcription
-            .show_overlay;
+        let on = turned_on(&app);
         let built = app.get_webview_window(WINDOW).is_some();
         if wanted(on, recording, state.main_in_front.load(Ordering::Relaxed)) {
             if built {

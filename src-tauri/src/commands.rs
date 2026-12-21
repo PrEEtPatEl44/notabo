@@ -432,7 +432,7 @@ pub async fn start_recording<R: tauri::Runtime>(
     *slot = Some(session);
     recorder.active.store(true, Ordering::Relaxed);
     crate::tray::set_recording(&app, true);
-    crate::overlay::sync(&app);
+    crate::overlay::step_aside(&app);
     Ok(())
 }
 
