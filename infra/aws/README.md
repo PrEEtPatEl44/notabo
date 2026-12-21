@@ -44,8 +44,8 @@ aws ssm put-parameter --profile personal --name /porridge/session-secret --type 
 # 3. Build and push the image (the first build takes several minutes)
 REPO=$(terraform -chdir=infra/aws output -raw ecr_repository_url)
 aws ecr get-login-password --profile personal --region us-east-1 | docker login --username AWS --password-stdin "${REPO%%/*}"
-docker build --platform linux/arm64 --provenance=false --sbom=false -t "$REPO:latest" .
-docker push "$REPO:latest"
+docker build --platform linux/arm64 --provenance=false --sbom=false -t "${REPO}:latest" .
+docker push "${REPO}:latest"
 
 # 4. Create everything else
 terraform -chdir=infra/aws apply
@@ -66,8 +66,8 @@ quota allows reserving it.
 ## Updating
 
 ```sh
-docker build --platform linux/arm64 --provenance=false --sbom=false -t "$REPO:latest" . && docker push "$REPO:latest"
-aws lambda update-function-code --profile personal --function-name porridge-server --image-uri "$REPO:latest"
+docker build --platform linux/arm64 --provenance=false --sbom=false -t "${REPO}:latest" . && docker push "${REPO}:latest"
+aws lambda update-function-code --profile personal --function-name porridge-server --image-uri "${REPO}:latest"
 ```
 
 Secrets are read when a new Lambda instance starts. After changing one in
