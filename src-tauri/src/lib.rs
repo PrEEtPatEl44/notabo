@@ -78,9 +78,13 @@ pub fn run() {
                 });
             app.manage(commands::Db::new(store));
             let recordings = app.path().app_data_dir().ok().map(|d| d.join("recordings"));
-            if let Some(root) = recordings.clone() {
-                // Takes cut off by a quit or crash are finished in the background.
-                std::thread::spawn(move || recordings::recover(&root));
+            if let Some(root) = &recordings {
+                // Takes cut off by a quit or crash: listed now, before anything
+                // can record, and finished in the background.
+                let left = recordings::left_over(root);
+                if !left.is_empty() {
+                    std::thread::spawn(move || recordings::finish_all(&left));
+                }
             }
             app.manage(recordings::Recordings(recordings));
             app.manage(secret_store());

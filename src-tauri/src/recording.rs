@@ -103,8 +103,6 @@ pub fn level(dbfs: f32) -> f32 {
 
 pub struct Session {
     pub meeting_id: MeetingId,
-    /// Where this session starts on the note's transcript timeline.
-    pub offset_ms: u64,
     pub started: Instant,
     paused: Arc<AtomicBool>,
     stop: watch::Sender<bool>,
@@ -188,7 +186,6 @@ impl Session {
         });
         Ok(Self {
             meeting_id,
-            offset_ms,
             started,
             paused,
             stop,

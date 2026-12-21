@@ -81,6 +81,8 @@ fn reveal(_: &Path) -> Result<()> {
 /// error is reported once as a warning; transcription carries on.
 pub fn tap<R: Runtime>(app: &AppHandle<R>, id: MeetingId, offset_ms: u64) -> Option<Tap> {
     let dir = app.state::<Recordings>().note_dir(id)?;
+    // Never reuse a take's name, even one still being finished.
+    let offset_ms = archive::free_offset(&dir, offset_ms);
     let writer = Mutex::new(TakeWriter::new(dir, offset_ms));
     let app = app.clone();
     Some(std::sync::Arc::new(move |channel, samples| {
@@ -102,31 +104,56 @@ pub fn tap<R: Runtime>(app: &AppHandle<R>, id: MeetingId, offset_ms: u64) -> Opt
     }))
 }
 
-/// Merges and compresses a finished take off the async runtime, then tells
-/// the note its audio is ready.
-pub fn finish<R: Runtime>(app: &AppHandle<R>, id: MeetingId, offset_ms: u64) {
+/// Merges and compresses note `id`'s stopped takes off the async runtime,
+/// then tells the note its audio is ready. Call it right after the session
+/// stops: which takes to finish is decided now, so a take started by a quick
+/// Resume isn't touched.
+pub fn finish<R: Runtime>(app: &AppHandle<R>, id: MeetingId) {
     let Some(dir) = app.state::<Recordings>().note_dir(id) else {
         return;
     };
+    let takes: Vec<(PathBuf, u64)> = archive::unfinished_takes(&dir)
+        .into_iter()
+        .map(|o| (dir.clone(), o))
+        .collect();
+    if takes.is_empty() {
+        return;
+    }
     let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || match archive::finish_take(&dir, offset_ms) {
-        Ok(Some(_)) => {
+    tauri::async_runtime::spawn_blocking(move || {
+        if finish_all(&takes) {
             let _ = app.emit(SAVED_EVENT, id);
         }
-        Ok(None) => {}
-        Err(e) => eprintln!("porridge: couldn't finish a recording: {e}"),
     });
 }
 
-/// Finishes takes left behind when the app quit or crashed mid-recording.
-pub fn recover(root: &Path) {
-    for note in std::fs::read_dir(root).into_iter().flatten().flatten() {
-        for offset in archive::unfinished_takes(&note.path()) {
-            if let Err(e) = archive::finish_take(&note.path(), offset) {
-                eprintln!("porridge: couldn't recover a recording: {e}");
-            }
+/// Takes left unfinished when the app quit or crashed mid-recording. Listed
+/// at launch, before anything can record, so a live take is never included.
+pub fn left_over(root: &Path) -> Vec<(PathBuf, u64)> {
+    std::fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .flat_map(|note| {
+            let dir = note.path();
+            archive::unfinished_takes(&dir)
+                .into_iter()
+                .map(move |o| (dir.clone(), o))
+        })
+        .collect()
+}
+
+/// Finishes the given takes; true if any audio was saved.
+pub fn finish_all(takes: &[(PathBuf, u64)]) -> bool {
+    let mut saved = false;
+    for (dir, offset) in takes {
+        match archive::finish_take(dir, *offset) {
+            Ok(Some(_)) => saved = true,
+            Ok(None) => {}
+            Err(e) => eprintln!("porridge: couldn't finish a recording: {e}"),
         }
     }
+    saved
 }
 
 /// Deletes a note's audio for good (emptying the trash, or a note that
@@ -169,7 +196,9 @@ mod tests {
         let mut w = TakeWriter::new(rec.note_dir(id).unwrap(), 2_000);
         w.write(Side::Me, &[5; 1_600]).unwrap();
         w.close().unwrap();
-        recover(root.path());
+        let found = left_over(root.path());
+        assert_eq!(found.len(), 1);
+        assert!(finish_all(&found));
         let dir = rec.note_dir(id).unwrap();
         assert!(archive::unfinished_takes(&dir).is_empty());
         assert_eq!(archive::takes(&dir).len(), 1);

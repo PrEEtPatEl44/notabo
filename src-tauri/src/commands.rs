@@ -472,10 +472,10 @@ pub async fn stop_session<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Resul
         .active
         .store(false, std::sync::atomic::Ordering::Relaxed);
     crate::tray::set_recording(app, false);
-    let (id, offset_ms) = (session.meeting_id, session.offset_ms);
+    let id = session.meeting_id;
     // Stopping drops the audio tap, which closes the take's files.
     session.stop().await;
-    crate::recordings::finish(app, id, offset_ms);
+    crate::recordings::finish(app, id);
     app.state::<Db>()
         .run(|s| s.end_meeting(id, chrono::Utc::now()))?;
     Ok(id)
