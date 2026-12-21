@@ -1,5 +1,5 @@
 //! Notices Zoom and Google Meet calls (porridge-detect) and offers to take
-//! notes in a small always-on-top window, like Granola's prompt. Needs no
+//! notes in a small always-on-top window. Needs no
 //! notification permission. Each call prompts once; dismissing lasts until
 //! the app lets go of the mic.
 
