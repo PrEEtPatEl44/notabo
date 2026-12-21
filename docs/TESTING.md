@@ -38,7 +38,7 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). U
 - [ ] Take notes in a call, then click back to the call: a pill with sound bars and the time appears at the right of the screen. It goes away when Porridge is in front.
 - [ ] Make the call full screen: the pill is still there. So is the "Meeting detected" popup, if a call starts while another app is full screen.
 - [ ] Click the pill while typing in another app: the live transcript opens, new lines appear as people speak, and what you type still goes to the other app.
-- [ ] Drag it, open it and close it: it goes back to where you put it, also in the next recording.
+- [ ] Drag it anywhere and let go: it slides to the nearer side of the screen, and opens inwards from there. The next recording starts on that side, at that height.
 - [ ] Pause, Resume, Stop and Open note work. After Stop the overlay closes.
 - [ ] Settings › Transcription › "Show a small overlay above other apps while recording" turns it off, also during a recording.
 

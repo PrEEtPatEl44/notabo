@@ -48,14 +48,22 @@ pub fn open<R: Runtime>(
 }
 
 #[cfg(target_os = "macos")]
-pub use macos::{close, drag, float, frame, hide, set_frame, show};
+pub use macos::{close, drag, float, frame, hide, mouse_down, set_frame, show};
 #[cfg(not(target_os = "macos"))]
-pub use plain::{close, drag, float, frame, hide, set_frame, show};
+pub use plain::{close, drag, float, frame, hide, mouse_down, set_frame, show};
 
-/// Moves the panel with the mouse, while its button is held down.
+/// Moves the panel with the mouse until its button is released.
 #[tauri::command]
 pub async fn drag_popup<R: Runtime>(window: WebviewWindow<R>) {
     drag(&window);
+    if window.label() != crate::overlay::WINDOW {
+        return;
+    }
+    // macOS moves the window by itself and doesn't say when it's let go.
+    while mouse_down(window.app_handle()) {
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    }
+    crate::overlay::dropped(window.app_handle());
 }
 
 #[cfg(target_os = "macos")]
@@ -215,14 +223,18 @@ mod macos {
         })?
     }
 
-    pub fn set_frame<R: Runtime>(app: &AppHandle<R>, label: &str, frame: Frame) {
+    pub fn set_frame<R: Runtime>(app: &AppHandle<R>, label: &str, frame: Frame, slide: bool) {
         let label = label.to_string();
         on_main(app, move |mtm| {
             if let Some(p) = panel(&label) {
-                p.setFrame_display(to_rect(frame, main_height(mtm)), true);
+                p.setFrame_display_animate(to_rect(frame, main_height(mtm)), true, slide);
                 p.invalidateShadow();
             }
         });
+    }
+
+    pub fn mouse_down<R: Runtime>(app: &AppHandle<R>) -> bool {
+        on_main(app, |_| NSEvent::pressedMouseButtons() & 1 == 1).unwrap_or(false)
     }
 
     pub fn drag<R: Runtime>(window: &WebviewWindow<R>) {
@@ -306,11 +318,14 @@ mod plain {
             h: s.height,
         })
     }
-    pub fn set_frame<R: Runtime>(app: &AppHandle<R>, label: &str, f: Frame) {
+    pub fn set_frame<R: Runtime>(app: &AppHandle<R>, label: &str, f: Frame, _: bool) {
         if let Some(w) = app.get_webview_window(label) {
             let _ = w.set_size(LogicalSize::new(f.w, f.h));
             let _ = w.set_position(LogicalPosition::new(f.x, f.y));
         }
+    }
+    pub fn mouse_down<R: Runtime>(_: &AppHandle<R>) -> bool {
+        false
     }
     pub fn drag<R: Runtime>(window: &WebviewWindow<R>) {
         let _ = window.start_dragging();

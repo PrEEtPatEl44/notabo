@@ -1,9 +1,12 @@
 //! The overlay: a small pill above other apps while a note is recording and
-//! Porridge isn't in front. It opens up to show the live transcript.
+//! Porridge isn't in front. It opens up to show the live transcript. It sticks
+//! to the left or right side of the screen: dragging it picks the side and the
+//! height, and it slides to the edge when let go.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::commands::{Db, Recorder};
@@ -14,9 +17,9 @@ pub const WINDOW: &str = "overlay";
 const PILL: Size = (118.0, 40.0);
 const OPEN: Size = (340.0, 320.0);
 const CORNER: f64 = 20.0;
-/// Kept clear of the screen's edges.
-const MARGIN: f64 = 12.0;
-/// Where the pill was last put, in the settings table.
+/// The gap to the side it sticks to.
+const GAP: f64 = 6.0;
+/// Which side it was last on, in the settings table.
 const PLACE_KEY: &str = "overlay_place";
 
 type Size = (f64, f64);
@@ -33,24 +36,38 @@ struct Area {
 
 impl Area {
     fn contains(&self, (x, y): Point) -> bool {
-        x >= self.x && x <= self.x + self.w && y >= self.y && y <= self.y + self.h
+        x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
+    }
+
+    fn centre(&self) -> Point {
+        (self.x + self.w / 2.0, self.y + self.h / 2.0)
     }
 }
 
 #[derive(Default)]
 pub struct Overlay {
     main_in_front: AtomicBool,
-    place: Mutex<Place>,
+    /// Where the pill is; `None` until it's first shown.
+    dock: Mutex<Option<Dock>>,
     /// One show or hide at a time.
     syncing: Mutex<()>,
 }
 
-#[derive(Default, Clone, Copy)]
-struct Place {
-    /// The pill's top-right corner. Opening grows to the left and down.
-    corner: Option<Point>,
-    /// Where we last moved the window to, to tell our moves from the user's.
-    put: Option<Point>,
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Side {
+    Left,
+    Right,
+}
+
+/// The side it sticks to, and the pill's height on it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+struct Dock {
+    side: Side,
+    /// The pill's top.
+    y: f64,
+    /// A point on the screen it's on, to find that screen again.
+    screen: Point,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -62,26 +79,48 @@ fn wanted(turned_on: bool, recording: bool, main_in_front: bool) -> bool {
     turned_on && recording && !main_in_front
 }
 
-/// The right edge of the screen, halfway down: clear of the call's controls.
-fn default_corner(a: Area) -> Point {
-    (a.x + a.w - MARGIN, a.y + (a.h - PILL.1) / 2.0)
+impl Dock {
+    /// On the right, halfway down: clear of the call's controls.
+    fn start(a: Area) -> Self {
+        Self {
+            side: Side::Right,
+            y: a.y + (a.h - PILL.1) / 2.0,
+            screen: a.centre(),
+        }
+    }
+
+    /// Where it goes when let go at `f`: the nearer side, at that height.
+    fn nearest(f: Frame, areas: &[Area]) -> Option<Self> {
+        let centre = (f.x + f.w / 2.0, f.y + f.h / 2.0);
+        let a = area_for(centre, areas)?;
+        Some(Self {
+            side: if centre.0 < a.centre().0 {
+                Side::Left
+            } else {
+                Side::Right
+            },
+            y: f.y,
+            screen: a.centre(),
+        })
+    }
+
+    /// The window's place on screen, moved up if it would run off the bottom.
+    fn frame(self, (w, h): Size, areas: &[Area]) -> Option<Frame> {
+        let a = area_for(self.screen, areas)?;
+        let x = match self.side {
+            Side::Left => a.x + GAP,
+            Side::Right => a.x + a.w - GAP - w,
+        };
+        let y = self.y.min(a.y + a.h - GAP - h).max(a.y + GAP);
+        Some(Frame { x, y, w, h })
+    }
 }
 
-/// The window's top-left for a pill whose top-right is at `corner`, moved as
-/// little as needed to be fully on screen.
-fn top_left(corner: Point, size: Size, a: Area) -> Point {
-    let clamp = |v: f64, lo: f64, hi: f64| v.min(hi).max(lo);
-    (
-        clamp(corner.0 - size.0, a.x, a.x + a.w - size.0),
-        clamp(corner.1, a.y, a.y + a.h - size.1),
-    )
-}
-
-/// The screen `corner` is on, or else the first (it was unplugged).
-fn area_for(corner: Point, areas: &[Area]) -> Option<Area> {
+/// The screen `p` is on, or else the first (that one was unplugged).
+fn area_for(p: Point, areas: &[Area]) -> Option<Area> {
     areas
         .iter()
-        .find(|a| a.contains(corner))
+        .find(|a| a.contains(p))
         .or(areas.first())
         .copied()
 }
@@ -132,8 +171,6 @@ pub fn sync<R: Runtime>(app: &AppHandle<R>) {
                 build(&app);
             }
         } else if built {
-            settle(&app);
-            remember(&app);
             // Kept while recording, so it comes back at once with its lines.
             if recording {
                 panel::hide(&app, WINDOW);
@@ -150,43 +187,33 @@ fn build<R: Runtime>(app: &AppHandle<R>) {
         .run(|s| s.setting(PLACE_KEY))
         .ok()
         .flatten()
-        .and_then(|json| serde_json::from_str::<Point>(&json).ok());
+        .and_then(|json| serde_json::from_str::<Dock>(&json).ok());
     let areas = areas(app);
-    let Some(&primary) = areas.first() else {
+    let Some(dock) = saved.or_else(|| areas.first().map(|a| Dock::start(*a))) else {
         return;
     };
-    let corner = saved.unwrap_or_else(|| default_corner(primary));
-    let at = top_left(corner, PILL, area_for(corner, &areas).unwrap_or(primary));
-    *lock(&app.state::<Overlay>().place) = Place {
-        corner: Some(corner),
-        put: Some(at),
+    let Some(frame) = dock.frame(PILL, &areas) else {
+        return;
     };
+    *lock(&app.state::<Overlay>().dock) = Some(dock);
     let title = "Porridge is recording";
-    panel::open(
-        app,
-        WINDOW,
-        "index.html#overlay",
-        title,
-        frame(at, PILL),
-        CORNER,
-    );
+    panel::open(app, WINDOW, "index.html#overlay", title, frame, CORNER);
 }
 
-fn frame((x, y): Point, (w, h): Size) -> Frame {
-    Frame { x, y, w, h }
-}
-
-/// Takes note of where the user dragged it, if they did.
-fn settle<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(now) = panel::frame(app, WINDOW) {
-        lock(&app.state::<Overlay>().place).settle(now);
+/// Let go after a drag: slide to the nearer side, and stay there from now on.
+pub fn dropped<R: Runtime>(app: &AppHandle<R>) {
+    let areas = areas(app);
+    let Some(now) = panel::frame(app, WINDOW) else {
+        return;
+    };
+    let Some(dock) = Dock::nearest(now, &areas) else {
+        return;
+    };
+    *lock(&app.state::<Overlay>().dock) = Some(dock);
+    if let Some(frame) = dock.frame((now.w, now.h), &areas) {
+        panel::set_frame(app, WINDOW, frame, true);
     }
-}
-
-/// Keeps where the user put the pill for next time.
-fn remember<R: Runtime>(app: &AppHandle<R>) {
-    let corner = lock(&app.state::<Overlay>().place).corner;
-    if let Some(json) = corner.and_then(|c| serde_json::to_string(&c).ok()) {
+    if let Ok(json) = serde_json::to_string(&dock) {
         let _ = app.state::<Db>().run(|s| s.set_setting(PLACE_KEY, &json));
     }
 }
@@ -202,41 +229,14 @@ pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &tauri::Win
     }
 }
 
-impl Place {
-    /// The window is at `now`. If that's not where we put it, the user
-    /// dragged it, and that's where the pill goes back to from now on.
-    fn settle(&mut self, now: Frame) {
-        let ours = self
-            .put
-            .is_some_and(|p| (p.0 - now.x).abs() < 1.5 && (p.1 - now.y).abs() < 1.5);
-        if !ours {
-            self.corner = Some((now.x + now.w, now.y));
-            self.put = Some((now.x, now.y));
-        }
-    }
-}
-
 /// Opens the pill into the transcript, or closes it again.
 #[tauri::command]
 pub async fn overlay_expand<R: Runtime>(app: AppHandle<R>, expanded: bool) {
-    if app.get_webview_window(WINDOW).is_none() {
-        return;
-    }
-    settle(&app);
-    let areas = areas(&app);
+    let dock = *lock(&app.state::<Overlay>().dock);
     let size = if expanded { OPEN } else { PILL };
-    let at = {
-        let state = app.state::<Overlay>();
-        let mut place = lock(&state.place);
-        let Some(corner) = place.corner else { return };
-        let Some(area) = area_for(corner, &areas) else {
-            return;
-        };
-        let at = top_left(corner, size, area);
-        place.put = Some(at);
-        at
-    };
-    panel::set_frame(&app, WINDOW, frame(at, size));
+    if let Some(frame) = dock.and_then(|d| d.frame(size, &areas(&app))) {
+        panel::set_frame(&app, WINDOW, frame, false);
+    }
 }
 
 /// "Open note": the note being recorded, in the main window.
@@ -275,44 +275,57 @@ mod tests {
         assert!(!wanted(false, true, false), "turned off");
     }
 
+    const BOTH: &[Area] = &[SCREEN, SECOND];
+
+    fn at(x: f64, y: f64, (w, h): Size) -> Frame {
+        Frame { x, y, w, h }
+    }
+
     #[test]
-    fn starts_on_the_right_and_opens_to_the_left() {
-        let corner = default_corner(SCREEN);
-        let pill = top_left(corner, PILL, SCREEN);
-        let open = top_left(corner, OPEN, SCREEN);
-        assert_eq!(pill.0 + PILL.0, 1428.0);
-        assert_eq!(open.0 + OPEN.0, 1428.0, "the right edge stays put");
-        assert_eq!(open.1, pill.1);
+    fn starts_on_the_right_and_opens_inwards() {
+        let dock = Dock::start(SCREEN);
+        let pill = dock.frame(PILL, BOTH).unwrap();
+        let open = dock.frame(OPEN, BOTH).unwrap();
+        assert_eq!(pill.x + pill.w, 1434.0);
+        assert_eq!(open.x + open.w, 1434.0, "still on the side");
+        assert_eq!(open.y, pill.y);
+    }
+
+    #[test]
+    fn sticks_to_the_nearer_side_wherever_it_is_let_go() {
+        let left = Dock::nearest(at(500.0, 300.0, PILL), BOTH).unwrap();
+        assert_eq!(left.side, Side::Left);
+        assert_eq!(left.frame(PILL, BOTH), Some(at(6.0, 300.0, PILL)));
+        assert_eq!(left.frame(OPEN, BOTH), Some(at(6.0, 300.0, OPEN)));
+        let right = Dock::nearest(at(900.0, 300.0, PILL), BOTH).unwrap();
+        assert_eq!(right.frame(PILL, BOTH), Some(at(1316.0, 300.0, PILL)));
+        // Off the top or bottom comes back on.
+        let low = Dock::nearest(at(1300.0, 890.0, PILL), BOTH).unwrap();
+        assert_eq!(low.frame(PILL, BOTH), Some(at(1316.0, 854.0, PILL)));
     }
 
     #[test]
     fn opening_near_the_bottom_stays_on_screen_and_closing_goes_back() {
-        let corner = (300.0, 850.0);
-        assert_eq!(top_left(corner, OPEN, SCREEN), (0.0, 580.0));
-        assert_eq!(top_left(corner, PILL, SCREEN), (182.0, 850.0));
+        let dock = Dock::nearest(at(1300.0, 850.0, PILL), BOTH).unwrap();
+        assert_eq!(dock.frame(OPEN, BOTH).unwrap().y, 574.0);
+        assert_eq!(dock.frame(PILL, BOTH).unwrap().y, 850.0);
     }
 
     #[test]
     fn stays_on_the_screen_it_was_put_on_unless_that_is_gone() {
-        let corner = (-100.0, 500.0);
-        assert_eq!(area_for(corner, &[SCREEN, SECOND]), Some(SECOND));
-        assert_eq!(area_for(corner, &[SCREEN]), Some(SCREEN));
-        let at = top_left(corner, PILL, SCREEN);
-        assert_eq!(at, (0.0, 500.0), "back on a screen that exists");
-        assert_eq!(area_for(corner, &[]), None);
+        let dock = Dock::nearest(at(-1800.0, 500.0, PILL), BOTH).unwrap();
+        assert_eq!(dock.frame(PILL, BOTH).unwrap().x, -1914.0);
+        assert_eq!(dock.frame(PILL, &[SCREEN]).unwrap().x, 6.0, "unplugged");
+        assert_eq!(dock.frame(PILL, &[]), None);
+        // Both screens meet at x = 0; each side belongs to its own screen.
+        let seam = Dock::nearest(at(-130.0, 500.0, PILL), BOTH).unwrap();
+        assert_eq!(seam.frame(PILL, BOTH).unwrap().x, -124.0);
     }
 
     #[test]
-    fn only_the_users_moves_change_where_it_goes_back_to() {
-        let mut p = Place {
-            corner: Some((300.0, 850.0)),
-            put: Some((0.0, 580.0)),
-        };
-        p.settle(frame((0.4, 580.0), OPEN));
-        assert_eq!(p.corner, Some((300.0, 850.0)), "where we put it");
-        p.settle(frame((100.0, 200.0), OPEN));
-        assert_eq!(p.corner, Some((440.0, 200.0)), "dragged while open");
-        p.settle(frame((100.0, 200.0), OPEN));
-        assert_eq!(p.corner, Some((440.0, 200.0)));
+    fn the_saved_place_reads_back() {
+        let dock = Dock::start(SCREEN);
+        let json = serde_json::to_string(&dock).unwrap();
+        assert_eq!(serde_json::from_str::<Dock>(&json).unwrap(), dock);
     }
 }
