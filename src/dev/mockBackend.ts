@@ -83,6 +83,8 @@ const SCRIPT: [number, "mic" | "system", string, boolean][] = [
   [1200, "mic", "Sounds good, pricing is my main question.", true],
 ];
 const send = (e: LiveEvent) => void emit("recording", e);
+// Tests send warnings and errors themselves.
+(window as any).__mockLive = send;
 function startScript(id: string) {
   live = { id, paused: false, timers: [] };
   send({ type: "state", meeting_id: id, state: "recording" });
@@ -145,7 +147,7 @@ function stopScript() {
 const consentPosts: Record<string, unknown> = {};
 let settings: Settings = {
   server_url: null,
-  transcription: { provider: "deepgram", model: "nova-3", language: "en", keep_recordings: false },
+  transcription: { provider: "deepgram", model: "nova-3", language: "en", keep_recordings: false, show_overlay: true },
   ai: { notes_model: "openai/gpt-6-sol", chat_model: "openai/gpt-6-sol" },
   consent: { post_in_chat: false, message: "I'm using Porridge to transcribe this meeting and take notes." },
   detection: { detect_meetings: true, zoom: true, meet: true, auto_stop: true },
@@ -177,6 +179,16 @@ function testConnection(): ConnectionReport {
 type Args = Record<string, any>;
 
 export function install() {
+  // The overlay's window opens on a call that's already recording.
+  if (location.hash === "#overlay") {
+    const id = "overlay-note";
+    meetings.push({
+      id, title: "Weekly sync", started_at: new Date().toISOString(), ended_at: null, platform: null, kind: null,
+      calendar_event_id: null, template_id: null, raw_notes: "", deleted_at: null,
+    });
+    setTimeout(() => startScript(id), 0);
+    live = { id, paused: false, timers: [] };
+  }
   mockIPC((cmd: string, args?: Args) => {
     const a = args ?? {};
     switch (cmd) {
@@ -318,6 +330,13 @@ export function install() {
         return { label: "Zoom" };
       case "auto_stop_countdown":
         return { message: "Zoom call ended", remaining_ms: 15000 };
+      case "overlay_expand":
+        ((window as any).__overlayCalls ??= []).push(`${cmd} ${a.expanded}`);
+        return null;
+      case "drag_popup":
+      case "open_recording_note":
+        ((window as any).__overlayCalls ??= []).push(cmd);
+        return null;
       case "keep_recording":
       case "take_notes_for_detected":
       case "dismiss_detected":

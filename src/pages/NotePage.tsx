@@ -4,6 +4,7 @@ import { onLive, recording, type RecordingState } from "../lib/recording";
 import { notes as notesApi, onEnhance, stripTags } from "../lib/notes";
 import { MeetingChat } from "../components/MeetingChat";
 import { ConsentNotice } from "../components/ConsentNotice";
+import { Bars, isHearing } from "../components/Bars";
 import { pieces, plain, type ChatMessage } from "../lib/chat";
 import { GENERAL, templates as templatesApi, type Template } from "../lib/templates";
 
@@ -245,7 +246,7 @@ export function NotePage({ meetingId }: { meetingId: string }) {
 
   const live = state !== "stopped";
   const canGenerate = !live && writing === null && (lines.length > 0 || Boolean(notes?.trim()));
-  const hearing = state === "recording" && Math.max(levels.mic, levels.system) > 0.15;
+  const hearing = state === "recording" && isHearing(levels);
 
   if (discarded) {
     return (
@@ -429,18 +430,6 @@ export function NotePage({ meetingId }: { meetingId: string }) {
         </p>
       )}
     </div>
-  );
-}
-
-function Bars({ levels, hearing, paused }: { levels: Record<Channel, number>; hearing: boolean; paused: boolean }) {
-  const l = Math.max(levels.mic, levels.system);
-  const h = (k: number) => (paused ? 4 : Math.max(4, Math.round(4 + 10 * Math.min(1, l * k))));
-  return (
-    <span className="bars" data-live={!paused} data-hearing={hearing} aria-hidden>
-      <span style={{ height: h(0.8) }} />
-      <span style={{ height: h(1.2) }} />
-      <span style={{ height: h(1) }} />
-    </span>
   );
 }
 

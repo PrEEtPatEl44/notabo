@@ -117,6 +117,11 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
           checked={s.transcription.keep_recordings}
           onChange={(v) => update((d) => (d.transcription.keep_recordings = v))}
         />
+        <Toggle
+          label="Show a small overlay above other apps while recording"
+          checked={s.transcription.show_overlay}
+          onChange={(v) => update((d) => (d.transcription.show_overlay = v))}
+        />
       </section>
 
       <section className="settings__section">

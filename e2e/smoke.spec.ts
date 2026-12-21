@@ -447,3 +447,52 @@ test("consent: posting in the chat is off until turned on", async ({ page }) => 
   await expect(post).not.toBeChecked();
   await expect(page.getByRole("textbox", { name: "Consent message" })).toBeDisabled();
 });
+
+test("overlay: the pill opens into the live transcript, with pause, stop and open note", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 340, height: 320 });
+  await page.goto("/#overlay");
+  const calls = () => page.evaluate(() => (window as any).__overlayCalls ?? []);
+  const pill = page.getByRole("button", { name: "Show live transcript" });
+  await expect(pill).toHaveText(/^\d+:\d\d$/);
+  await pill.click();
+  const panel = page.getByRole("region", { name: "Live transcript" });
+  await expect(panel.getByText("Weekly sync")).toBeVisible();
+  await expect(panel.getByText("let's look at the renewal.")).toHaveCount(1);
+  await expect(panel.getByText("pricing is my main question.")).toHaveCount(1);
+  expect(await calls()).toEqual(["overlay_expand true"]);
+
+  await panel.getByRole("button", { name: "Pause" }).click();
+  await expect(panel.getByRole("button", { name: "Resume" })).toBeVisible();
+  await panel.getByRole("button", { name: "Hide live transcript" }).click();
+  await expect(pill).toHaveText("Paused");
+  await pill.click();
+  await panel.getByRole("button", { name: "Open note" }).click();
+  expect(await calls()).toEqual(["overlay_expand true", "overlay_expand false", "overlay_expand true", "open_recording_note"]);
+  await panel.getByRole("button", { name: "Stop" }).click();
+  await expect(panel.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+test("overlay: a warning shows on the pill and clears", async ({ page }) => {
+  await page.goto("/#overlay");
+  const pill = page.getByRole("button", { name: /Show live transcript/ });
+  await expect(pill).toHaveText(/^\d+:\d\d$/);
+  await page.evaluate(() => (window as any).__mockLive({ type: "warning", message: "Not hearing audio." }));
+  await expect(pill).toHaveAccessibleName(/Not hearing audio/);
+  await expect(page.locator(".overlay__dot")).toBeVisible();
+  await page.evaluate(() => (window as any).__mockLive({ type: "warning", message: null }));
+  await expect(page.locator(".overlay__dot")).toHaveCount(0);
+});
+
+test("overlay: can be turned off in Settings", async ({ page }) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByRole("button", { name: "Settings" }).click();
+  const toggle = page.getByLabel("Show a small overlay above other apps while recording");
+  await expect(toggle).toBeChecked();
+  await page.getByText("Show a small overlay above other apps while recording").click();
+  await nav.getByRole("button", { name: "Home" }).click();
+  await nav.getByRole("button", { name: "Settings" }).click();
+  await expect(toggle).not.toBeChecked();
+});
