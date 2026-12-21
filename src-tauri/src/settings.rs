@@ -25,8 +25,9 @@ pub struct Transcription {
     pub model: String,
     /// BCP-47 language, or "multi" for automatic.
     pub language: String,
-    /// Keep the meeting audio after it's transcribed. Off by default: audio
-    /// is deleted once the transcript is saved.
+    /// Save the meeting audio on this Mac (`recordings/` next to the
+    /// database), to play back and reuse. Off by default: audio is only
+    /// streamed to transcription, never written to disk.
     pub keep_recordings: bool,
 }
 

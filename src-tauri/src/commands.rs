@@ -111,10 +111,19 @@ pub fn list_trash(db: State<'_, Db>) -> Result<Vec<MeetingSummary>> {
     with(&db, |s| s.list_trash())
 }
 
-/// Permanently deletes everything in the trash. The UI asks first.
+/// Permanently deletes everything in the trash, saved audio included. The
+/// UI asks first.
 #[tauri::command]
-pub fn empty_trash(db: State<'_, Db>) -> Result<usize> {
-    with(&db, |s| s.empty_trash())
+pub fn empty_trash(
+    db: State<'_, Db>,
+    recordings: State<'_, crate::recordings::Recordings>,
+) -> Result<usize> {
+    let trashed = with(&db, |s| s.list_trash())?;
+    let n = with(&db, |s| s.empty_trash())?;
+    for m in trashed {
+        crate::recordings::delete(&recordings, m.id);
+    }
+    Ok(n)
 }
 
 // ---------- app status and settings ----------
@@ -312,7 +321,10 @@ pub struct RecordingStatus {
     pub elapsed_secs: u64,
 }
 
-fn emit_live<R: tauri::Runtime>(app: &tauri::AppHandle<R>, event: &crate::recording::LiveEvent) {
+pub(crate) fn emit_live<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    event: &crate::recording::LiveEvent,
+) {
     use tauri::Emitter;
     let _ = app.emit("recording", event);
 }
@@ -397,6 +409,12 @@ pub async fn start_recording<R: tauri::Runtime>(
         .map(|seg| seg.end_ms)
         .max()
         .map_or(0, |end| end + 1_000);
+    // Saved only on this Mac, and only if Settings says so.
+    let tap = if settings.transcription.keep_recordings {
+        crate::recordings::tap(&app, id, offset_ms)
+    } else {
+        None
+    };
     let save_app = app.clone();
     let sink_app = app.clone();
     let fail_app = app.clone();
@@ -419,6 +437,7 @@ pub async fn start_recording<R: tauri::Runtime>(
                 let _ = stop_session(&app).await;
             });
         }),
+        tap,
     )
     .await?;
     *slot = Some(session);
@@ -453,8 +472,10 @@ pub async fn stop_session<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Resul
         .active
         .store(false, std::sync::atomic::Ordering::Relaxed);
     crate::tray::set_recording(app, false);
-    let id = session.meeting_id;
+    let (id, offset_ms) = (session.meeting_id, session.offset_ms);
+    // Stopping drops the audio tap, which closes the take's files.
     session.stop().await;
+    crate::recordings::finish(app, id, offset_ms);
     app.state::<Db>()
         .run(|s| s.end_meeting(id, chrono::Utc::now()))?;
     Ok(id)

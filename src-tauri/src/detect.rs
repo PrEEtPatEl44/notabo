@@ -310,6 +310,7 @@ pub async fn take_notes_for_detected<R: Runtime>(app: AppHandle<R>) -> Result<()
     if let Err(e) = started {
         // Don't leave an empty note behind; the prompt shows the error.
         let _ = app.state::<Db>().run(|s| s.purge(meeting.id));
+        crate::recordings::delete(&app.state(), meeting.id);
         return Err(e);
     }
     hide(&app);
