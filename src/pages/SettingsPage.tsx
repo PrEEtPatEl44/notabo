@@ -118,7 +118,7 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
           onChange={(v) => update((d) => (d.transcription.keep_recordings = v))}
         />
         <Toggle
-          label="Show a small overlay above other apps while recording"
+          label="Hide Porridge and show a small overlay while recording"
           checked={s.transcription.show_overlay}
           onChange={(v) => update((d) => (d.transcription.show_overlay = v))}
         />

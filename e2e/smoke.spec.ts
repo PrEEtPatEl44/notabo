@@ -485,13 +485,28 @@ test("overlay: a warning shows on the pill and clears", async ({ page }) => {
   await expect(page.locator(".overlay__dot")).toHaveCount(0);
 });
 
+test("overlay: says when the consent message wasn't posted", async ({ page }) => {
+  await page.setViewportSize({ width: 340, height: 320 });
+  await page.goto("/#overlay");
+  const pill = page.getByRole("button", { name: /Show live transcript/ });
+  await expect(pill).toHaveText(/^\d+:\d\d$/);
+  const post = { app: "Google Meet", message: "Hi", posted: false, reason: "No chat", needs_permission: false };
+  const send = (p: object) => page.evaluate((x) => (window as any).__mockConsentEvent(x), p);
+  await send({ ...post, meeting_id: "some-other-note" });
+  await expect(page.locator(".overlay__dot")).toHaveCount(0);
+  await send({ ...post, meeting_id: "overlay-note" });
+  await expect(page.locator(".overlay__dot")).toBeVisible();
+  await pill.click();
+  await expect(page.getByRole("status")).toContainText("wasn’t posted in Google Meet chat");
+});
+
 test("overlay: can be turned off in Settings", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main" });
   await nav.getByRole("button", { name: "Settings" }).click();
-  const toggle = page.getByLabel("Show a small overlay above other apps while recording");
+  const toggle = page.getByLabel("Hide Porridge and show a small overlay while recording");
   await expect(toggle).toBeChecked();
-  await page.getByText("Show a small overlay above other apps while recording").click();
+  await page.getByText("Hide Porridge and show a small overlay while recording").click();
   await nav.getByRole("button", { name: "Home" }).click();
   await nav.getByRole("button", { name: "Settings" }).click();
   await expect(toggle).not.toBeChecked();

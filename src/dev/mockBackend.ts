@@ -85,6 +85,7 @@ const SCRIPT: [number, "mic" | "system", string, boolean][] = [
 const send = (e: LiveEvent) => void emit("recording", e);
 // Tests send warnings and errors themselves.
 (window as any).__mockLive = send;
+(window as any).__mockConsentEvent = (post: unknown) => void emit("consent", post);
 function startScript(id: string) {
   live = { id, paused: false, timers: [] };
   send({ type: "state", meeting_id: id, state: "recording" });

@@ -35,12 +35,12 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). U
 - [ ] Auto-stop switch off: nothing stops by itself.
 
 **Overlay** (while recording, when Porridge isn't in front)
-- [ ] Take notes in a call, then click back to the call: a pill with sound bars and the time appears at the right of the screen. It goes away when Porridge is in front.
+- [ ] Start a note: Porridge hides, the call is back in front with the keyboard, and a pill with sound bars and the time appears at the right of the screen. Open note, the Dock icon or the menu-bar icon brings Porridge back, and the pill goes away.
 - [ ] Make the call full screen: the pill is still there. So is the "Meeting detected" popup, if a call starts while another app is full screen.
 - [ ] Click the pill while typing in another app: the live transcript opens, new lines appear as people speak, and what you type still goes to the other app.
 - [ ] Drag it anywhere and let go: it slides to the nearer side of the screen, and opens inwards from there. The next recording starts on that side, at that height.
 - [ ] Pause, Resume, Stop and Open note work. After Stop the overlay closes.
-- [ ] Settings › Transcription › "Show a small overlay above other apps while recording" turns it off, also during a recording.
+- [ ] Settings › Transcription › "Hide Porridge and show a small overlay while recording" turns it off, also during a recording. With it off, starting a note leaves the window open.
 
 **Consent message** (Porridge needs System Settings › Privacy & Security › Accessibility)
 - [ ] Alone in a Zoom meeting: `cargo run -p porridge-ax --example zoom_post -- "test"` prints PASS. It refuses to send unless you're the only participant.

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { dragHandle, overlay } from "../lib/overlay";
+import { consent, onConsent, type ConsentPost } from "../lib/detect";
 import { onLive, recording } from "../lib/recording";
 import { store, type Channel } from "../lib/store";
 import { Bars, isHearing } from "./Bars";
@@ -35,6 +36,7 @@ export function Overlay() {
   const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
+  const [post, setPost] = useState<ConsentPost | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -43,6 +45,7 @@ export function Overlay() {
       setNoteId(s.meeting_id);
       setPaused(s.paused);
       setStartedAt(Date.now() - s.elapsed_secs * 1000);
+      void consent.status(s.meeting_id).then((p) => mounted && p && setPost(p));
       void store.getMeeting(s.meeting_id).then((r) => mounted && r && setTitle(r.meeting.title));
       void store.getTranscript(s.meeting_id).then((segs) => {
         // Lines that arrived while this loaded are already saved too.
@@ -73,11 +76,13 @@ export function Overlay() {
           break;
       }
     });
+    const unlistenConsent = onConsent(setPost);
     const tick = setInterval(() => setNow(Date.now()), 500);
     return () => {
       mounted = false;
       clearInterval(tick);
       void unlisten.then((f) => f());
+      void unlistenConsent.then((f) => f());
     };
   }, []);
 
@@ -92,7 +97,12 @@ export function Overlay() {
     });
 
   const time = startedAt === null ? "" : clock(Math.max(0, Math.floor((now - startedAt) / 1000)));
-  const problem = error ?? warning;
+  // The note has the details and Copy message.
+  const notPosted =
+    post && !post.posted && post.meeting_id === noteId
+      ? `The transcription message wasn’t posted in ${post.app} chat. Open the note to copy it.`
+      : null;
+  const problem = error ?? warning ?? notPosted;
   const bars = <Bars levels={levels} hearing={!paused && isHearing(levels)} paused={paused} />;
 
   if (!open)
