@@ -165,6 +165,28 @@ pub fn takes(dir: &Path) -> Vec<Take> {
     found
 }
 
+/// `offset_ms`, or the next value after it that no take in `dir` uses yet.
+/// Two recordings can start at the same transcript offset (the first one
+/// produced no transcript); a 1 ms shift keeps them apart.
+pub fn free_offset(dir: &Path, offset_ms: u64) -> u64 {
+    let used = |o: u64| {
+        [
+            format!("take-{o}-me.wav"),
+            format!("take-{o}-them.wav"),
+            format!("take-{o}.wav"),
+            format!("take-{o}.m4a"),
+            format!("take-{o}.part.m4a"),
+        ]
+        .iter()
+        .any(|f| dir.join(f).exists())
+    };
+    let mut o = offset_ms;
+    while used(o) {
+        o += 1;
+    }
+    o
+}
+
 /// Takes whose sides were never merged (the app quit or crashed while
 /// recording), as `offset_ms` values.
 pub fn unfinished_takes(dir: &Path) -> Vec<u64> {
@@ -186,13 +208,13 @@ pub fn unfinished_takes(dir: &Path) -> Vec<u64> {
     v
 }
 
-/// Reads a side's samples. A WAV whose header wasn't updated (crash before a
-/// flush) is read up to its last flush; a missing side is empty.
-fn read_side(path: &Path) -> Vec<i16> {
-    let Ok(mut r) = hound::WavReader::open(path) else {
-        return Vec::new();
-    };
-    r.samples::<i16>().map_while(Result::ok).collect()
+/// A side's samples, streamed. A WAV whose header wasn't updated (crash
+/// before a flush) is read up to its last flush; a missing side is empty.
+fn read_side(path: &Path) -> Box<dyn Iterator<Item = i16>> {
+    match hound::WavReader::open(path) {
+        Ok(r) => Box::new(r.into_samples::<i16>().map_while(Result::ok)),
+        Err(_) => Box::new(std::iter::empty()),
+    }
 }
 
 /// Merges a take's sides into a stereo WAV (left = Me, right = Them; the
@@ -204,10 +226,11 @@ pub fn merge_take(dir: &Path, offset_ms: u64) -> Result<Option<PathBuf>, AudioEr
         side_path(dir, offset_ms, Side::Me),
         side_path(dir, offset_ms, Side::Them),
     );
-    let me = read_side(&me_path);
-    let them = read_side(&them_path);
-    let n = me.len().max(them.len());
-    if n == 0 {
+    let (mut me, mut them) = (
+        read_side(&me_path).peekable(),
+        read_side(&them_path).peekable(),
+    );
+    if me.peek().is_none() && them.peek().is_none() {
         let _ = fs::remove_file(&me_path);
         let _ = fs::remove_file(&them_path);
         return Ok(None);
@@ -217,12 +240,15 @@ pub fn merge_take(dir: &Path, offset_ms: u64) -> Result<Option<PathBuf>, AudioEr
         channels: 2,
         ..mono_spec()
     };
+    // Sample by sample, so a long meeting doesn't load into memory.
     let mut w = hound::WavWriter::create(&out, spec).map_err(|e| err(&e))?;
-    for i in 0..n {
-        w.write_sample(me.get(i).copied().unwrap_or(0))
-            .map_err(|e| err(&e))?;
-        w.write_sample(them.get(i).copied().unwrap_or(0))
-            .map_err(|e| err(&e))?;
+    loop {
+        let (l, r) = (me.next(), them.next());
+        if l.is_none() && r.is_none() {
+            break;
+        }
+        w.write_sample(l.unwrap_or(0)).map_err(|e| err(&e))?;
+        w.write_sample(r.unwrap_or(0)).map_err(|e| err(&e))?;
     }
     w.finalize().map_err(|e| err(&e))?;
     fs::remove_file(&me_path).ok();
@@ -239,12 +265,15 @@ pub fn finish_take(dir: &Path, offset_ms: u64) -> Result<Option<PathBuf>, AudioE
     };
     #[cfg(target_os = "macos")]
     {
+        // Written under a name `takes` skips, so a half-written file is never
+        // offered for playback.
+        let part = dir.join(format!("take-{offset_ms}.part.m4a"));
         let m4a = dir.join(format!("take-{offset_ms}.m4a"));
-        if compress(&wav, &m4a).is_ok() {
+        if compress(&wav, &part).is_ok() && fs::rename(&part, &m4a).is_ok() {
             fs::remove_file(&wav).ok();
             return Ok(Some(m4a));
         }
-        fs::remove_file(&m4a).ok();
+        fs::remove_file(&part).ok();
     }
     Ok(Some(wav))
 }
@@ -322,6 +351,44 @@ mod tests {
                 offset_ms: 5_000
             }]
         );
+    }
+
+    #[test]
+    fn two_takes_at_the_same_offset_both_keep_their_audio() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = free_offset(dir.path(), 0);
+        let mut w = TakeWriter::new(dir.path(), first);
+        w.write(Side::Me, &tone(1_600, 1)).unwrap();
+        w.close().unwrap();
+        // Resumed before the first take was finished, with no transcript yet.
+        let second = free_offset(dir.path(), 0);
+        assert_eq!((first, second), (0, 1));
+        let mut w = TakeWriter::new(dir.path(), second);
+        w.write(Side::Me, &tone(1_600, 2)).unwrap();
+        w.close().unwrap();
+        merge_take(dir.path(), first).unwrap().unwrap();
+        merge_take(dir.path(), second).unwrap().unwrap();
+        let firsts: Vec<i16> = takes(dir.path())
+            .iter()
+            .map(|t| {
+                hound::WavReader::open(&t.path)
+                    .unwrap()
+                    .samples::<i16>()
+                    .next()
+                    .unwrap()
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(firsts, [1, 2]);
+        assert_eq!(free_offset(dir.path(), 0), 2, "merged takes count as used");
+    }
+
+    #[test]
+    fn a_take_still_compressing_is_not_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("take-0.part.m4a"), b"").unwrap();
+        assert!(takes(dir.path()).is_empty());
+        assert_eq!(free_offset(dir.path(), 0), 1);
     }
 
     #[test]
