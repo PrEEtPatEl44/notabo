@@ -83,7 +83,10 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
         }}
       />
 
-      <CalendarSection />
+      <CalendarSection
+        remind={s.detection.remind}
+        onRemind={(v) => update((d) => (d.detection.remind = v))}
+      />
 
       <section className="settings__section">
         <h2 className="section-label">Transcription</h2>
@@ -326,7 +329,7 @@ function ServerSection({
   );
 }
 
-function CalendarSection() {
+function CalendarSection({ remind, onRemind }: { remind: boolean; onRemind: (on: boolean) => void }) {
   const [view, setView] = useState<CalendarView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -379,6 +382,13 @@ function CalendarSection() {
           </>
         )}
       </div>
+      {view?.account && (
+        <Toggle
+          label="Offer to join and take notes a minute before meetings with other people"
+          checked={remind}
+          onChange={onRemind}
+        />
+      )}
       {problem && (
         <p className="form-error" role="alert">
           {problem}

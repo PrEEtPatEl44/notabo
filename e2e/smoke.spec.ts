@@ -590,7 +590,23 @@ test("calendar: connect in Settings, start the next meeting's note from Home", a
   await page.evaluate(() => ((window as any).__mockCalendarError = "Google Calendar is unreachable"));
   await nav.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByRole("alert")).toContainText("unreachable");
+  const remind = page.getByLabel("Offer to join and take notes a minute before meetings with other people");
+  await expect(remind).toBeChecked();
   await page.getByRole("button", { name: "Disconnect" }).click();
   await expect(page.getByRole("button", { name: "Connect Google Calendar" })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("reminder: join and take notes, or dismiss; a problem shows in the window", async ({ page }) => {
+  const calls = () => page.evaluate(() => (window as any).__detectCalls ?? []);
+  await page.setViewportSize({ width: 400, height: 76 });
+  await page.goto("/#reminder");
+  const prompt = page.getByRole("dialog", { name: "Meeting starting" });
+  await expect(prompt).toContainText("Starts in a minute");
+  await expect(prompt).toContainText("Renewal check-in");
+  await page.evaluate(() => ((window as any).__mockJoinError = "Sign in to your Porridge server first"));
+  await prompt.getByRole("button", { name: "Join and take notes" }).click();
+  await expect(prompt.getByRole("alert")).toContainText("Sign in");
+  await prompt.getByRole("button", { name: "Dismiss" }).click();
+  await expect.poll(calls).toEqual(["join_reminder", "dismiss_reminder"]);
 });

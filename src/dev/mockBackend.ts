@@ -167,7 +167,7 @@ let settings: Settings = {
   transcription: { provider: "deepgram", model: "nova-3", language: "en", keep_recordings: false, show_overlay: true },
   ai: { notes_model: "openai/gpt-6-sol", chat_model: "openai/gpt-6-sol" },
   consent: { post_in_chat: false, message: "I'm using Porridge to transcribe this meeting and take notes." },
-  detection: { detect_meetings: true, zoom: true, meet: true, auto_stop: true },
+  detection: { detect_meetings: true, zoom: true, meet: true, auto_stop: true, remind: true },
 };
 let deviceToken: string | null = null;
 let signedInEmail: string | null = null;
@@ -343,6 +343,15 @@ export function install() {
         if (m) m.deleted_at = new Date().toISOString();
         return null;
       }
+      case "reminder_meeting":
+        return { title: "Renewal check-in", start: inMinutes(1), can_join: true };
+      case "join_reminder":
+        ((window as any).__detectCalls ??= []).push(cmd);
+        if ((window as any).__mockJoinError) throw (window as any).__mockJoinError;
+        return null;
+      case "dismiss_reminder":
+        ((window as any).__detectCalls ??= []).push(cmd);
+        return null;
       case "detected_meeting":
         return { label: "Zoom" };
       case "auto_stop_countdown":

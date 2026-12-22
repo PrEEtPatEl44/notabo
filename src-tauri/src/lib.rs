@@ -9,6 +9,7 @@ mod google_sign_in;
 mod overlay;
 mod panel;
 mod recording;
+mod reminder;
 mod secrets;
 mod settings;
 mod tray;
@@ -29,6 +30,9 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         calendar::connect_calendar,
         calendar::disconnect_calendar,
         calendar::open_event,
+        reminder::reminder_meeting,
+        reminder::dismiss_reminder,
+        reminder::join_reminder,
         overlay::overlay_expand,
         overlay::open_recording_note,
         panel::drag_popup,
@@ -89,6 +93,7 @@ pub fn run() {
             app.manage(secret_store());
             app.manage(calendar_secret_store());
             app.manage(calendar::Calendar::default());
+            app.manage(reminder::Reminder::default());
             app.manage(dev_env());
             app.manage(commands::Recorder::default());
             app.manage(detect::Detected::default());
@@ -96,6 +101,7 @@ pub fn run() {
             app.manage(consent::Posts::default());
             detect::spawn(app.handle().clone());
             calendar::spawn(app.handle().clone());
+            reminder::spawn(app.handle().clone());
             // The menu-bar icon is a nicety; never let it stop the app starting.
             if let Err(e) = tray::install(app.handle()) {
                 eprintln!("porridge: menu-bar icon unavailable: {e}");

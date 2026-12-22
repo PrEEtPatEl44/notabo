@@ -71,6 +71,11 @@ fn saved(store: &Store) -> Option<Saved> {
     serde_json::from_str(&json).ok()
 }
 
+/// The connected calendar's meetings.
+pub fn events(store: &Store) -> Vec<Event> {
+    saved(store).unwrap_or_default().events
+}
+
 fn save(app: &AppHandle<impl Runtime>, value: Option<&Saved>) -> Result<()> {
     let json = serde_json::to_string(&value).map_err(|e| e.to_string())?;
     app.state::<Db>().run(|s| s.set_setting(KEY, &json))
@@ -444,7 +449,7 @@ fn link_nearby(store: &Store, id: MeetingId, now: DateTime<Utc>) -> porridge_sto
     if note.calendar_event_id.is_some() {
         return Ok(false);
     }
-    let events = saved(store).unwrap_or_default().events;
+    let events = events(store);
     let Some(event) = nearby(&events, now) else {
         return Ok(false);
     };
@@ -471,7 +476,7 @@ pub fn link_started<R: Runtime>(app: &AppHandle<R>, id: MeetingId) {
 }
 
 /// The event's note, made if there isn't one yet.
-fn note_for(store: &Store, event: &Event) -> porridge_store::Result<MeetingId> {
+pub fn note_for(store: &Store, event: &Event) -> porridge_store::Result<MeetingId> {
     if let Some(id) = store.note_for_event(&event.id)? {
         return Ok(id);
     }

@@ -449,6 +449,26 @@ pub async fn start_recording<R: tauri::Runtime>(
     Ok(())
 }
 
+/// Starts recording a note from a popup and opens it in the main window,
+/// which stays out of the way if the overlay is there to show the recording.
+pub async fn take_notes<R: tauri::Runtime>(app: &tauri::AppHandle<R>, id: MeetingId) -> Result<()> {
+    use tauri::Emitter;
+    start_recording(
+        app.clone(),
+        app.state(),
+        app.state(),
+        app.state(),
+        app.state(),
+        id,
+    )
+    .await?;
+    if !crate::overlay::turned_on(app) {
+        crate::tray::show_main(app);
+    }
+    let _ = app.emit("open-note", id);
+    Ok(())
+}
+
 fn tracing_error(e: &str) {
     eprintln!("porridge: couldn't save a transcript segment: {e}");
 }

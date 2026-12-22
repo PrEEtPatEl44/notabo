@@ -67,6 +67,9 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). U
 - [ ] Leaving the calendar box unticked on Google's page says so, and connects nothing.
 - [ ] New note within 15 minutes of a meeting's start: the note takes the meeting's name.
 - [ ] A meeting on Home that's about to start opens its note and transcribes; a later one only opens its note.
+- [ ] A minute before a meeting with someone else in it, "Join and take notes" appears top right. It opens the call and starts the note, and the overlay shows.
+- [ ] Joining the call yourself instead: "Meeting detected" replaces the reminder.
+- [ ] While another note is recording, joining stops that one first and its notes are written.
 - [ ] Disconnect empties Home's list, and Porridge is gone from myaccount.google.com/connections or only has sign-in.
 
 ### Last live run: 2026-12-19, macOS 27, Zoom and Meet in Brave

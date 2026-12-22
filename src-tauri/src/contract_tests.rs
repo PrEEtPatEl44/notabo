@@ -58,6 +58,7 @@ fn app() -> (tauri::App<MockRuntime>, WebviewWindow<MockRuntime>) {
             super::secrets::Memory::default(),
         )))
         .manage(super::calendar::Calendar::default())
+        .manage(super::reminder::Reminder::default())
         .manage(super::commands::DevEnv::default())
         .manage(super::commands::Recorder::default())
         .manage(super::detect::Detected::default())
@@ -144,6 +145,11 @@ fn store_ts_matches_the_rust_commands() {
             let body = Value::Object(args.iter().map(|a| (a.clone(), sample(a))).collect());
             let err = call(&webview, cmd, body).unwrap_err();
             assert!(err.as_str().unwrap().contains(expect), "{cmd}: {err}");
+            continue;
+        }
+        if cmd == "join_reminder" {
+            let err = call(&webview, cmd, json!({})).unwrap_err();
+            assert!(err.as_str().unwrap().contains("coming up"), "{err}");
             continue;
         }
         if cmd == "open_event" {
