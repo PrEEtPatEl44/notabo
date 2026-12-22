@@ -3507,6 +3507,8 @@ name = "porridge-ax"
 version = "0.1.0"
 dependencies = [
  "cidre",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

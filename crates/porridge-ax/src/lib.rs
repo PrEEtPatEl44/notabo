@@ -1,6 +1,6 @@
 //! Accessibility (AX) automation for meeting apps: posting "this meeting is
 //! being transcribed" in a call's chat, the way a person would, without
-//! touching the clipboard or the keyboard.
+//! touching the clipboard or the keyboard, and reading who's talking.
 //!
 //! The logic works on any [`Node`] tree, so it's tested against fake trees
 //! built from what Zoom really exposes; [`macos::AxNode`] is the real one.
@@ -18,6 +18,10 @@ pub trait Node: Sized + Clone {
     /// The address of a web page (`AXWebArea`); empty for anything else.
     fn url(&self) -> String {
         String::new()
+    }
+    /// The CSS classes of a web page's element; empty for anything else.
+    fn classes(&self) -> Vec<String> {
+        Vec::new()
     }
     fn enabled(&self) -> bool;
     fn children(&self) -> Vec<Self>;
