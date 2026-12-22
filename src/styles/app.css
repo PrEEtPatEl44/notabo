@@ -182,6 +182,8 @@ input, textarea, select { font: inherit; color: inherit; }
   background: var(--bg-accent); font-size: var(--text-sm);
 }
 
+.notice--calendar { margin-top: 0; background: var(--bg-hover); }
+
 /* Note page: title, alerts, live controls, transcript (PRE-60) */
 .note__title { width: 100%; border: 0; background: transparent; color: var(--fg); outline: none; padding: 0; }
 .note__title::placeholder { color: var(--fg-tertiary); }
@@ -205,6 +207,22 @@ input, textarea, select { font: inherit; color: inherit; }
 .noterow--muted:hover { background: none; }
 .noterow__title { font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .noterow__time { color: var(--fg-tertiary); font-size: var(--text-sm); flex-shrink: 0; }
+
+/* Home: today and tomorrow in the calendar */
+.agenda { border: 1px solid var(--border-strong); border-radius: 16px; background: var(--bg-elevated); padding: 0 16px; }
+.agenda__day { display: flex; gap: 12px; padding: 14px 0; }
+.agenda__day + .agenda__day { border-top: 1px dashed var(--border-stronger); }
+.agenda__date { width: 88px; flex-shrink: 0; display: flex; align-items: center; align-self: flex-start; gap: 10px; min-height: 44px; font-size: var(--text-sm); line-height: 1.3; }
+.agenda__number { font-family: var(--font-display); font-size: 26px; line-height: 1; min-width: 30px; }
+.agenda__weekday { color: var(--fg-tertiary); }
+.agenda__none { margin: 0; align-self: center; color: var(--fg-tertiary); font-size: var(--text-md); padding-left: 13px; }
+.agenda__events { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.agenda__event { position: relative; width: 100%; min-height: 44px; display: flex; flex-direction: column; justify-content: center; gap: 1px; text-align: left; padding: 3px 10px 3px 13px; border: 0; border-radius: var(--radius-md); background: none; color: var(--fg); font: inherit; cursor: pointer; }
+.agenda__event::before { content: ""; position: absolute; left: 3px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--border-stronger); }
+.agenda__event[data-on="true"]::before { background: var(--live); }
+.agenda__event:hover { background: var(--bg-hover); }
+.agenda__title { max-width: 100%; font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agenda__time { color: var(--fg-secondary); font-size: var(--text-sm); }
 .noterow__snippet { color: var(--fg-secondary); font-size: var(--text-sm); }
 .noterow__snippet mark { background: color-mix(in srgb, var(--live) 28%, transparent); color: var(--fg); border-radius: 3px; padding: 0 1px; }
 .noterow__field { color: var(--fg-tertiary); margin-right: 6px; }

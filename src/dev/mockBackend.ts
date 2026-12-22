@@ -145,13 +145,29 @@ function stopScript() {
   send({ type: "state", meeting_id: id, state: "stopped" });
   return id;
 }
+// Tests connect in Settings; `__mockCalendarError` is what a failed sync says.
+let calendarAccount: string | null = null;
+const inMinutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString();
+const event = (id: string, title: string, start: number, solo = false) => ({
+  id, title, start: inMinutes(start), end: inMinutes(start + 30),
+  link: solo ? null : "https://meet.google.com/abc-defg-hij",
+  attendees: solo ? [] : [{ name: "Dana", email: "dana@example.com" }],
+});
+/** Minutes from now until `hour` tomorrow. */
+const tomorrowAt = (hour: number) => (new Date().setHours(24 + hour, 0, 0, 0) - Date.now()) / 60_000;
+const calendarEvents = [
+  event("e1", "Renewal check-in", 5),
+  event("e2", "Write the proposal", 5, true),
+  event("e3", "Design review", tomorrowAt(10)),
+  event("e4", "Planning", 3 * 24 * 60),
+];
 const consentPosts: Record<string, unknown> = {};
 let settings: Settings = {
   server_url: null,
   transcription: { provider: "deepgram", model: "nova-3", language: "en", keep_recordings: false, show_overlay: true },
   ai: { notes_model: "openai/gpt-6-sol", chat_model: "openai/gpt-6-sol" },
   consent: { post_in_chat: false, message: "I'm using Porridge to transcribe this meeting and take notes." },
-  detection: { detect_meetings: true, zoom: true, meet: true, auto_stop: true },
+  detection: { detect_meetings: true, zoom: true, meet: true, auto_stop: true, remind: true },
 };
 let deviceToken: string | null = null;
 let signedInEmail: string | null = null;
@@ -327,6 +343,15 @@ export function install() {
         if (m) m.deleted_at = new Date().toISOString();
         return null;
       }
+      case "reminder_meeting":
+        return { title: "Renewal check-in", start: inMinutes(1), can_join: true };
+      case "join_reminder":
+        ((window as any).__detectCalls ??= []).push(cmd);
+        if ((window as any).__mockJoinError) throw (window as any).__mockJoinError;
+        return null;
+      case "dismiss_reminder":
+        ((window as any).__detectCalls ??= []).push(cmd);
+        return null;
       case "detected_meeting":
         return { label: "Zoom" };
       case "auto_stop_countdown":
@@ -398,6 +423,32 @@ export function install() {
           throw "The server URL must start with https:// (http:// only for localhost)";
         settings = a.settings;
         return null;
+      }
+      case "calendar_view":
+        return {
+          account: calendarAccount,
+          error: (window as any).__mockCalendarError ?? null,
+          upcoming: calendarAccount ? calendarEvents : [],
+        };
+      case "connect_calendar":
+        if (!deviceToken) throw "Sign in to your Porridge server first";
+        calendarAccount = "you@example.com";
+        void emit("calendar");
+        return null;
+      case "disconnect_calendar":
+        calendarAccount = null;
+        void emit("calendar");
+        return null;
+      case "open_event": {
+        const e = calendarEvents.find((x) => x.id === a.id)!;
+        const known = meetings.find((x) => x.calendar_event_id === e.id && !x.deleted_at);
+        if (known) return known.id;
+        const m = {
+          id: crypto.randomUUID(), title: e.title, started_at: new Date().toISOString(), ended_at: null, platform: null,
+          kind: null, calendar_event_id: e.id, template_id: null, raw_notes: "", deleted_at: null,
+        };
+        meetings.push(m);
+        return m.id;
       }
       case "sign_in_with_google":
         // The real command opens Google in the browser; here it succeeds at once.

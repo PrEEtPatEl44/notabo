@@ -74,8 +74,8 @@ export default function App() {
               setRoute("note");
             }}
             searchRequest={searchRequest}
-            onOpenNote={(id) => {
-              setStartId(null);
+            onOpenNote={(id, start) => {
+              setStartId(start ? id : null);
               setNoteId(id);
               setRoute("note");
             }}

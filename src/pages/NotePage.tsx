@@ -18,6 +18,7 @@ import {
   StopIcon,
 } from "../components/icons";
 import { pieces, plain, type ChatMessage } from "../lib/chat";
+import { onNoteLinked } from "../lib/calendar";
 import { GENERAL, templates as templatesApi, type Template } from "../lib/templates";
 
 type View = "enhanced" | "mine" | "transcript";
@@ -76,6 +77,21 @@ export function NotePage({ meetingId, startNow = false }: { meetingId: string; s
     });
     return () => {
       live = false;
+    };
+  }, [meetingId]);
+
+  // The calendar may have named the note and picked its template.
+  useEffect(() => {
+    const unlisten = onNoteLinked((id) => {
+      if (id !== meetingId) return;
+      void store.getMeeting(id).then((r) => {
+        if (!r) return;
+        setTitle(r.meeting.title);
+        setTemplateId(r.meeting.template_id ?? GENERAL);
+      });
+    });
+    return () => {
+      void unlisten.then((f) => f());
     };
   }, [meetingId]);
 

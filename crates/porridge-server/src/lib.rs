@@ -179,6 +179,8 @@ pub fn app(config: Config) -> Router {
     let authed = Router::new()
         .route("/v1/stt/deepgram/token", post(deepgram_token))
         .route("/v1/providers/check", get(check_providers))
+        .route("/v1/calendar/google/connect", post(calendar_connect))
+        .route("/v1/calendar/google/token", post(calendar_token))
         .route(
             "/v1/llm/chat/completions",
             post(chat_completions).layer(DefaultBodyLimit::max(MAX_CHAT_BODY)),
@@ -272,6 +274,168 @@ struct GoogleTokenResponse {
     id_token: String,
 }
 
+/// Trades the app's authorization code (with its PKCE verifier) for Google's
+/// tokens. The error is the answer to send back. Codes are never logged.
+async fn exchange_code(
+    state: &AppState,
+    google: &auth::GoogleSignIn,
+    body: &GoogleSignInRequest,
+) -> Result<reqwest::Response, Response> {
+    if !auth::is_loopback_redirect(&body.redirect_uri) {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "redirect_uri must be a loopback address",
+        ));
+    }
+    let resp = ask_google(
+        state,
+        google,
+        &[
+            ("grant_type", "authorization_code"),
+            ("code", body.code.as_str()),
+            ("code_verifier", body.code_verifier.as_str()),
+            ("redirect_uri", body.redirect_uri.as_str()),
+        ],
+    )
+    .await?;
+    if !resp.status().is_success() {
+        // Usually invalid_grant: a code that expired, was reused, or doesn't
+        // match the verifier or redirect URI.
+        tracing::warn!(status = %resp.status(), "google refused the authorization code");
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "Google didn't accept this sign-in; please try again",
+        ));
+    }
+    Ok(resp)
+}
+
+/// Posts to Google's token endpoint as this server's OAuth client.
+async fn ask_google(
+    state: &AppState,
+    google: &auth::GoogleSignIn,
+    params: &[(&str, &str)],
+) -> Result<reqwest::Response, Response> {
+    let mut form = params.to_vec();
+    form.push(("client_id", &google.client_id));
+    form.push(("client_secret", google.client_secret.expose()));
+    let resp = state
+        .http
+        .post(&google.token_url)
+        .form(&form)
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|e| {
+            tracing::warn!(error = %e, "google token endpoint unreachable");
+            error(StatusCode::BAD_GATEWAY, "Google is unreachable")
+        })?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        tracing::error!("google rejected the server's OAuth client");
+        return Err(not_configured(
+            "Google rejected this server's OAuth client ID or secret",
+        ));
+    }
+    Ok(resp)
+}
+
+/// Read-only access to calendars: all the app may ask for here.
+pub const CALENDAR_SCOPE: &str = "https://www.googleapis.com/auth/calendar.readonly";
+/// Code clients use to tell that the calendar has to be connected again.
+pub const CODE_CALENDAR_DISCONNECTED: &str = "calendar_disconnected";
+
+#[derive(Deserialize)]
+struct CalendarTokens {
+    access_token: String,
+    expires_in: u64,
+    refresh_token: Option<String>,
+    #[serde(default)]
+    scope: String,
+}
+
+/// Connects the app to the user's Google Calendar. The server only adds the
+/// client secret: it keeps neither token and never sees an event.
+async fn calendar_connect(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<GoogleSignInRequest>,
+) -> Response {
+    let Some(google) = &state.config.google else {
+        return not_configured("Sign in with Google is not set up on this server");
+    };
+    let resp = match exchange_code(&state, google, &body).await {
+        Ok(r) => r,
+        Err(refused) => return refused,
+    };
+    let Ok(tokens) = resp.json::<CalendarTokens>().await else {
+        return error(StatusCode::BAD_GATEWAY, "unexpected response from Google");
+    };
+    // Google's consent page lets people leave the calendar unticked.
+    if !tokens.scope.split(' ').any(|s| s == CALENDAR_SCOPE) {
+        return error(
+            StatusCode::FORBIDDEN,
+            "Porridge wasn't allowed to see your calendar. Connect again and tick the calendar box.",
+        );
+    }
+    let Some(refresh_token) = tokens.refresh_token else {
+        return error(StatusCode::BAD_GATEWAY, "unexpected response from Google");
+    };
+    no_store(json!({
+        "refresh_token": refresh_token,
+        "access_token": tokens.access_token,
+        "expires_in": tokens.expires_in,
+    }))
+}
+
+#[derive(Deserialize)]
+struct CalendarRefresh {
+    refresh_token: String,
+}
+
+/// A fresh, short-lived calendar access token for the app.
+async fn calendar_token(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<CalendarRefresh>,
+) -> Response {
+    let Some(google) = &state.config.google else {
+        return not_configured("Sign in with Google is not set up on this server");
+    };
+    let params = [
+        ("grant_type", "refresh_token"),
+        ("refresh_token", body.refresh_token.as_str()),
+    ];
+    let resp = match ask_google(&state, google, &params).await {
+        Ok(r) => r,
+        Err(refused) => return refused,
+    };
+    let status = resp.status();
+    if status == reqwest::StatusCode::BAD_REQUEST {
+        // invalid_grant: access was removed, or the token expired.
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "Google Calendar needs to be connected again",
+                "code": CODE_CALENDAR_DISCONNECTED,
+            })),
+        )
+            .into_response();
+    }
+    if !status.is_success() {
+        tracing::warn!(%status, "google refused to refresh a calendar token");
+        return error(
+            StatusCode::BAD_GATEWAY,
+            "Google is having trouble; try again",
+        );
+    }
+    match resp.json::<CalendarTokens>().await {
+        Ok(t) => no_store(json!({ "access_token": t.access_token, "expires_in": t.expires_in })),
+        Err(_) => error(StatusCode::BAD_GATEWAY, "unexpected response from Google"),
+    }
+}
+
+fn no_store(body: serde_json::Value) -> Response {
+    ([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
+}
+
 /// Finishes Sign in with Google: exchanges the app's authorization code (with
 /// its PKCE verifier) for an ID token, checks it, and issues a session token.
 /// Codes and tokens are never logged.
@@ -282,47 +446,10 @@ async fn google_sign_in(
     let Some(google) = &state.config.google else {
         return not_configured("Sign in with Google is not set up on this server");
     };
-    if !auth::is_loopback_redirect(&body.redirect_uri) {
-        return error(
-            StatusCode::BAD_REQUEST,
-            "redirect_uri must be a loopback address",
-        );
-    }
-    let resp = state
-        .http
-        .post(&google.token_url)
-        .form(&[
-            ("grant_type", "authorization_code"),
-            ("code", body.code.as_str()),
-            ("code_verifier", body.code_verifier.as_str()),
-            ("redirect_uri", body.redirect_uri.as_str()),
-            ("client_id", google.client_id.as_str()),
-            ("client_secret", google.client_secret.expose()),
-        ])
-        .timeout(Duration::from_secs(15))
-        .send()
-        .await;
-    let resp = match resp {
+    let resp = match exchange_code(&state, google, &body).await {
         Ok(r) => r,
-        Err(e) => {
-            tracing::warn!(error = %e, "google token endpoint unreachable");
-            return error(StatusCode::BAD_GATEWAY, "Google is unreachable");
-        }
+        Err(refused) => return refused,
     };
-    let status = resp.status();
-    if status == reqwest::StatusCode::UNAUTHORIZED {
-        tracing::error!("google rejected the server's OAuth client");
-        return not_configured("Google rejected this server's OAuth client ID or secret");
-    }
-    if !status.is_success() {
-        // Usually invalid_grant: a code that expired, was reused, or doesn't
-        // match the verifier or redirect URI.
-        tracing::warn!(%status, "google refused the authorization code");
-        return error(
-            StatusCode::BAD_REQUEST,
-            "Google didn't accept this sign-in; please try again",
-        );
-    }
     let Ok(tokens) = resp.json::<GoogleTokenResponse>().await else {
         return error(StatusCode::BAD_GATEWAY, "unexpected response from Google");
     };
