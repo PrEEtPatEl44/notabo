@@ -357,6 +357,7 @@ test("settings: connect a server, sign in with Google, test the connection", asy
   await expect(page.getByLabel("Chat", { exact: true })).toHaveValue("openai/gpt-6-sol");
   await expect(page.getByLabel("Notes", { exact: true })).toHaveValue("openai/gpt-6-sol");
   await expect(page.getByLabel("Model", { exact: true })).toHaveValue("nova-3");
+  await expect(page.getByRole("combobox", { name: /^Language/ })).toHaveValue("multi");
 
   // Testing before anything is set explains what's missing.
   await page.getByRole("button", { name: "Test connection" }).click();

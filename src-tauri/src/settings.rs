@@ -38,7 +38,7 @@ impl Default for Transcription {
         Self {
             provider: TranscriptionProvider::Deepgram,
             model: DEFAULT_TRANSCRIPTION_MODEL.into(),
-            language: "en".into(),
+            language: "multi".into(),
             keep_recordings: false,
             show_overlay: true,
         }
@@ -165,6 +165,7 @@ mod tests {
         let s = Settings::load(&store).unwrap();
         assert_eq!(s.ai.chat_model, "openai/gpt-6-sol");
         assert_eq!(s.transcription.model, "nova-3");
+        assert_eq!(s.transcription.language, "multi");
         assert_eq!(s.server_url, None);
         assert!(
             !s.transcription.keep_recordings,

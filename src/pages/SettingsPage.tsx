@@ -11,8 +11,8 @@ import {
 } from "../lib/settings";
 
 const LANGUAGES: [string, string][] = [
-  ["en", "English"],
   ["multi", "Detect automatically"],
+  ["en", "English"],
   ["es", "Spanish"],
   ["fr", "French"],
   ["de", "German"],
