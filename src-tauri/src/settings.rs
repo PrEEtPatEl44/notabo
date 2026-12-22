@@ -18,6 +18,27 @@ pub enum TranscriptionProvider {
     Local,
 }
 
+/// Light or dark, or whatever the Mac uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Appearance {
+    /// For every window, including native controls. `None` follows the Mac.
+    pub fn theme(self) -> Option<tauri::Theme> {
+        match self {
+            Self::System => None,
+            Self::Light => Some(tauri::Theme::Light),
+            Self::Dark => Some(tauri::Theme::Dark),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Transcription {
@@ -115,6 +136,7 @@ impl Default for Detection {
 pub struct Settings {
     /// Base URL of the user's porridge-server, e.g. https://….lambda-url….on.aws
     pub server_url: Option<String>,
+    pub appearance: Appearance,
     pub transcription: Transcription,
     pub ai: Ai,
     pub consent: Consent,
@@ -167,6 +189,7 @@ mod tests {
         assert_eq!(s.transcription.model, "nova-3");
         assert_eq!(s.transcription.language, "multi");
         assert_eq!(s.server_url, None);
+        assert_eq!(s.appearance.theme(), None, "follows the Mac");
         assert!(
             !s.transcription.keep_recordings,
             "audio is deleted by default"
@@ -175,8 +198,10 @@ mod tests {
         let mut s2 = s.clone();
         s2.server_url = Some("  https://porridge.example.com/ ".into());
         s2.ai.chat_model = "openai/gpt-6.2-sol".into();
+        s2.appearance = Appearance::Light;
         s2.save(&store).unwrap();
         let back = Settings::load(&store).unwrap();
+        assert_eq!(back.appearance.theme(), Some(tauri::Theme::Light));
         assert_eq!(
             back.server_url.as_deref(),
             Some("https://porridge.example.com")

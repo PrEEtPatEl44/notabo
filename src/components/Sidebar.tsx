@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { BriefcaseIcon, HomeIcon, PeopleIcon, RecipeIcon, SearchIcon, SettingsIcon } from "./icons";
+import { BriefcaseIcon, HomeIcon, Logo, PeopleIcon, RecipeIcon, SearchIcon, SettingsIcon } from "./icons";
 
 export type Route = "home" | "customer-calls" | "people" | "recipes" | "settings" | "note";
 
@@ -21,6 +21,10 @@ export function Sidebar({
 }) {
   return (
     <nav className="sidebar" aria-label="Main" data-tauri-drag-region="deep">
+      <div className="brand">
+        <Logo />
+        Notabo
+      </div>
       <button className="sidebar__search" aria-label="Search notes" onClick={onSearch}>
         <SearchIcon />
         <span>Search</span>
