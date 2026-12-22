@@ -725,3 +725,40 @@ fn names_from_the_meeting_app_are_used_until_the_user_says_otherwise() {
     store.name_speaker(m.id, &ada, None).unwrap();
     assert_eq!(names(&store, m.id)[0], "Ada Lovelace");
 }
+
+#[test]
+fn voices_show_who_spoke_when() {
+    let store = Store::open_in_memory().unwrap();
+    let m = store.create_meeting("Team").unwrap();
+    let quiet = store.create_meeting("Nobody spoke").unwrap();
+    store
+        .append_segment(&segment(m.id, Channel::Mic, 0, "Hello"))
+        .unwrap();
+    for (label, at) in [
+        ("speaker_4", 1_000),
+        ("speaker_4", 2_000),
+        ("speaker_7", 59_000),
+    ] {
+        store.append_segment(&said(m.id, label, at)).unwrap();
+    }
+    let voices = |id| store.voices().unwrap().remove(&id);
+    let bars = |id| -> Vec<(usize, f64)> {
+        let v = voices(id).unwrap();
+        v.bars.iter().map(|b| (b.voice, b.level)).collect()
+    };
+    // The first part is mostly the first other voice; the quiet middle has no bars.
+    assert_eq!(bars(m.id), [(1, 1.0), (2, 1.0 / 3.0)]);
+    assert!(voices(m.id).unwrap().people.is_empty());
+    assert_eq!(voices(quiet.id), None);
+
+    // One person under two labels is one voice.
+    let ada = store.person_named("Ada").unwrap();
+    for label in ["speaker_4", "speaker_7"] {
+        store.name_speaker(m.id, label, Some(ada.id)).unwrap();
+    }
+    assert_eq!(bars(m.id), [(1, 1.0), (1, 1.0 / 3.0)]);
+    assert_eq!(voices(m.id).unwrap().people, ["Ada"]);
+
+    store.trash(m.id).unwrap();
+    assert_eq!(voices(m.id), None);
+}

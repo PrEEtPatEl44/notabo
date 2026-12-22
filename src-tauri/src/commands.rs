@@ -77,6 +77,13 @@ pub fn list_meetings(
 }
 
 #[tauri::command]
+pub fn meeting_voices(
+    db: State<'_, Db>,
+) -> Result<std::collections::HashMap<MeetingId, notabo_store::Voices>> {
+    with(&db, |s| s.voices())
+}
+
+#[tauri::command]
 pub fn rename_meeting(db: State<'_, Db>, id: MeetingId, title: String) -> Result<()> {
     with(&db, |s| s.rename_meeting(id, &title))
 }

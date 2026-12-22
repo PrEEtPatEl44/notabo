@@ -9,7 +9,7 @@
 //! - Deleting a meeting moves it to the trash (`deleted_at`); trashed meetings
 //!   are hidden from lists and search until restored or purged.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
 
@@ -74,8 +74,28 @@ pub struct MeetingSummary {
     pub deleted_at: Option<DateTime<Utc>>,
 }
 
+/// How a meeting sounded, for its picture in the list of notes.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Voices {
+    /// The meeting cut into equal parts, oldest first; quiet parts are left out.
+    pub bars: Vec<Bar>,
+    /// Who spoke, besides you, as far as their names are known.
+    pub people: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Bar {
+    /// Who spoke most: 0 is you, then the others in the order they were first heard.
+    pub voice: usize,
+    /// How much was said, against the busiest part (0 to 1).
+    pub level: f64,
+}
+
+/// Bars in a meeting's picture.
+const BARS: i64 = 6;
+
 /// Where each `[T#]` in an answer points: line number to `(start_ms, end_ms)`.
-pub type Cites = std::collections::BTreeMap<u32, (u64, u64)>;
+pub type Cites = BTreeMap<u32, (u64, u64)>;
 
 /// One message in a meeting's chat.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -232,6 +252,78 @@ impl Store {
             limit,
             offset,
         )
+    }
+
+    /// How each meeting that isn't in the trash sounded. Meetings where nothing
+    /// was said are left out.
+    pub fn voices(&self) -> Result<HashMap<MeetingId, Voices>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.meeting_id, s.channel, COALESCE(s.speaker, '') AS label,
+                    (s.start_ms - r.first) * ?1 / (r.last - r.first + 1) AS part,
+                    SUM(MAX(s.end_ms - s.start_ms, 1)),
+                    p.id, p.name, p.email, p.company_domain
+             FROM transcript_segments s
+             JOIN (SELECT meeting_id, MIN(start_ms) AS first, MAX(start_ms) AS last
+                   FROM transcript_segments GROUP BY meeting_id) r ON r.meeting_id = s.meeting_id
+             JOIN meetings m ON m.id = s.meeting_id AND m.deleted_at IS NULL
+             LEFT JOIN meeting_speakers n ON n.meeting_id = s.meeting_id
+                   AND s.channel = 'system' AND n.speaker = COALESCE(s.speaker, '')
+             LEFT JOIN people p ON p.id = n.person_id
+             GROUP BY s.meeting_id, s.channel, label, part
+             ORDER BY s.meeting_id, MIN(s.start_ms)",
+        )?;
+        let mut rows = stmt.query([BARS])?;
+        let mut all: HashMap<MeetingId, Voices> = HashMap::new();
+        // The others in one meeting, in the order they were first heard.
+        let mut heard: Vec<String> = Vec::new();
+        let mut parts: HashMap<MeetingId, BTreeMap<i64, Vec<(usize, i64)>>> = HashMap::new();
+        while let Some(r) = rows.next()? {
+            let id = parse_uuid(&r.get::<_, String>(0)?)?;
+            let voices = all.entry(id).or_insert_with(|| {
+                heard.clear();
+                Voices::default()
+            });
+            let voice = if r.get::<_, String>(1)? == "mic" {
+                0
+            } else {
+                let label: String = r.get(2)?;
+                let name = match r.get_ref(5)? {
+                    rusqlite::types::ValueRef::Null => {
+                        notabo_core::label_name(&label).map(String::from)
+                    }
+                    _ => Some(read_person_at(r, 5)?.display_name()),
+                };
+                if let Some(name) = &name
+                    && !voices.people.contains(name)
+                {
+                    voices.people.push(name.clone());
+                }
+                // Two labels with one name are one person.
+                let who = name.unwrap_or(label);
+                let at = heard.iter().position(|h| *h == who).unwrap_or_else(|| {
+                    heard.push(who);
+                    heard.len() - 1
+                });
+                at + 1
+            };
+            let part = parts.entry(id).or_default().entry(r.get(3)?).or_default();
+            part.push((voice, r.get(4)?));
+        }
+        for (id, parts) in parts {
+            let said = |p: &[(usize, i64)]| p.iter().map(|(_, ms)| ms).sum::<i64>();
+            let busiest = parts.values().map(|p| said(p)).max().unwrap_or(1) as f64;
+            all.entry(id).or_default().bars = parts
+                .values()
+                .filter_map(|p| {
+                    let (voice, _) = p.iter().max_by_key(|(_, ms)| ms)?;
+                    Some(Bar {
+                        voice: *voice,
+                        level: said(p) as f64 / busiest,
+                    })
+                })
+                .collect();
+        }
+        Ok(all)
     }
 
     /// Meetings in the trash, most recently deleted first.
