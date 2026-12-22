@@ -740,14 +740,19 @@ test("detection: Take notes turns the card into the pill, Dismiss sends it away"
   await expect(pill(page)).toBeVisible();
   await expect(page.locator(".oshape")).toHaveCSS("width", "32px");
 
-  await page.evaluate(() => (window as any).__mockOverlay({ recording: false, detected: { label: "Google Meet" } }));
+  await page.evaluate(() => (window as any).__mockOverlay({ recording: false, detected: { label: "Google Meet", app: "google_meet" } }));
   await expect(card.getByText("Google Meet")).toBeVisible();
-  await card.getByRole("button", { name: "Dismiss" }).click();
+  const close = page.getByRole("button", { name: "Dismiss" });
+  await page.mouse.move(100, 500);
+  await expect(close).toHaveCSS("opacity", "0");
+  await card.getByText("Google Meet").hover();
+  await expect(close).toHaveCSS("opacity", "1");
+  await close.click();
   await expect(page.locator(".oplace")).toHaveAttribute("data-in", "false");
   expect(await overlayCalls(page)).toEqual(["take_notes_for_detected", "dismiss_detected"]);
 });
 
-test("detection: a card nobody touches gets small, and a click brings it back", async ({ page }) => {
+test("detection: a card nobody points at folds, then gets small, and pointing at it opens it", async ({ page }) => {
   await page.clock.install();
   await openOverlay(page, "?show=detected");
   const card = page.getByRole("dialog", { name: "Meeting detected" });
@@ -757,11 +762,26 @@ test("detection: a card nobody touches gets small, and a click brings it back", 
   await card.getByText("Zoom").hover();
   await page.clock.runFor(60_000);
   await expect(card).toBeVisible();
+  const width = (w: number) => expect.poll(() => page.evaluate(() => (window as any).__mockSolid[0].w)).toBe(w);
+  const folded = page.getByRole("button", { name: "Show the meeting that was detected" });
   await page.mouse.move(100, 500);
-  await page.clock.runFor(21_000);
-  await expect(card).toHaveCount(0);
-  await page.getByRole("button", { name: "Show the meeting that was detected" }).click();
   await page.clock.runFor(1000);
+  await expect(card).toHaveCount(0);
+  await expect(folded).toHaveText("ZoomOn now");
+  await width(224);
+  await folded.hover();
+  await page.clock.runFor(500);
+  await expect(card).toBeVisible();
+  await width(296);
+  // Left alone it gets as small as the pill, still with the app's logo.
+  await page.mouse.move(100, 500);
+  await page.clock.runFor(1000);
+  await width(224);
+  await page.clock.runFor(21_000);
+  await width(32);
+  await expect(page.locator(".omark img")).toBeVisible();
+  await folded.hover();
+  await page.clock.runFor(500);
   await expect(card).toBeVisible();
   expect(await overlayCalls(page)).toEqual([]);
 });
@@ -785,12 +805,16 @@ test("reminder: counts down; join with or without notes, or later; a problem sho
   await page.evaluate(() => ((window as any).__mockJoinError = "Sign in to your Notabo server first"));
   await card.getByRole("button", { name: "Join and take notes" }).click();
   await expect(card.getByRole("alert")).toContainText("Sign in");
+  // A problem stays until it has been read.
+  await page.mouse.move(100, 500);
+  await page.waitForTimeout(1200);
+  await expect(card.getByRole("alert")).toBeVisible();
   await page.evaluate(() => ((window as any).__mockJoinError = null));
   await card.getByRole("button", { name: "More choices" }).click();
   await card.getByRole("button", { name: "Remind me in 2 minutes" }).click();
   await expect(page.locator(".oplace")).toHaveAttribute("data-in", "false");
 
-  const soon = { title: "Budget review", start: new Date().toISOString(), can_join: true, until: new Date(Date.now() + 60_000).toISOString() };
+  const soon = { title: "Budget review", start: new Date().toISOString(), can_join: true, app: "zoom", until: new Date(Date.now() + 60_000).toISOString() };
   await page.evaluate((reminder) => (window as any).__mockOverlay({ reminder }), soon);
   await expect(card).toContainText("Starting now");
   await card.getByRole("button", { name: "More choices" }).click();
