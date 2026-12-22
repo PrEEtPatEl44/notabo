@@ -3,7 +3,7 @@
 //!
 //! ```sh
 //! # DEEPGRAM_API_KEY comes from the environment or a .env file
-//! cargo run -p porridge-stt --example deepgram_file -- path/to/audio.wav [--fast] [--them]
+//! cargo run -p porridge-stt --example deepgram_file -- path/to/audio.wav [--fast] [--them] [--language=multi]
 //! ```
 //! `--fast` sends audio 4x faster than real time. `--them` treats the file as
 //! the system channel, which turns on speaker labels.
@@ -42,7 +42,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let samples: Vec<i16> = reader.samples::<i16>().collect::<Result<_, _>>()?;
 
-    let config = match (
+    let mut config = match (
         std::env::var("PORRIDGE_SERVER_URL"),
         std::env::var("PORRIDGE_DEVICE_TOKEN"),
     ) {
@@ -56,6 +56,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             |_| "set DEEPGRAM_API_KEY, or PORRIDGE_SERVER_URL and PORRIDGE_DEVICE_TOKEN",
         )?),
     };
+    config.language = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--language="))
+        .map(str::to_string);
     let provider = DeepgramProvider::new(config);
     let (audio_tx, mut events) = provider.start_stream(channel).await?;
 

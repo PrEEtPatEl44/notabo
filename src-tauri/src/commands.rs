@@ -358,8 +358,7 @@ pub async fn start_recording<R: tauri::Runtime>(
     let mut config =
         DeepgramConfig::with_token_source(Arc::new(ServerTokenSource::deepgram(&url, token)));
     config.model = settings.transcription.model.clone();
-    config.language =
-        Some(settings.transcription.language.clone()).filter(|l| !l.is_empty() && l != "multi");
+    config.language = Some(settings.transcription.language.clone()).filter(|l| !l.is_empty());
     let provider = Arc::new(DeepgramProvider::new(config));
 
     let mut mic = porridge_audio::mic::start().map_err(|e| format!("Microphone: {e}"))?;
