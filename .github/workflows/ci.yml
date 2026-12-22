@@ -4,10 +4,20 @@ on:
   push:
     branches: [main]
 
+# A new push to a PR stops its older run. Every commit on main gets a full run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+# GitHub is often short of Macs and fails a job it can't find one for, so only
+# the `app` job uses one.
 jobs:
   rust:
     name: Rust crates
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    env:
+      # The app and what it needs from macOS: checked in the `app` job.
+      MAC_ONLY: --exclude porridge --exclude porridge-audio --exclude porridge-ax --exclude porridge-detect
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -15,10 +25,8 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
-      # The Tauri shell needs the built frontend, so CI checks the core crates here
-      # and builds the full app in the `app` job.
-      - run: cargo clippy --workspace --exclude porridge --all-targets --all-features -- -D warnings
-      - run: cargo test --workspace --exclude porridge
+      - run: cargo clippy --workspace $MAC_ONLY --all-targets --all-features -- -D warnings
+      - run: cargo test --workspace $MAC_ONLY
 
   app:
     name: Frontend + Tauri check
@@ -36,13 +44,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: cargo clippy -p porridge --all-targets -- -D warnings
+      - run: cargo clippy --workspace --all-targets -- -D warnings
       # Includes the contract test between src/lib/store.ts and the Rust commands.
-      - run: cargo test -p porridge
+      - run: cargo test --workspace
 
   ui:
     name: UI smoke tests (Playwright, WebKit)
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -52,7 +60,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # WebKit is the engine Tauri uses on macOS (WKWebView).
-      - run: pnpm exec playwright install webkit chromium
+      - run: pnpm exec playwright install --with-deps webkit chromium
       - run: pnpm test:ui --project=webkit
       # Only Chromium lets a test read the clipboard (Copy message).
       - run: pnpm test:ui --project=chromium --grep consent
