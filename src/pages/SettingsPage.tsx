@@ -151,7 +151,7 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
           onChange={(v) => update((d) => (d.transcription.keep_recordings = v))}
         />
         <Toggle
-          label="Hide Notabo and show a small overlay while recording"
+          label="Show a small overlay while recording, when Notabo isn’t in front"
           checked={s.transcription.show_overlay}
           onChange={(v) => update((d) => (d.transcription.show_overlay = v))}
         />

@@ -153,20 +153,18 @@ pub fn turned_on<R: Runtime>(app: &AppHandle<R>) -> bool {
         .show_overlay
 }
 
-/// A recording started: Notabo gets out of the way, leaving the overlay.
-/// The app is hidden rather than its window minimized, so the keyboard goes
-/// back to the call. With the overlay off, the window stays.
+/// A recording started from a popup, so the user is in the call: Notabo gets
+/// out of the way, leaving the overlay. The app is hidden rather than its
+/// window minimized, so the keyboard goes back to the call.
 pub fn step_aside<R: Runtime>(app: &AppHandle<R>) {
-    if turned_on(app) {
-        app.state::<Overlay>()
-            .main_in_front
-            .store(false, Ordering::Relaxed);
-        #[cfg(target_os = "macos")]
-        let _ = app.hide();
-        #[cfg(not(target_os = "macos"))]
-        if let Some(w) = app.get_webview_window("main") {
-            let _ = w.minimize();
-        }
+    app.state::<Overlay>()
+        .main_in_front
+        .store(false, Ordering::Relaxed);
+    #[cfg(target_os = "macos")]
+    let _ = app.hide();
+    #[cfg(not(target_os = "macos"))]
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.minimize();
     }
     sync(app);
 }

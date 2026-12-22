@@ -37,12 +37,12 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Notabo first). Use
 - [ ] Auto-stop switch off: nothing stops by itself.
 
 **Overlay** (while recording, when Notabo isn't in front)
-- [ ] Start a note: Notabo hides, the call is back in front with the keyboard, and a small upright pill with sound bars appears at the right of the screen. Open note, the Dock icon or the menu-bar icon brings Notabo back, and the pill goes away.
+- [ ] Start a note yourself: Notabo stays where it is. Go to another app: a small upright pill with sound bars appears at the right of the screen. Click it, the Dock icon or the menu-bar icon to bring Notabo back, and the pill goes away. Start one from "Meeting detected" instead: Notabo stays out of the way, and the call keeps the keyboard.
 - [ ] Make the call full screen: the pill is still there. So is the "Meeting detected" popup, if a call starts while another app is full screen.
 - [ ] Click the pill while typing in another app: the live transcript opens, new lines appear as people speak, and what you type still goes to the other app.
 - [ ] Drag it anywhere and let go: it slides to the nearer side of the screen, and opens inwards from there. The next recording starts on that side, at that height.
 - [ ] Stop, Open note and close work in the opened overlay. After Stop it closes.
-- [ ] Settings › Transcription › "Hide Notabo and show a small overlay while recording" turns it off, also during a recording. With it off, starting a note leaves the window open.
+- [ ] Settings › Transcription › "Show a small overlay while recording, when Notabo isn’t in front" turns it off, also during a recording.
 
 **Saved audio** (Settings › Save meeting audio on this Mac)
 - [ ] Off: record and stop; nothing appears in `~/Library/Application Support/dev.porridge.app/recordings/`.

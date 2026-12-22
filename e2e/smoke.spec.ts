@@ -661,9 +661,9 @@ test("overlay: can be turned off in Settings", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main" });
   await nav.getByRole("button", { name: "Settings" }).click();
-  const toggle = page.getByLabel("Hide Notabo and show a small overlay while recording");
+  const toggle = page.getByLabel("Show a small overlay while recording, when Notabo isn’t in front");
   await expect(toggle).toBeChecked();
-  await page.getByText("Hide Notabo and show a small overlay while recording").click();
+  await page.getByText("Show a small overlay while recording, when Notabo isn’t in front").click();
   await nav.getByRole("button", { name: "Home" }).click();
   await nav.getByRole("button", { name: "Settings" }).click();
   await expect(toggle).not.toBeChecked();
