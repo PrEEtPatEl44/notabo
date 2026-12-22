@@ -632,6 +632,8 @@ const overlayCalls = (page: Page) => page.evaluate(() => (window as any).__overl
 async function openOverlay(page: Page, query = "") {
   await page.setViewportSize({ width: 720, height: 520 });
   await page.goto(`/${query}#overlay`);
+  // Before it slides in it waits further out, where the mouse would miss it a moment later.
+  await expect(page.locator('.oplace[data-in="true"]')).toBeVisible();
 }
 const pill = (page: Page) => page.getByRole("button", { name: /^Open Notabo/ });
 
