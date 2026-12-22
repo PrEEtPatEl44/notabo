@@ -280,6 +280,13 @@ function seedDemo() {
     line("- [ ] Maya: tell the customer about February", 23.0),
   ];
   settings.server_url = "https://notabo.example.com";
+  const later = (id: string, title: string, start: number, mins: number, names: string[]) =>
+    calendarEvents.push({ ...event(id, title, start), end: inMinutes(start + mins),
+      attendees: names.map((name) => ({ name, email: `${name.toLowerCase()}@example.com` })) });
+  later("e5", "Pricing with Acme", 95, 45, ["Maya", "Luis", "Ana"]);
+  later("e6", "1:1 with Sam", 190, 30, ["Sam"]);
+  later("e7", "Sprint planning", tomorrowAt(13), 60, ["Maya", "Luis", "Sam", "Ana", "Dana"]);
+  calendarEvents.sort((a, b) => a.start.localeCompare(b.start));
   calendarAccount = signedInEmail = "you@example.com";
   deviceToken = "demo";
 }

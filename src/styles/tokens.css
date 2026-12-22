@@ -1,7 +1,7 @@
 /*
  * Notabo design tokens. Dark is designed first; light follows the same roles.
  * One type family (Inter), a near-neutral grey ramp and one indigo accent.
- * Other colours only mean something: who is speaking, or a meeting's state.
+ * Other colours only mean something: who is speaking, or that it's recording.
  */
 :root {
   /* Native controls (selects, scrollbars) follow the theme. */
@@ -33,7 +33,6 @@
 
   /* States */
   --rec: #c4342d;
-  --soon: #a87400;
   --ok: #1f7a3e;
   --danger: #c4372f;
 
@@ -85,8 +84,7 @@
     --accent-fg: #98a1f2;
     --accent-soft: #5e69d133;
     --rec: #f2625a;
-    --soon: #f0bf2b;
-    --ok: #4cb782;
+      --ok: #4cb782;
     --danger: #f2756c;
     --voice-0: #8f98f0;
     --voice-1: #f2955c;

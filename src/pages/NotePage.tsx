@@ -10,7 +10,6 @@ import { Panel } from "../components/Panel";
 import { stamp, Transcript, type Line, type Span } from "../components/Transcript";
 import {
   CalendarIcon,
-  CheckIcon,
   ChevronIcon,
   ClockIcon,
   CopyIcon,
@@ -535,7 +534,6 @@ function TemplateMenu({
           {templates.map((t) => (
             <button key={t.id} role="menuitemradio" aria-checked={t.id === templateId} onClick={pick(() => onTemplate(t.id))}>
               {t.name}
-              {t.id === templateId && <CheckIcon />}
             </button>
           ))}
           {onRegenerate && (
@@ -581,7 +579,7 @@ function CopyButton({ lines, speakers }: { lines: Line[]; speakers: Speaker[] })
   const text = () => lines.map((l) => `${who(l, speakers)}: ${l.text}`).join("\n");
   return (
     <button
-      className="iconbtn"
+      className="btn"
       aria-label={copied ? "Copied" : "Copy transcript"}
       title="Copy transcript"
       onClick={() =>
@@ -594,7 +592,8 @@ function CopyButton({ lines, speakers }: { lines: Line[]; speakers: Speaker[] })
         )
       }
     >
-      {copied ? <CheckIcon /> : <CopyIcon />}
+      <CopyIcon />
+      {copied ? "Copied" : "Copy"}
     </button>
   );
 }
@@ -776,14 +775,14 @@ function Streaming({ text }: { text: string }) {
   );
 }
 
-const TODO = /^[-*•]\s+\[[ xX]\]\s+/;
+/** A bullet. To-dos ("- [ ] ...") read as bullets too. */
+const BULLET = /^[-*•]\s+(\[[ xX]\]\s+)?/;
 
-function kindOf(text: string): { kind: "h" | "li" | "todo" | "p"; body: string; indent: number } {
+function kindOf(text: string): { kind: "h" | "li" | "p"; body: string; indent: number } {
   const indent = Math.min(3, Math.floor((text.length - text.trimStart().length) / 2));
   const t = text.trim();
   if (/^#{1,6}\s/.test(t)) return { kind: "h", body: t.replace(/^#{1,6}\s+/, ""), indent: 0 };
-  if (TODO.test(t)) return { kind: "todo", body: t.replace(TODO, ""), indent };
-  if (/^[-*•]\s/.test(t)) return { kind: "li", body: t.replace(/^[-*•]\s+/, ""), indent };
+  if (BULLET.test(t)) return { kind: "li", body: t.replace(BULLET, ""), indent };
   return { kind: "p", body: t, indent: 0 };
 }
 
@@ -809,26 +808,15 @@ function Block({
 }) {
   const { kind, body, indent } = kindOf(block.text);
   // What comes before the words, kept as it is when they're edited.
-  const mark = { h: /^#{1,6}\s+/, li: /^[-*•]\s+/, todo: TODO, p: /^/ }[kind];
+  const mark = { h: /^#{1,6}\s+/, li: BULLET, p: /^/ }[kind];
   const prefix =
     block.text.slice(0, block.text.length - block.text.trimStart().length) + block.text.trim().match(mark)![0];
-  const done = kind === "todo" && /\[x\]/i.test(prefix);
   return (
     <div
       className={`nb nb--${kind}${block.ai_generated ? " nb--ai" : ""}`}
       style={indent ? { marginLeft: indent * 18 } : undefined}
       data-ai={block.ai_generated}
-      data-done={done || undefined}
     >
-      {kind === "todo" && (
-        <input
-          type="checkbox"
-          className="nb__check"
-          checked={done}
-          aria-label={body}
-          onChange={() => onEdit(prefix.replace(/\[.\]/, done ? "[ ]" : "[x]") + body)}
-        />
-      )}
       <span
         className="nb__text"
         contentEditable

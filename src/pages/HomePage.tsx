@@ -2,7 +2,6 @@ import { useState, type KeyboardEvent } from "react";
 import { ComingUp } from "../components/ComingUp";
 import { ServerIcon, TrashIcon } from "../components/icons";
 import { Panel } from "../components/Panel";
-import { StatusIcon } from "../components/StatusIcon";
 import { byDay, clockTime, dayLabel, type Meetings } from "../lib/meetings";
 import { store } from "../lib/store";
 
@@ -22,6 +21,8 @@ export function HomePage({
 }) {
   const { notes, trash, recordingId } = meetings;
   const [wantTrash, setWantTrash] = useState(false);
+  const recordingNote = notes?.find((n) => n.id === recordingId);
+  const past = byDay((notes ?? []).filter((n) => n.id !== recordingId));
   const showTrash = wantTrash && trash.length > 0;
 
   return (
@@ -56,7 +57,7 @@ export function HomePage({
           ))}
         </ul>
       ) : (
-        <div onKeyDown={moveBetweenRows}>
+        <div className="home" onKeyDown={moveBetweenRows}>
           {!serverConnected && (
             <div className="notice">
               <ServerIcon />
@@ -65,6 +66,17 @@ export function HomePage({
                 Open Settings
               </button>
             </div>
+          )}
+          {recordingNote && (
+            <article className="next" aria-label="Recording now">
+              <div className="next__text">
+                <span className="next__when next__when--rec">Recording now</span>
+                <h2>{recordingNote.title || "Untitled"}</h2>
+              </div>
+              <button className="btn btn--lg" onClick={() => onOpenNote(recordingNote.id)}>
+                Open note
+              </button>
+            </article>
           )}
           <ComingUp onOpenNote={onOpenNote} onOpenSettings={onOpenSettings} />
           {notes?.length === 0 && (
@@ -76,23 +88,19 @@ export function HomePage({
               </button>
             </div>
           )}
-          {byDay(notes ?? []).map(([label, items]) => {
+          {past.length > 0 && <h2 className="day day--past">Past meetings</h2>}
+          {past.map(([label, items]) => {
             // Coming up has a group for what's left of today.
             const day = label === "Today" ? "Earlier today" : label;
             return (
             <section key={day} aria-label={day}>
-              <h2 className="group">
-                {day}
-                <span className="group__count">{items.length}</span>
-              </h2>
+              <h3 className="day__label">{day}</h3>
               <ul className="rows">
                 {items.map((n) => (
                   <li key={n.id} className="rowitem">
                     <button className="row" onClick={() => onOpenNote(n.id)}>
-                      <StatusIcon status={n.id === recordingId ? "recording" : n.ended_at ? "done" : "empty"} />
                       <span className="row__title">{n.title || "Untitled"}</span>
-                      {n.id === recordingId && <span className="tag tag--rec">Recording</span>}
-                      <span className="row__time">{clockTime(n.started_at)}</span>
+                      <span className="row__at">{clockTime(n.started_at)}</span>
                     </button>
                     <button
                       className="iconbtn row__action"

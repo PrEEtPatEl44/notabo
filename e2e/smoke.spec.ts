@@ -633,7 +633,9 @@ test("calendar: connect in Settings, start the next meeting's note from Home", a
   const next = page.getByRole("region", { name: "Coming up" });
   // Today and tomorrow, and nothing later.
   await expect(next.getByRole("region")).toHaveCount(2);
-  await expect(next.getByRole("listitem")).toHaveCount(3);
+  await expect(next.getByRole("listitem")).toHaveCount(2);
+  // The next one with people is on top, before time set aside for myself.
+  await expect(next.getByRole("article", { name: "Next meeting" })).toContainText("Renewal check-in");
   await expect(next.getByRole("region", { name: "Tomorrow" })).toContainText("Design review");
   await expect(next.getByText("Planning")).toHaveCount(0);
 

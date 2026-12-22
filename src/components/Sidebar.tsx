@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import type { Meetings } from "../lib/meetings";
 import { HomeIcon, Logo, PlusIcon, RecipeIcon, SearchIcon, SettingsIcon } from "./icons";
-import { StatusIcon } from "./StatusIcon";
 
 export type Route = "home" | "recipes" | "settings" | "note";
 
@@ -68,7 +67,7 @@ export function Sidebar({
                 aria-current={route === "note" && noteId === n.id ? "page" : undefined}
                 onClick={() => onOpenNote(n.id)}
               >
-                <StatusIcon status={n.id === meetings.recordingId ? "recording" : n.ended_at ? "done" : "empty"} />
+                {n.id === meetings.recordingId && <span className="rec-dot" role="img" aria-label="Recording" />}
                 <span className="nav-item__text">{n.title || "Untitled"}</span>
               </button>
             ))}
