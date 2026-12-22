@@ -29,6 +29,33 @@ export const chat = {
     invoke<ChatMessage>("ask_meeting", { id, question, recipeCommand }),
 };
 
+/** Where a `[T#]` in an answer about several meetings points. */
+export interface Place {
+  meeting_id: string;
+  title: string;
+  /** The moment in the transcript; a line from the notes may not have one. */
+  span: [number, number] | null;
+}
+
+/** An answer from src-tauri/src/library.rs. */
+export interface LibraryAnswer {
+  content: string;
+  cites: Record<string, Place>;
+  /** The meetings it was answered from, best first. */
+  meetings: { id: string; title: string }[];
+}
+
+export type LibraryEvent =
+  | { type: "started"; run: number; places: Place[] }
+  | { type: "delta"; run: number; text: string };
+
+export const library = {
+  /** `previous`: the meetings the last answer came from. */
+  ask: (run: number, question: string, recipeCommand: string | null, history: [string, string][], previous: string[]) =>
+    invoke<LibraryAnswer>("ask_library", { run, question, recipeCommand, history, previous }),
+  onEvent: (handler: (e: LibraryEvent) => void) => listen<LibraryEvent>("library-chat", (e) => handler(e.payload)),
+};
+
 export function onChat(handler: (e: ChatEvent) => void): Promise<UnlistenFn> {
   return listen<ChatEvent>("chat", (e) => handler(e.payload));
 }

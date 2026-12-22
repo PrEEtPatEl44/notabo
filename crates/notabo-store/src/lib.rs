@@ -723,6 +723,81 @@ impl Store {
         .collect()
     }
 
+    /// Meetings that mention any of `words`, in their text or among their people,
+    /// best first. A word few meetings have counts for more, and meetings that
+    /// fit much worse than the best one are left out.
+    pub fn mentioning(&self, words: &[String], limit: usize) -> Result<Vec<MeetingId>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM meetings WHERE deleted_at IS NULL AND id IN (
+                 SELECT meeting_id FROM search_index WHERE search_index MATCH ?1
+                 UNION
+                 SELECT a.meeting_id FROM meeting_attendees a JOIN people p ON p.id = a.person_id
+                  WHERE p.name LIKE ?2
+                 UNION
+                 SELECT s.meeting_id FROM meeting_speakers s JOIN people p ON p.id = s.person_id
+                  WHERE p.name LIKE ?2
+                 UNION
+                 SELECT meeting_id FROM transcript_segments WHERE speaker LIKE ?3)",
+        )?;
+        let total: i64 = self
+            .conn
+            .query_row("SELECT count(*) FROM meetings", [], |r| r.get(0))?;
+        let mut scores: HashMap<String, f64> = HashMap::new();
+        for word in words {
+            // Letters and digits only, so it can't be read as search syntax.
+            let word: String = word.chars().filter(|c| c.is_alphanumeric()).collect();
+            if word.is_empty() {
+                continue;
+            }
+            let found = stmt
+                .query_map(
+                    params![
+                        format!("\"{word}\""),
+                        format!("%{word}%"),
+                        format!("{}%", notabo_core::name_label(&format!("%{word}")))
+                    ],
+                    |r| r.get::<_, String>(0),
+                )?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let weight = (1.0 + total as f64 / found.len().max(1) as f64).ln();
+            for id in found {
+                *scores.entry(id).or_default() += weight;
+            }
+        }
+        let best = scores.values().copied().fold(0.0, f64::max);
+        let mut fit: Vec<(String, f64)> = scores
+            .into_iter()
+            .filter(|(_, s)| *s >= best / 2.0)
+            .collect();
+        // Ids are in time order (UUIDv7), so ties go to the newest.
+        fit.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| b.0.cmp(&a.0)));
+        fit.iter()
+            .take(limit)
+            .map(|(id, _)| parse_uuid(id))
+            .collect()
+    }
+
+    /// Meetings with something in them that started in a stretch of time, newest first.
+    pub fn meetings_between(
+        &self,
+        from: Option<DateTime<Utc>>,
+        to: Option<DateTime<Utc>>,
+        limit: usize,
+    ) -> Result<Vec<MeetingId>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM meetings m
+             WHERE deleted_at IS NULL
+               AND (?1 IS NULL OR started_at >= ?1) AND (?2 IS NULL OR started_at < ?2)
+               AND (enhanced_notes IS NOT NULL OR trim(raw_notes) <> ''
+                    OR EXISTS (SELECT 1 FROM transcript_segments WHERE meeting_id = m.id))
+             ORDER BY started_at DESC LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![from.map(ts), to.map(ts), limit as i64], |r| {
+            r.get::<_, String>(0)
+        })?;
+        rows.map(|id| parse_uuid(&id?)).collect()
+    }
+
     // ---------- people ----------
 
     /// Adds a person, or updates the one with the same email. A name that is

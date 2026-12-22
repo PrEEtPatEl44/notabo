@@ -762,3 +762,52 @@ fn voices_show_who_spoke_when() {
     store.trash(m.id).unwrap();
     assert_eq!(voices(m.id), None);
 }
+
+#[test]
+fn finds_the_meetings_a_question_is_about() {
+    let store = Store::open_in_memory().unwrap();
+    let make = |title: &str, text: &str| {
+        let m = store.create_meeting(title).unwrap();
+        if !text.is_empty() {
+            store
+                .append_segment(&segment(m.id, Channel::System, 0, text))
+                .unwrap();
+        }
+        m.id
+    };
+    let acme = make("Acme", "The renewal price is too high");
+    let other = make("Globex", "Our price is fine");
+    let quiet = make("Nothing said", "");
+    let find = |words: &[&str]| {
+        let words: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+        store.mentioning(&words, 5).unwrap()
+    };
+    // Other forms of a word count, and matching more of the question comes first.
+    assert_eq!(find(&["renewals", "price"]), [acme]);
+    assert_eq!(find(&["price"]), [other, acme]);
+    assert!(find(&["\" OR *", "%"]).is_empty());
+
+    // People: on the guest list, named as a voice, or named by the meeting app.
+    let dana = store.upsert_person("Dana Reed", None, None).unwrap();
+    store
+        .name_speaker(other, "speaker_1", Some(dana.id))
+        .unwrap();
+    store
+        .append_segment(&said(acme, &notabo_core::name_label("Luis Ortega"), 5_000))
+        .unwrap();
+    assert_eq!(find(&["dana"]), [other]);
+    assert_eq!(find(&["ortega"]), [acme]);
+
+    // By date: only meetings with something in them.
+    let all = store.meetings_between(None, None, 9).unwrap();
+    assert!(all.len() == 2 && !all.contains(&quiet));
+    let later = chrono::Utc::now() + chrono::Duration::hours(1);
+    assert!(
+        store
+            .meetings_between(Some(later), None, 9)
+            .unwrap()
+            .is_empty()
+    );
+    store.trash(acme).unwrap();
+    assert!(find(&["renewal"]).is_empty());
+}

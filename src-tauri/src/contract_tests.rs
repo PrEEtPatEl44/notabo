@@ -124,6 +124,9 @@ fn store_ts_matches_the_rust_commands() {
         "name" => json!("Sam"),
         "question" => json!("What did I miss?"),
         "recipeCommand" => json!("action-items"),
+        "run" => json!(1),
+        "history" => json!([["user", "Hi"]]),
+        "previous" => json!([id]),
         "recipe" => json!({ "id": "", "slash_command": "/my-recap", "name": "My recap",
                             "prompt": "Recap", "scope": "single_meeting", "built_in": false }),
         "blocks" => json!([{ "text": "- a", "ai_generated": true, "sources": [] }]),
@@ -145,6 +148,8 @@ fn store_ts_matches_the_rust_commands() {
         if let Some(expect) = match cmd.as_str() {
             "start_recording" => Some("server"),
             "enhance_notes" | "ask_meeting" | "take_notes_for_detected" => Some("server"),
+            // The sample recipe is for a single note.
+            "ask_library" => Some("one meeting"),
             "pause_recording" | "stop_recording" | "discard_recording" | "open_recording_note" => {
                 Some("Nothing is recording")
             }
