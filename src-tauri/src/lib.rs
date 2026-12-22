@@ -1,11 +1,16 @@
 mod autostop;
 mod brain;
+mod calendar;
 mod commands;
 mod connection;
 mod consent;
 mod detect;
 mod google_sign_in;
+mod overlay;
+mod panel;
 mod recording;
+mod recordings;
+mod reminder;
 mod secrets;
 mod settings;
 mod tray;
@@ -22,6 +27,16 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         detect::auto_stop_countdown,
         detect::keep_recording,
         consent::consent_status,
+        calendar::calendar_view,
+        calendar::connect_calendar,
+        calendar::disconnect_calendar,
+        calendar::open_event,
+        reminder::reminder_meeting,
+        reminder::dismiss_reminder,
+        reminder::join_reminder,
+        overlay::overlay_expand,
+        overlay::open_recording_note,
+        panel::drag_popup,
         commands::create_meeting,
         commands::get_meeting,
         commands::list_meetings,
@@ -44,6 +59,8 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::stop_recording,
         commands::discard_recording,
         commands::recording_status,
+        recordings::list_recordings,
+        recordings::reveal_recording,
         commands::enhance_notes,
         commands::save_enhanced_notes,
         commands::list_templates,
@@ -61,6 +78,8 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     with_commands(tauri::Builder::default())
+        // Ready before setup: the main window's first focus event needs it.
+        .manage(overlay::Overlay::default())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             // ~/Library/Application Support/<identifier>/porridge.db on macOS.
@@ -74,13 +93,28 @@ pub fn run() {
                     Store::open(dir.join("porridge.db")).map_err(|e| e.to_string())
                 });
             app.manage(commands::Db::new(store));
+            let recordings = app.path().app_data_dir().ok().map(|d| d.join("recordings"));
+            if let Some(root) = &recordings {
+                // Takes cut off by a quit or crash: listed now, before anything
+                // can record, and finished in the background.
+                let left = recordings::left_over(root);
+                if !left.is_empty() {
+                    std::thread::spawn(move || recordings::finish_all(&left));
+                }
+            }
+            app.manage(recordings::Recordings(recordings));
             app.manage(secret_store());
+            app.manage(calendar_secret_store());
+            app.manage(calendar::Calendar::default());
+            app.manage(reminder::Reminder::default());
             app.manage(dev_env());
             app.manage(commands::Recorder::default());
             app.manage(detect::Detected::default());
             app.manage(detect::Ending::default());
             app.manage(consent::Posts::default());
             detect::spawn(app.handle().clone());
+            calendar::spawn(app.handle().clone());
+            reminder::spawn(app.handle().clone());
             // The menu-bar icon is a nicety; never let it stop the app starting.
             if let Err(e) = tray::install(app.handle()) {
                 eprintln!("porridge: menu-bar icon unavailable: {e}");
@@ -91,6 +125,7 @@ pub fn run() {
         // (with the menu-bar icon to bring it back or stop), and calls are
         // still noticed. The Dock icon brings it back; ⌘Q quits.
         .on_window_event(|window, event| {
+            overlay::on_window_event(window, event);
             if let tauri::WindowEvent::CloseRequested { api, .. } = event
                 && window.label() == "main"
             {
@@ -119,6 +154,14 @@ fn secret_store() -> secrets::Secrets {
     return Box::new(secrets::Cached::new(secrets::Keychain::device_token()));
     #[cfg(not(target_os = "macos"))]
     return Box::new(secrets::Memory::default());
+}
+
+fn calendar_secret_store() -> secrets::CalendarSecret {
+    #[cfg(target_os = "macos")]
+    let store = secrets::Cached::new(secrets::Keychain::google_calendar());
+    #[cfg(not(target_os = "macos"))]
+    let store = secrets::Memory::default();
+    secrets::CalendarSecret(Box::new(store))
 }
 
 /// Dev builds read `PORRIDGE_SERVER_URL` and `PORRIDGE_DEVICE_TOKEN` from the

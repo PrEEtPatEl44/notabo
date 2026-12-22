@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PlusIcon } from "../components/icons";
+import { ComingUp } from "../components/ComingUp";
 import { store, type MeetingSummary, type SearchHit } from "../lib/store";
 
 export function HomePage({
@@ -10,7 +11,8 @@ export function HomePage({
   onOpenSettings,
 }: {
   onNewNote: () => void;
-  onOpenNote: (id: string) => void;
+  /** `start` begins transcribing it. */
+  onOpenNote: (id: string, start?: boolean) => void;
   /** Changes when the app wants the search box focused. */
   searchRequest: number;
   serverConnected: boolean;
@@ -112,11 +114,7 @@ export function HomePage({
         </>
       ) : (
         <>
-          <h2 className="section-label">Coming up</h2>
-          <div className="empty">
-            <strong>No upcoming meetings</strong>
-            Connect your calendar to see meetings here and start notes in one click.
-          </div>
+          <ComingUp onOpenNote={onOpenNote} onOpenSettings={onOpenSettings} />
 
           {notes === null ? null : notes.length === 0 ? (
             <>

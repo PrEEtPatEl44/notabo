@@ -31,3 +31,39 @@ export const SearchIcon = () => (
 export const PlusIcon = () => (
   <svg {...base} width={14} height={14}><path d="M8 3v10M3 8h10" /></svg>
 );
+export const NotesIcon = () => (
+  <svg {...base}><rect x="3" y="2.5" width="10" height="11" rx="1.5" /><path d="M5.5 6h5M5.5 8.5h5M5.5 11h2.5" /></svg>
+);
+export const SparkIcon = () => (
+  <svg {...base}><path d="M8 2.5c.5 3.2 2.3 5 5.5 5.5-3.2.5-5 2.3-5.5 5.5-.5-3.2-2.3-5-5.5-5.5 3.2-.5 5-2.3 5.5-5.5Z" /></svg>
+);
+export const SpeechIcon = () => (
+  <svg {...base}><path d="M3.5 3h9a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1H8L5 13v-2.5H3.5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" /><path d="M5.5 5.8h5M5.5 7.9h3" /></svg>
+);
+export const ChevronIcon = () => (
+  <svg {...base} width={10} height={10}><path d="m4 6 4 4 4-4" /></svg>
+);
+export const MoreIcon = () => (
+  <svg {...base} fill="currentColor" stroke="none"><circle cx="3.5" cy="8" r="1.2" /><circle cx="8" cy="8" r="1.2" /><circle cx="12.5" cy="8" r="1.2" /></svg>
+);
+export const CopyIcon = () => (
+  <svg {...base}><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5" /></svg>
+);
+export const CheckIcon = () => (
+  <svg {...base}><path d="m3.5 8.5 3 3 6-7" /></svg>
+);
+export const RedoIcon = () => (
+  <svg {...base}><path d="M13 8a5 5 0 1 1-1.5-3.6" /><path d="M13 2.5V5h-2.5" /></svg>
+);
+export const StopIcon = () => (
+  <svg {...base} fill="currentColor" stroke="none"><rect x="4" y="4" width="8" height="8" rx="1.5" /></svg>
+);
+export const OpenIcon = () => (
+  <svg {...base}><path d="M6 3H3.5a.5.5 0 0 0-.5.5v9a.5.5 0 0 0 .5.5h9a.5.5 0 0 0 .5-.5V10" /><path d="M9 3h4v4M13 3 7.5 8.5" /></svg>
+);
+export const CloseIcon = () => (
+  <svg {...base}><path d="m4 4 8 8M12 4l-8 8" /></svg>
+);
+export const BowlIcon = () => (
+  <svg {...base}><path d="M2.5 8h11a5.5 5.5 0 0 1-3.5 5.1H6A5.5 5.5 0 0 1 2.5 8Z" /><path d="M6 5.5c0-1 1-1.2 1-2.5M9.5 5.5c0-1 1-1.2 1-2.5" /></svg>
+);

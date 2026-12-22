@@ -34,10 +34,37 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). U
 - [ ] Close the lid while recording, reopen: the note has stopped.
 - [ ] Auto-stop switch off: nothing stops by itself.
 
+**Overlay** (while recording, when Porridge isn't in front)
+- [ ] Start a note: Porridge hides, the call is back in front with the keyboard, and a small upright pill with sound bars appears at the right of the screen. Open note, the Dock icon or the menu-bar icon brings Porridge back, and the pill goes away.
+- [ ] Make the call full screen: the pill is still there. So is the "Meeting detected" popup, if a call starts while another app is full screen.
+- [ ] Click the pill while typing in another app: the live transcript opens, new lines appear as people speak, and what you type still goes to the other app.
+- [ ] Drag it anywhere and let go: it slides to the nearer side of the screen, and opens inwards from there. The next recording starts on that side, at that height.
+- [ ] Stop, Open note and close work in the opened overlay. After Stop it closes.
+- [ ] Settings › Transcription › "Hide Porridge and show a small overlay while recording" turns it off, also during a recording. With it off, starting a note leaves the window open.
+
+**Saved audio** (Settings › Save meeting audio on this Mac)
+- [ ] Off: record and stop; nothing appears in `~/Library/Application Support/dev.porridge.app/recordings/`.
+- [ ] On: record a synthetic `say` script, pause for ~10 s in the middle, stop. Within a few seconds the note shows a player; `recordings/<note id>/take-0.m4a` exists, plays, and is about the transcript's length minus the pause (`afinfo` shows 2 ch, 16000 Hz, aac). Left is Me, right is Them.
+- [ ] Seek in the player (WebKit needs range requests for this).
+- [ ] Resume the note and stop again: a second part (`take-<offset>.m4a`) appears.
+- [ ] Show in Finder selects the file.
+- [ ] Move the note to the trash: the folder stays. Empty the trash: the folder is gone.
+- [ ] Quit the app mid-recording, relaunch: the take is finished into an `.m4a` on launch.
+
+**Live note**
+- [ ] New note starts transcribing by itself. While live, only the bars and stop button are in the header.
+- [ ] Transcript swaps with the notes, follows new lines, and stays put when scrolled up.
+- [ ] Stop writes the notes; Resume adds to the same note.
+- [ ] Not signed in to the server: New note stays open, says why it couldn't start, and can still be typed in.
+
 **Consent message** (Porridge needs System Settings › Privacy & Security › Accessibility)
 - [ ] Alone in a Zoom meeting: `cargo run -p porridge-ax --example zoom_post -- "test"` prints PASS. It refuses to send unless you're the only participant.
 - [ ] Settings › Consent message is off on a fresh install; turn it on for the next checks.
 - [ ] Take notes in a Zoom call: the chat gets the Settings message once, the panel goes back to how it was, and the note says "Posted in Zoom chat".
+- [ ] Alone in a Google Meet call with the People panel open: `cargo run -p porridge-ax --example meet_post -- "Brave Browser" "test"` prints PASS (use your browser's app name). It refuses to send unless Meet says there's 1 person. Add `open` to check that an open chat stays open.
+- [ ] Take notes on Meet's "Ready to join?" page, then join: the message is posted once you're in, and the note says "Posted in Google Meet chat".
+- [ ] Take notes in a Meet call with another tab in front of it for over a minute: the note says why it couldn't post, with Copy message.
+- [ ] A browser call that isn't Meet: no message and no notice.
 - [ ] Without the Accessibility permission, the note says what to allow and Copy message works.
 
 **Recipes**
@@ -47,6 +74,16 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). U
 
 **MCP** (on a build that has `porridge-mcp`)
 - [ ] `claude -p "…" --strict-mcp-config --mcp-config <file>` pointed at `porridge-mcp --db <copy>` answers from a made-up meeting with transcript timestamps. Use a copy of the database holding only made-up meetings.
+
+**Google Calendar** (set up as in `docs/SELF-HOSTING.md`; the server must have the calendar routes)
+- [ ] Settings › Calendar › Connect opens Google; after allowing, the account shows and Home shows today and tomorrow.
+- [ ] Leaving the calendar box unticked on Google's page says so, and connects nothing.
+- [ ] New note within 15 minutes of a meeting's start: the note takes the meeting's name.
+- [ ] A meeting on Home that's about to start opens its note and transcribes; a later one only opens its note.
+- [ ] A minute before a meeting with someone else in it, "Join and take notes" appears top right. It opens the call and starts the note, and the overlay shows.
+- [ ] Joining the call yourself instead: "Meeting detected" replaces the reminder.
+- [ ] While another note is recording, joining stops that one first and its notes are written.
+- [ ] Disconnect empties Home's list, and Porridge is gone from myaccount.google.com/connections or only has sign-in.
 
 ### Last live run: 2026-12-19, macOS 27, Zoom and Meet in Brave
 

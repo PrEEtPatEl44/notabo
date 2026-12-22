@@ -19,6 +19,7 @@ use std::thread::JoinHandle;
 
 use tokio::sync::mpsc;
 
+pub mod archive;
 pub mod file;
 pub mod mic;
 pub mod resample;

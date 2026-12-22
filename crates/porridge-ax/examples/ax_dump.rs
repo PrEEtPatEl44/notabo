@@ -1,5 +1,7 @@
 //! Prints an app's Accessibility tree: role, title, description, value.
-//! `cargo run -p porridge-ax --example ax_dump -- <pid> [max-depth]`
+//! `cargo run -p porridge-ax --example ax_dump -- <pid> [max-depth] [window-title]`
+//! With a window title, only windows containing it are printed (a browser's
+//! other windows stay out of the output).
 #[cfg(target_os = "macos")]
 fn main() {
     use porridge_ax::{Node, macos::AxNode};
@@ -31,7 +33,15 @@ fn main() {
             }
         }
     }
-    walk(&AxNode::app(pid, 2.0), 0, depth);
+    let app = AxNode::app(pid, 2.0);
+    let Some(title) = args.next() else {
+        return walk(&app, 0, depth);
+    };
+    for w in app.children() {
+        if w.role() == "AXWindow" && w.title().contains(&title) {
+            walk(&w, 0, depth);
+        }
+    }
 }
 #[cfg(not(target_os = "macos"))]
 fn main() {}
