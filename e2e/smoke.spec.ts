@@ -544,16 +544,6 @@ test("settings: appearance follows the Mac until I pick light or dark", async ({
   await expect(choice("System")).toHaveAttribute("aria-pressed", "false");
 });
 
-test("detection: the Meeting detected popup takes notes or dismisses", async ({ page }) => {
-  await page.goto("/#detected");
-  const prompt = page.getByRole("dialog", { name: "Meeting detected" });
-  await expect(prompt.getByText("Zoom")).toBeVisible();
-  await prompt.getByRole("button", { name: "Take notes" }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__detectCalls)).toEqual(["take_notes_for_detected"]);
-  await prompt.getByRole("button", { name: "Dismiss" }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__detectCalls)).toContain("dismiss_detected");
-});
-
 test("detection: per-app toggles live under the main switch", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Settings", exact: true }).click();
@@ -563,15 +553,6 @@ test("detection: per-app toggles live under the main switch", async ({ page }) =
   await expect(zoom).not.toBeChecked();
   await page.getByRole("switch", { name: /Notice Zoom and Google Meet/ }).uncheck({ force: true });
   await expect(zoom).toBeHidden();
-});
-
-test("auto-stop: the countdown window shows why and can keep recording", async ({ page }) => {
-  await page.goto("/#ending");
-  const prompt = page.getByRole("dialog", { name: "Stopping soon" });
-  await expect(prompt.getByText("Zoom call ended")).toBeVisible();
-  await expect(prompt.getByText(/Stopping in 1[45] s/)).toBeVisible();
-  await prompt.getByRole("button", { name: "Keep recording" }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__detectCalls)).toEqual(["keep_recording"]);
 });
 
 test("consent: the note says the message was posted in Zoom chat", async ({ page }) => {
@@ -608,53 +589,148 @@ test("consent: posting in the chat is off until turned on", async ({ page }) => 
   await expect(page.getByRole("textbox", { name: "Consent message" })).toBeDisabled();
 });
 
-test("overlay: the pill opens into the live transcript, with stop, open note and close", async ({ page }) => {
+const overlayCalls = (page: Page) => page.evaluate(() => (window as any).__overlayCalls ?? []);
+/** Opens the overlay's page, in a window as big as its panel. */
+async function openOverlay(page: Page, query = "") {
+  await page.setViewportSize({ width: 720, height: 520 });
+  await page.goto(`/${query}#overlay`);
+}
+const pill = (page: Page) => page.getByRole("button", { name: /^Open Notabo/ });
+
+test("overlay: pointing at the pill shows the live transcript, clicking it opens Notabo", async ({ page }) => {
   const errors = watchErrors(page);
-  await page.setViewportSize({ width: 340, height: 320 });
-  await page.goto("/#overlay");
-  const calls = () => page.evaluate(() => (window as any).__overlayCalls ?? []);
-  const pill = page.getByRole("button", { name: "Show live transcript" });
-  await pill.click();
-  const panel = page.getByRole("region", { name: "Live transcript" });
-  await expect(panel.getByText("Weekly sync")).toBeVisible();
-  await expect(panel.locator(".overlay__time")).toHaveText(/^\d+:\d\d$/);
-  await expect(panel.getByText("let's look at the renewal.")).toHaveCount(1);
-  await expect(panel.getByText("pricing is my main question.")).toHaveCount(1);
-  await expect(panel.getByRole("button")).toHaveCount(3);
-  await panel.getByRole("button", { name: "Hide live transcript" }).click();
-  await pill.click();
-  await panel.getByRole("button", { name: "Open note" }).click();
-  expect(await calls()).toEqual(["overlay_expand true", "overlay_expand false", "overlay_expand true", "open_recording_note"]);
-  await panel.getByRole("button", { name: "Stop" }).click();
-  await expect(panel.getByText("Stopping…")).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Stop" })).toBeDisabled();
+  await openOverlay(page);
+  const live = page.getByRole("region", { name: "Live transcript" });
+  await expect(pill(page)).toBeVisible();
+  await expect(live).toBeHidden();
+  await pill(page).hover();
+  await expect(live.getByText("Weekly sync")).toBeVisible();
+  await expect(live.locator(".olive__time")).toHaveText(/^\d+:\d\d$/);
+  await expect(live.getByText("let's look at the renewal.")).toHaveCount(1);
+  await expect(live.getByText("pricing is my main question.")).toHaveCount(1);
+
+  // The transcript can be pointed at too, and clicking it does nothing.
+  await live.getByText("pricing is my main question.").click();
+  await page.waitForTimeout(400);
+  await expect(live).toBeVisible();
+  expect(await overlayCalls(page)).toEqual([]);
+
+  await page.mouse.move(100, 500);
+  await expect(live).toBeHidden();
+  await pill(page).click();
+  expect(await overlayCalls(page)).toEqual(["open_recording_note"]);
+
+  await expect(live).toBeVisible();
+  await live.getByRole("button", { name: "Stop" }).click();
+  await expect(live.getByText("Stopping…")).toBeVisible();
+  await expect(live.getByRole("button", { name: "Stop" })).toBeDisabled();
   expect(errors).toEqual([]);
 });
 
+test("overlay: only the shape takes clicks, on either side and near the bottom", async ({ page }) => {
+  const solid = () => page.evaluate(() => (window as any).__mockSolid);
+  await openOverlay(page);
+  await expect.poll(solid).toEqual([{ x: 344, y: 232, w: 32, h: 56 }]);
+  await pill(page).hover();
+  await expect.poll(solid).toHaveLength(2);
+  expect((await solid())[1]).toEqual({ x: 58, y: 232, w: 286, h: 208 });
+  await page.evaluate(() => (window as any).__mockOverlay({ side: "left", room: 100 }));
+  await expect.poll(async () => (await solid())[1]).toEqual({ x: 376, y: 124, w: 286, h: 208 });
+  await page.evaluate(() => (window as any).__mockOverlay({ recording: false }));
+  await expect.poll(solid).toEqual([]);
+  await expect(page.locator(".oshape")).toHaveCSS("opacity", "0");
+});
+
 test("overlay: a warning shows on the pill and clears", async ({ page }) => {
-  await page.goto("/#overlay");
-  const pill = page.getByRole("button", { name: /Show live transcript/ });
-  await expect(pill).toBeVisible();
+  await openOverlay(page);
+  await expect(pill(page)).toBeVisible();
   await page.evaluate(() => (window as any).__mockLive({ type: "warning", message: "Not hearing audio." }));
-  await expect(pill).toHaveAccessibleName(/Not hearing audio/);
-  await expect(page.locator(".overlay__dot")).toBeVisible();
+  await expect(pill(page)).toHaveAccessibleName(/Not hearing audio/);
+  await expect(page.locator(".opill__dot")).toBeVisible();
   await page.evaluate(() => (window as any).__mockLive({ type: "warning", message: null }));
-  await expect(page.locator(".overlay__dot")).toHaveCount(0);
+  await expect(page.locator(".opill__dot")).toHaveCount(0);
 });
 
 test("overlay: says when the consent message wasn't posted", async ({ page }) => {
-  await page.setViewportSize({ width: 340, height: 320 });
-  await page.goto("/#overlay");
-  const pill = page.getByRole("button", { name: /Show live transcript/ });
-  await expect(pill).toBeVisible();
+  await openOverlay(page);
+  await expect(pill(page)).toBeVisible();
   const post = { app: "Google Meet", message: "Hi", posted: false, reason: "No chat", needs_permission: false };
   const send = (p: object) => page.evaluate((x) => (window as any).__mockConsentEvent(x), p);
   await send({ ...post, meeting_id: "some-other-note" });
-  await expect(page.locator(".overlay__dot")).toHaveCount(0);
+  await expect(page.locator(".opill__dot")).toHaveCount(0);
   await send({ ...post, meeting_id: "overlay-note" });
-  await expect(page.locator(".overlay__dot")).toBeVisible();
-  await pill.click();
+  await expect(page.locator(".opill__dot")).toBeVisible();
+  await pill(page).hover();
   await expect(page.getByRole("status")).toContainText("wasn’t posted in Google Meet chat");
+});
+
+test("detection: Take notes turns the card into the pill, Dismiss sends it away", async ({ page }) => {
+  await openOverlay(page, "?show=detected");
+  const card = page.getByRole("dialog", { name: "Meeting detected" });
+  await expect(card.getByText("Zoom")).toBeVisible();
+  await card.getByRole("button", { name: "Take notes" }).click();
+  await expect(card).toHaveCount(0);
+  await expect(pill(page)).toBeVisible();
+  await expect(page.locator(".oshape")).toHaveCSS("width", "32px");
+
+  await page.evaluate(() => (window as any).__mockOverlay({ recording: false, detected: { label: "Google Meet" } }));
+  await expect(card.getByText("Google Meet")).toBeVisible();
+  await card.getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.locator(".oplace")).toHaveAttribute("data-in", "false");
+  expect(await overlayCalls(page)).toEqual(["take_notes_for_detected", "dismiss_detected"]);
+});
+
+test("detection: a card nobody touches gets small, and a click brings it back", async ({ page }) => {
+  await page.clock.install();
+  await openOverlay(page, "?show=detected");
+  const card = page.getByRole("dialog", { name: "Meeting detected" });
+  await page.clock.runFor(1000);
+  await expect(card).toBeVisible();
+  // Pointing at it stops the clock.
+  await card.getByText("Zoom").hover();
+  await page.clock.runFor(60_000);
+  await expect(card).toBeVisible();
+  await page.mouse.move(100, 500);
+  await page.clock.runFor(21_000);
+  await expect(card).toHaveCount(0);
+  await page.getByRole("button", { name: "Show the meeting that was detected" }).click();
+  await page.clock.runFor(1000);
+  await expect(card).toBeVisible();
+  expect(await overlayCalls(page)).toEqual([]);
+});
+
+test("auto-stop: the pill turns into the countdown, and back when kept", async ({ page }) => {
+  await openOverlay(page, "?show=ending");
+  const card = page.getByRole("dialog", { name: "Stopping soon" });
+  await expect(card.getByText("Zoom call ended")).toBeVisible();
+  await expect(card.getByText(/Stopping in 1[345] s/)).toBeVisible();
+  await card.getByRole("button", { name: "Keep recording" }).click();
+  await expect(card).toHaveCount(0);
+  await expect(pill(page)).toBeVisible();
+  expect(await overlayCalls(page)).toEqual(["keep_recording"]);
+});
+
+test("reminder: counts down; join with or without notes, or later; a problem shows", async ({ page }) => {
+  await openOverlay(page, "?show=reminder");
+  const card = page.getByRole("dialog", { name: "Meeting starting" });
+  await expect(card).toContainText(/Starts in 4\d s/);
+  await expect(card).toContainText("Renewal check-in");
+  await page.evaluate(() => ((window as any).__mockJoinError = "Sign in to your Notabo server first"));
+  await card.getByRole("button", { name: "Join and take notes" }).click();
+  await expect(card.getByRole("alert")).toContainText("Sign in");
+  await page.evaluate(() => ((window as any).__mockJoinError = null));
+  await card.getByRole("button", { name: "More choices" }).click();
+  await card.getByRole("button", { name: "Remind me in 2 minutes" }).click();
+  await expect(page.locator(".oplace")).toHaveAttribute("data-in", "false");
+
+  const soon = { title: "Budget review", start: new Date().toISOString(), can_join: true, until: new Date(Date.now() + 60_000).toISOString() };
+  await page.evaluate((reminder) => (window as any).__mockOverlay({ reminder }), soon);
+  await expect(card).toContainText("Starting now");
+  await card.getByRole("button", { name: "More choices" }).click();
+  await expect(card.getByRole("button", { name: "Remind me in 2 minutes" })).toHaveCount(0);
+  await card.getByRole("button", { name: "Join without notes" }).click();
+  await expect(page.locator(".oplace")).toHaveAttribute("data-in", "false");
+  expect(await overlayCalls(page)).toEqual(["join_reminder true", "snooze_reminder", "join_reminder false"]);
 });
 
 test("overlay: can be turned off in Settings", async ({ page }) => {
@@ -770,20 +846,6 @@ test("calendar: connect in Settings, start the next meeting's note from Home", a
   await page.getByRole("button", { name: "Disconnect" }).click();
   await expect(page.getByRole("button", { name: "Connect Google Calendar" })).toBeVisible();
   expect(errors).toEqual([]);
-});
-
-test("reminder: join and take notes, or dismiss; a problem shows in the window", async ({ page }) => {
-  const calls = () => page.evaluate(() => (window as any).__detectCalls ?? []);
-  await page.setViewportSize({ width: 400, height: 76 });
-  await page.goto("/#reminder");
-  const prompt = page.getByRole("dialog", { name: "Meeting starting" });
-  await expect(prompt).toContainText("Starts in a minute");
-  await expect(prompt).toContainText("Renewal check-in");
-  await page.evaluate(() => ((window as any).__mockJoinError = "Sign in to your Notabo server first"));
-  await prompt.getByRole("button", { name: "Join and take notes" }).click();
-  await expect(prompt.getByRole("alert")).toContainText("Sign in");
-  await prompt.getByRole("button", { name: "Dismiss" }).click();
-  await expect.poll(calls).toEqual(["join_reminder", "dismiss_reminder"]);
 });
 
 test("speakers: name a voice from the guest list or by typing, for the whole meeting", async ({ page }) => {

@@ -2,6 +2,7 @@
 // Loaded only when VITE_MOCK_BACKEND is set; production builds drop it.
 // It mirrors the command names in src/lib/*.ts, which the Rust contract test
 // checks against the real commands.
+import type { OverlayView } from "../lib/overlay";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import type { LiveEvent } from "../lib/recording";
@@ -305,18 +306,37 @@ function seedDemo() {
 
 type Args = Record<string, any>;
 
+// The overlay (`/#overlay`), or with a card first: `/?show=detected#overlay`,
+// `reminder` or `ending`. `&side=left` puts it on the other side.
+const query = new URLSearchParams(location.search);
+const overlayView: OverlayView = {
+  side: query.get("side") === "left" ? "left" : "right",
+  room: 600,
+  recording: !query.has("show") || query.get("show") === "ending",
+  detected: query.get("show") === "detected" ? { label: "Zoom" } : null,
+  reminder:
+    query.get("show") === "reminder" ? { title: "Renewal check-in", start: inMinutes(0.75), until: inMinutes(5.75), can_join: true } : null,
+  ending: query.get("show") === "ending" ? { message: "Zoom call ended", remaining_ms: 15000, total_ms: 15000 } : null,
+};
+const showOverlay = (change: Partial<OverlayView>) => {
+  if (change.recording && !live) recordForOverlay();
+  void emit("overlay", { ...Object.assign(overlayView, change) });
+};
+(window as any).__mockOverlay = showOverlay;
+(window as any).__mockSolid = null;
+function recordForOverlay() {
+  const id = "overlay-note";
+  meetings.push({
+    id, title: "Weekly sync", started_at: new Date().toISOString(), ended_at: null, platform: null, kind: null,
+    calendar_event_id: null, template_id: null, raw_notes: "", deleted_at: null,
+  });
+  setTimeout(() => startScript(id), 0);
+  live = { id, paused: false, timers: [] };
+}
+
 export function install() {
   if (location.search === "?demo") seedDemo();
-  // The overlay's window opens on a call that's already recording.
-  if (location.hash === "#overlay") {
-    const id = "overlay-note";
-    meetings.push({
-      id, title: "Weekly sync", started_at: new Date().toISOString(), ended_at: null, platform: null, kind: null,
-      calendar_event_id: null, template_id: null, raw_notes: "", deleted_at: null,
-    });
-    setTimeout(() => startScript(id), 0);
-    live = { id, paused: false, timers: [] };
-  }
+  if (location.hash === "#overlay" && overlayView.recording) recordForOverlay();
   mockIPC(async (cmd: string, args?: Args) => {
     const a = args ?? {};
     switch (cmd) {
@@ -507,30 +527,36 @@ export function install() {
         if (m) m.deleted_at = new Date().toISOString();
         return null;
       }
-      case "reminder_meeting":
-        return { title: "Renewal check-in", start: inMinutes(1), can_join: true };
-      case "join_reminder":
-        ((window as any).__detectCalls ??= []).push(cmd);
-        if ((window as any).__mockJoinError) throw (window as any).__mockJoinError;
-        return null;
-      case "dismiss_reminder":
-        ((window as any).__detectCalls ??= []).push(cmd);
-        return null;
-      case "detected_meeting":
-        return { label: "Zoom" };
-      case "auto_stop_countdown":
-        return { message: "Zoom call ended", remaining_ms: 15000 };
-      case "overlay_expand":
-        ((window as any).__overlayCalls ??= []).push(`${cmd} ${a.expanded}`);
+      case "overlay_view":
+        return { ...overlayView };
+      case "overlay_solid":
+        (window as any).__mockSolid = a.areas;
         return null;
       case "drag_popup":
       case "open_recording_note":
         ((window as any).__overlayCalls ??= []).push(cmd);
         return null;
-      case "keep_recording":
+      case "join_reminder":
+        ((window as any).__overlayCalls ??= []).push(`${cmd} ${a.takeNotes}`);
+        if ((window as any).__mockJoinError) throw (window as any).__mockJoinError;
+        showOverlay({ reminder: null, recording: a.takeNotes });
+        return null;
+      case "dismiss_reminder":
+      case "snooze_reminder":
+        ((window as any).__overlayCalls ??= []).push(cmd);
+        showOverlay({ reminder: null });
+        return null;
       case "take_notes_for_detected":
+        ((window as any).__overlayCalls ??= []).push(cmd);
+        showOverlay({ detected: null, recording: true });
+        return null;
       case "dismiss_detected":
-        ((window as any).__detectCalls ??= []).push(cmd);
+        ((window as any).__overlayCalls ??= []).push(cmd);
+        showOverlay({ detected: null });
+        return null;
+      case "keep_recording":
+        ((window as any).__overlayCalls ??= []).push(cmd);
+        showOverlay({ ending: null });
         return null;
       case "recording_status":
         return live ? { meeting_id: live.id, paused: live.paused, elapsed_secs: 1 } : null;

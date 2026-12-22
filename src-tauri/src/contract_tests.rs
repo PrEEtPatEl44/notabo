@@ -114,7 +114,8 @@ fn store_ts_matches_the_rust_commands() {
         "query" => json!("pricing"),
         "limit" => json!(10),
         "offset" => json!(0),
-        "paused" | "expanded" => json!(true),
+        "paused" | "takeNotes" => json!(true),
+        "areas" => json!([{ "x": 0, "y": 0, "w": 44, "h": 78 }]),
         "template" => {
             json!({ "id": "", "name": "Mine", "instructions": "Bullets", "built_in": false })
         }
@@ -162,7 +163,7 @@ fn store_ts_matches_the_rust_commands() {
             continue;
         }
         if cmd == "join_reminder" {
-            let err = call(&webview, cmd, json!({})).unwrap_err();
+            let err = call(&webview, cmd, json!({ "takeNotes": true })).unwrap_err();
             assert!(err.as_str().unwrap().contains("coming up"), "{err}");
             continue;
         }

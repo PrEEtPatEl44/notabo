@@ -1,6 +1,5 @@
 //! Notices Zoom and Google Meet calls (notabo-detect) and offers to take
-//! notes in a small always-on-top window. Needs no
-//! notification permission. Each call prompts once; dismissing lasts until
+//! notes in the overlay. Needs no notification permission. Each call prompts once; dismissing lasts until
 //! the app lets go of the mic.
 
 use std::collections::HashSet;
@@ -16,12 +15,9 @@ use crate::autostop::{Action, AutoStop, Countdown, Reason};
 use crate::brain::{self, Brain, Input};
 use crate::commands::{self, Db, Recorder, Result};
 use crate::consent;
-use crate::panel;
+use crate::overlay;
 use crate::settings::Settings;
 
-pub const WINDOW: &str = "detected";
-pub const ENDING_WINDOW: &str = "autostop";
-const WIDTH: f64 = 340.0;
 /// How long the "Stopping in…" countdown runs.
 const STOP_WAIT: Duration = Duration::from_secs(15);
 /// Stop after this long with nothing heard.
@@ -158,83 +154,46 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
 }
 
 fn act<R: Runtime>(app: &AppHandle<R>, action: Action) {
-    match action {
-        Action::Show(_) => {
-            if let Some(w) = app.get_webview_window(ENDING_WINDOW) {
-                let _ = w.emit("autostop", ());
-                panel::show(app, ENDING_WINDOW);
-            } else {
-                popup(app, ENDING_WINDOW, "ending", "Stopping soon", 1, WIDTH);
+    overlay::sync(app);
+    if let Action::Stop(id) = action {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            // Only the meeting the countdown was for.
+            if app.state::<Recorder>().meeting_id().await == Some(id) {
+                let _ = commands::stop_and_enhance(&app).await;
             }
-        }
-        Action::Hide => panel::close(app, ENDING_WINDOW),
-        Action::Stop(id) => {
-            panel::close(app, ENDING_WINDOW);
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                // Only the meeting the countdown was for.
-                if app.state::<Recorder>().meeting_id().await == Some(id) {
-                    let _ = commands::stop_and_enhance(&app).await;
-                }
-            });
-        }
+        });
     }
 }
 
-/// A small floating panel at the top right; `slot` 1 sits under 0.
-pub fn popup<R: Runtime>(
-    app: &AppHandle<R>,
-    label: &str,
-    hash: &str,
-    title: &str,
-    slot: u8,
-    w: f64,
-) {
-    let h = 76.0;
-    let y = 40.0 + f64::from(slot) * (h + 8.0);
-    let x = match app.primary_monitor() {
-        Ok(Some(m)) => m.size().to_logical::<f64>(m.scale_factor()).width - w - 16.0,
-        _ => 16.0,
-    };
-    let frame = panel::Frame { x, y, w, h };
-    panel::open(
-        app,
-        label,
-        &format!("index.html#{hash}"),
-        title,
-        frame,
-        14.0,
-    );
-}
-
 fn show<R: Runtime>(app: &AppHandle<R>, prompt: Prompt) {
+    // Joined from the reminder a moment ago, choosing no notes.
+    if crate::reminder::joined_without_notes(app) {
+        return;
+    }
     // Already in the call it reminded about; this note gets its name.
     crate::reminder::hide(app);
     if let Ok(mut p) = app.state::<Detected>().0.lock() {
         *p = Some(prompt);
     }
-    if let Some(w) = app.get_webview_window(WINDOW) {
-        let _ = w.emit("detected", ());
-        panel::show(app, WINDOW);
-        return;
-    }
-    popup(app, WINDOW, "detected", "Meeting detected", 0, WIDTH);
+    overlay::sync(app);
 }
 
 fn hide<R: Runtime>(app: &AppHandle<R>) {
     if let Ok(mut p) = app.state::<Detected>().0.lock() {
         *p = None;
     }
-    panel::close(app, WINDOW);
+    overlay::sync(app);
 }
 
-/// What the "Stopping soon" window shows.
-#[derive(Serialize)]
+/// What the "Stopping soon" card shows.
+#[derive(Clone, Serialize)]
 pub struct EndingView {
     reason: Reason,
     /// "Zoom ended", "No one has spoken for 15 minutes".
     message: String,
     remaining_ms: u64,
+    total_ms: u64,
 }
 
 fn ending_view(c: Countdown, silence: Duration) -> EndingView {
@@ -250,12 +209,13 @@ fn ending_view(c: Countdown, silence: Duration) -> EndingView {
             .deadline
             .saturating_duration_since(Instant::now())
             .as_millis() as u64,
+        total_ms: STOP_WAIT.as_millis() as u64,
     }
 }
 
-#[tauri::command]
-pub fn auto_stop_countdown(ending: tauri::State<'_, Ending>) -> Option<EndingView> {
-    let a = ending.0.lock().ok()?;
+pub fn ending<R: Runtime>(app: &AppHandle<R>) -> Option<EndingView> {
+    let state = app.state::<Ending>();
+    let a = state.0.lock().ok()?;
     a.countdown().map(|c| ending_view(c, a.silence()))
 }
 
@@ -273,9 +233,13 @@ pub fn keep_recording<R: Runtime>(app: AppHandle<R>) {
     }
 }
 
-#[tauri::command]
-pub fn detected_meeting(detected: tauri::State<'_, Detected>) -> Option<Prompt> {
-    detected.0.lock().ok().and_then(|p| p.clone())
+/// The call to offer notes for, if any.
+pub fn prompt<R: Runtime>(app: &AppHandle<R>) -> Option<Prompt> {
+    app.state::<Detected>()
+        .0
+        .lock()
+        .ok()
+        .and_then(|p| p.clone())
 }
 
 #[tauri::command]
@@ -287,7 +251,7 @@ pub fn dismiss_detected<R: Runtime>(app: AppHandle<R>) {
 /// main window.
 #[tauri::command]
 pub async fn take_notes_for_detected<R: Runtime>(app: AppHandle<R>) -> Result<()> {
-    let label = detected_meeting(app.state())
+    let label = prompt(&app)
         .map(|p| p.label)
         .unwrap_or_else(|| "Meeting".into());
     let title = if label.starts_with("a call") {

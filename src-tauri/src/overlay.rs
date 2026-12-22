@@ -1,22 +1,34 @@
-//! The overlay: a small pill above other apps while a note is recording and
-//! Notabo isn't in front. It opens up to show the live transcript. It sticks
-//! to the left or right side of the screen: dragging it picks the side and the
-//! height, and it slides to the edge when let go.
+//! The overlay: everything Notabo shows above other apps. It's a small pill
+//! while a note is recording and Notabo isn't in front, and it turns into a
+//! card for a call that was noticed, a meeting about to start, or a recording
+//! about to stop. It sticks to the left or right side of the screen: dragging
+//! it picks the side and the height, and it slides to the edge when let go.
+//!
+//! The page draws and animates all of that (src/components/Overlay.tsx) inside
+//! one see-through panel that never changes size. The pill is in the middle of
+//! it, so there's room to grow whichever side it's on.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 use crate::commands::{Db, Recorder};
+use crate::detect::{EndingView, Prompt};
 use crate::panel::{self, Frame};
+use crate::reminder::ReminderView;
 use crate::settings::Settings;
 
 pub const WINDOW: &str = "overlay";
-const PILL: Size = (44.0, 78.0);
-const OPEN: Size = (340.0, 320.0);
-const CORNER: f64 = 20.0;
+/// The same sizes as in src/components/Overlay.tsx.
+const PILL: Size = (32.0, 56.0);
+const STAGE: Size = (720.0, 520.0);
+/// How long the page takes to slide everything out.
+const LEAVING: Duration = Duration::from_millis(320);
+/// How often to check whether the mouse is over it.
+const LOOK: Duration = Duration::from_millis(40);
 /// The gap to the side it sticks to.
 const GAP: f64 = 6.0;
 /// Which side it was last on, in the settings table.
@@ -51,6 +63,32 @@ pub struct Overlay {
     dock: Mutex<Option<Dock>>,
     /// One show or hide at a time.
     syncing: Mutex<()>,
+    /// Where the page can be clicked, in its own coordinates.
+    solid: Mutex<Vec<Frame>>,
+    /// Counts panels, so that each is watched only while it's the one there.
+    panels: AtomicU64,
+}
+
+/// What the page shows.
+#[derive(Clone, Serialize)]
+pub struct View {
+    side: Side,
+    /// From the pill's top down to the lowest it may go.
+    room: f64,
+    /// Show the pill.
+    recording: bool,
+    detected: Option<Prompt>,
+    reminder: Option<ReminderView>,
+    ending: Option<EndingView>,
+}
+
+impl View {
+    fn is_empty(&self) -> bool {
+        !self.recording
+            && self.detected.is_none()
+            && self.reminder.is_none()
+            && self.ending.is_none()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -104,8 +142,9 @@ impl Dock {
         })
     }
 
-    /// The window's place on screen, moved up if it would run off the bottom.
-    fn frame(self, (w, h): Size, areas: &[Area]) -> Option<Frame> {
+    /// The pill's place on screen, moved up if it would run off the bottom.
+    fn pill(self, areas: &[Area]) -> Option<Frame> {
+        let (w, h) = PILL;
         let a = area_for(self.screen, areas)?;
         let x = match self.side {
             Side::Left => a.x + GAP,
@@ -113,6 +152,24 @@ impl Dock {
         };
         let y = self.y.min(a.y + a.h - GAP - h).max(a.y + GAP);
         Some(Frame { x, y, w, h })
+    }
+
+    /// From the pill's top down to the lowest anything may go.
+    fn room(self, areas: &[Area]) -> f64 {
+        match (self.pill(areas), area_for(self.screen, areas)) {
+            (Some(p), Some(a)) => a.y + a.h - GAP - p.y,
+            _ => PILL.1,
+        }
+    }
+}
+
+/// The panel that has the pill at `pill`, in its middle.
+fn stage(pill: Frame) -> Frame {
+    Frame {
+        x: pill.x - (STAGE.0 - pill.w) / 2.0,
+        y: pill.y - (STAGE.1 - pill.h) / 2.0,
+        w: STAGE.0,
+        h: STAGE.1,
     }
 }
 
@@ -169,10 +226,28 @@ pub fn step_aside<R: Runtime>(app: &AppHandle<R>) {
     sync(app);
 }
 
+fn view<R: Runtime>(app: &AppHandle<R>) -> View {
+    let state = app.state::<Overlay>();
+    let dock = *lock(&state.dock);
+    let recording = app.state::<Recorder>().active.load(Ordering::Relaxed);
+    View {
+        side: dock.map_or(Side::Right, |d| d.side),
+        room: dock.map_or(STAGE.1 / 2.0, |d| d.room(&areas(app))),
+        recording: wanted(
+            turned_on(app),
+            recording,
+            state.main_in_front.load(Ordering::Relaxed),
+        ),
+        detected: crate::detect::prompt(app),
+        reminder: crate::reminder::view(app),
+        ending: crate::detect::ending(app),
+    }
+}
+
 /// Shows or hides the overlay to match what's going on. Safe to call often
 /// and from anywhere: the work happens on its own thread.
 pub fn sync<R: Runtime>(app: &AppHandle<R>) {
-    // Still starting up: nothing is recording yet.
+    // Still starting up: nothing is going on yet.
     if app.try_state::<Recorder>().is_none() || app.try_state::<Db>().is_none() {
         return;
     }
@@ -180,18 +255,25 @@ pub fn sync<R: Runtime>(app: &AppHandle<R>) {
     std::thread::spawn(move || {
         let state = app.state::<Overlay>();
         let _one = lock(&state.syncing);
-        let recording = app.state::<Recorder>().active.load(Ordering::Relaxed);
-        let on = turned_on(&app);
+        let now = view(&app);
         let built = app.get_webview_window(WINDOW).is_some();
-        if wanted(on, recording, state.main_in_front.load(Ordering::Relaxed)) {
+        if !now.is_empty() {
             if built {
                 panel::show(&app, WINDOW);
+                let _ = app.emit_to(WINDOW, "overlay", now);
             } else {
+                // It asks for the view itself once it has loaded.
                 build(&app);
             }
         } else if built {
+            let _ = app.emit_to(WINDOW, "overlay", now);
+            std::thread::sleep(LEAVING);
+            if !view(&app).is_empty() {
+                // Another call to this is waiting to show it.
+                return;
+            }
             // Kept while recording, so it comes back at once with its lines.
-            if recording {
+            if app.state::<Recorder>().active.load(Ordering::Relaxed) {
                 panel::hide(&app, WINDOW);
             } else {
                 panel::close(&app, WINDOW);
@@ -211,26 +293,63 @@ fn build<R: Runtime>(app: &AppHandle<R>) {
     let Some(dock) = saved.or_else(|| areas.first().map(|a| Dock::start(*a))) else {
         return;
     };
-    let Some(frame) = dock.frame(PILL, &areas) else {
+    let Some(pill) = dock.pill(&areas) else {
         return;
     };
-    *lock(&app.state::<Overlay>().dock) = Some(dock);
-    let title = "Notabo is recording";
-    panel::open(app, WINDOW, "index.html#overlay", title, frame, CORNER);
+    let state = app.state::<Overlay>();
+    *lock(&state.dock) = Some(dock);
+    lock(&state.solid).clear();
+    panel::open(app, WINDOW, "index.html#overlay", "Notabo", stage(pill));
+    watch_mouse(app, state.panels.fetch_add(1, Ordering::Relaxed) + 1);
+}
+
+/// Lets clicks beside the shape through to the app behind, and tells the page
+/// when the mouse comes and goes: it can't see the mouse once it's outside.
+fn watch_mouse<R: Runtime>(app: &AppHandle<R>, panel: u64) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut was = false;
+        loop {
+            tokio::time::sleep(LOOK).await;
+            let state = app.state::<Overlay>();
+            if state.panels.load(Ordering::Relaxed) != panel
+                || app.get_webview_window(WINDOW).is_none()
+            {
+                return;
+            }
+            let solid = lock(&state.solid).clone();
+            if let Some(over) = panel::catch_clicks(&app, WINDOW, solid)
+                && over != was
+            {
+                was = over;
+                let _ = app.emit_to(WINDOW, "overlay-mouse", over);
+            }
+        }
+    });
 }
 
 /// Let go after a drag: slide to the nearer side, and stay there from now on.
 pub fn dropped<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<Overlay>();
+    let (Some(now), Some(shape)) = (
+        panel::frame(app, WINDOW),
+        lock(&state.solid).first().copied(),
+    ) else {
+        return;
+    };
     let areas = areas(app);
-    let Some(now) = panel::frame(app, WINDOW) else {
+    let shape = Frame {
+        x: now.x + shape.x,
+        y: now.y + shape.y,
+        ..shape
+    };
+    let Some(dock) = Dock::nearest(shape, &areas) else {
         return;
     };
-    let Some(dock) = Dock::nearest(now, &areas) else {
-        return;
-    };
-    *lock(&app.state::<Overlay>().dock) = Some(dock);
-    if let Some(frame) = dock.frame((now.w, now.h), &areas) {
-        panel::set_frame(app, WINDOW, frame, true);
+    *lock(&state.dock) = Some(dock);
+    let _ = app.emit_to(WINDOW, "overlay", view(app));
+    if let Some(pill) = dock.pill(&areas) {
+        panel::set_frame(app, WINDOW, stage(pill), true);
     }
     if let Ok(json) = serde_json::to_string(&dock) {
         let _ = app.state::<Db>().run(|s| s.set_setting(PLACE_KEY, &json));
@@ -248,17 +367,19 @@ pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &tauri::Win
     }
 }
 
-/// Opens the pill into the transcript, or closes it again.
 #[tauri::command]
-pub async fn overlay_expand<R: Runtime>(app: AppHandle<R>, expanded: bool) {
-    let dock = *lock(&app.state::<Overlay>().dock);
-    let size = if expanded { OPEN } else { PILL };
-    if let Some(frame) = dock.and_then(|d| d.frame(size, &areas(&app))) {
-        panel::set_frame(&app, WINDOW, frame, false);
-    }
+pub async fn overlay_view<R: Runtime>(app: AppHandle<R>) -> View {
+    view(&app)
 }
 
-/// "Open note": the note being recorded, in the main window.
+/// Where the page's shape is, so that only clicks on it are taken. The first
+/// is the shape itself, the rest what's open beside it.
+#[tauri::command]
+pub fn overlay_solid(overlay: State<'_, Overlay>, areas: Vec<Frame>) {
+    *lock(&overlay.solid) = areas;
+}
+
+/// A click on the pill: the note being recorded, in the main window.
 #[tauri::command]
 pub async fn open_recording_note<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     let Some(id) = app.state::<Recorder>().meeting_id().await else {
@@ -301,44 +422,42 @@ mod tests {
     }
 
     #[test]
-    fn starts_on_the_right_and_opens_inwards() {
-        let dock = Dock::start(SCREEN);
-        let pill = dock.frame(PILL, BOTH).unwrap();
-        let open = dock.frame(OPEN, BOTH).unwrap();
+    fn starts_on_the_right_with_the_pill_in_the_middle_of_the_panel() {
+        let pill = Dock::start(SCREEN).pill(BOTH).unwrap();
         assert_eq!(pill.x + pill.w, 1434.0);
-        assert_eq!(open.x + open.w, 1434.0, "still on the side");
-        assert_eq!(open.y, pill.y);
+        let stage = stage(pill);
+        assert_eq!(stage.x + stage.w / 2.0, pill.x + pill.w / 2.0);
+        assert_eq!(stage.y + stage.h / 2.0, pill.y + pill.h / 2.0);
     }
 
     #[test]
     fn sticks_to_the_nearer_side_wherever_it_is_let_go() {
         let left = Dock::nearest(at(500.0, 300.0, PILL), BOTH).unwrap();
         assert_eq!(left.side, Side::Left);
-        assert_eq!(left.frame(PILL, BOTH), Some(at(6.0, 300.0, PILL)));
-        assert_eq!(left.frame(OPEN, BOTH), Some(at(6.0, 300.0, OPEN)));
+        assert_eq!(left.pill(BOTH), Some(at(6.0, 300.0, PILL)));
         let right = Dock::nearest(at(900.0, 300.0, PILL), BOTH).unwrap();
-        assert_eq!(right.frame(PILL, BOTH), Some(at(1390.0, 300.0, PILL)));
+        assert_eq!(right.pill(BOTH), Some(at(1402.0, 300.0, PILL)));
         // Off the top or bottom comes back on.
         let low = Dock::nearest(at(1300.0, 890.0, PILL), BOTH).unwrap();
-        assert_eq!(low.frame(PILL, BOTH), Some(at(1390.0, 816.0, PILL)));
+        assert_eq!(low.pill(BOTH), Some(at(1402.0, 838.0, PILL)));
     }
 
     #[test]
-    fn opening_near_the_bottom_stays_on_screen_and_closing_goes_back() {
-        let dock = Dock::nearest(at(1300.0, 800.0, PILL), BOTH).unwrap();
-        assert_eq!(dock.frame(OPEN, BOTH).unwrap().y, 574.0);
-        assert_eq!(dock.frame(PILL, BOTH).unwrap().y, 800.0);
+    fn says_how_far_down_there_is_room_to_open() {
+        let room = |y| Dock::nearest(at(1300.0, y, PILL), BOTH).unwrap().room(BOTH);
+        assert_eq!(room(300.0), 594.0);
+        assert_eq!(room(890.0), PILL.1, "at the bottom, just the pill");
     }
 
     #[test]
     fn stays_on_the_screen_it_was_put_on_unless_that_is_gone() {
         let dock = Dock::nearest(at(-1800.0, 500.0, PILL), BOTH).unwrap();
-        assert_eq!(dock.frame(PILL, BOTH).unwrap().x, -1914.0);
-        assert_eq!(dock.frame(PILL, &[SCREEN]).unwrap().x, 6.0, "unplugged");
-        assert_eq!(dock.frame(PILL, &[]), None);
+        assert_eq!(dock.pill(BOTH).unwrap().x, -1914.0);
+        assert_eq!(dock.pill(&[SCREEN]).unwrap().x, 6.0, "unplugged");
+        assert_eq!(dock.pill(&[]), None);
         // Both screens meet at x = 0; each side belongs to its own screen.
         let seam = Dock::nearest(at(-130.0, 500.0, PILL), BOTH).unwrap();
-        assert_eq!(seam.frame(PILL, BOTH).unwrap().x, -50.0);
+        assert_eq!(seam.pill(BOTH).unwrap().x, -38.0);
     }
 
     #[test]

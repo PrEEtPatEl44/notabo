@@ -23,20 +23,19 @@ use tauri::{Manager, Runtime};
 /// Registers every command the UI can call (shared with the contract test).
 fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
-        detect::detected_meeting,
         detect::dismiss_detected,
         detect::take_notes_for_detected,
-        detect::auto_stop_countdown,
         detect::keep_recording,
         consent::consent_status,
         calendar::calendar_view,
         calendar::connect_calendar,
         calendar::disconnect_calendar,
         calendar::open_event,
-        reminder::reminder_meeting,
         reminder::dismiss_reminder,
+        reminder::snooze_reminder,
         reminder::join_reminder,
-        overlay::overlay_expand,
+        overlay::overlay_view,
+        overlay::overlay_solid,
         overlay::open_recording_note,
         panel::drag_popup,
         commands::create_meeting,
