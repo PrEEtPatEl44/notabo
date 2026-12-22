@@ -111,7 +111,7 @@ fn seg(
 #[test]
 fn claude_can_find_and_read_meetings() {
     let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("porridge.db");
+    let db = dir.path().join("notabo.db");
     let app = Store::open(&db).unwrap();
     let m = app.create_meeting("Acme renewal").unwrap();
     app.set_raw_notes(m.id, "pricing is the blocker").unwrap();

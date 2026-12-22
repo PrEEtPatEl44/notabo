@@ -96,11 +96,11 @@ impl Config {
     ///
     /// - `DEEPGRAM_API_KEY`, `OPENROUTER_API_KEY`: provider keys (each optional;
     ///   its routes answer 503 without it).
-    /// - `PORRIDGE_DEVICE_TOKENS`: `name:sha256hex` entries, comma-separated.
+    /// - `NOTABO_DEVICE_TOKENS`: `name:sha256hex` entries, comma-separated.
     ///   Create one with `notabo-server new-device-token <name>`.
-    /// - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PORRIDGE_ALLOWED_EMAILS`,
-    ///   `PORRIDGE_SESSION_SECRET`: Sign in with Google (all or none).
-    /// - `PORRIDGE_MEET_MARKERS`: optional JSON, see `docs/SELF-HOSTING.md`.
+    /// - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `NOTABO_ALLOWED_EMAILS`,
+    ///   `NOTABO_SESSION_SECRET`: Sign in with Google (all or none).
+    /// - `NOTABO_MEET_MARKERS`: optional JSON, see `docs/SELF-HOSTING.md`.
     /// - `DEEPGRAM_URL`, `OPENROUTER_URL`, `DEEPGRAM_TOKEN_TTL_SECONDS`: optional.
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let secret = |name: &str| {
@@ -123,12 +123,12 @@ impl Config {
         Ok(Self {
             deepgram_api_key: secret("DEEPGRAM_API_KEY"),
             openrouter_api_key: secret("OPENROUTER_API_KEY"),
-            devices: parse_devices(&get("PORRIDGE_DEVICE_TOKENS").unwrap_or_default())?,
+            devices: parse_devices(&get("NOTABO_DEVICE_TOKENS").unwrap_or_default())?,
             deepgram_url: get("DEEPGRAM_URL").unwrap_or_else(|| DEFAULT_DEEPGRAM_URL.into()),
             openrouter_url: get("OPENROUTER_URL").unwrap_or_else(|| DEFAULT_OPENROUTER_URL.into()),
             deepgram_token_ttl: ttl,
             google: GoogleSignIn::from_lookup(&get)?,
-            meet_markers: parse_meet_markers(&get("PORRIDGE_MEET_MARKERS").unwrap_or_default()),
+            meet_markers: parse_meet_markers(&get("NOTABO_MEET_MARKERS").unwrap_or_default()),
         })
     }
 }
@@ -142,7 +142,7 @@ fn parse_meet_markers(raw: &str) -> HashMap<String, String> {
     match serde_json::from_str::<HashMap<String, String>>(raw) {
         Ok(m) if m.values().all(|v| !v.trim().is_empty()) => m,
         _ => {
-            tracing::warn!("PORRIDGE_MEET_MARKERS isn't a JSON object of class names; ignored");
+            tracing::warn!("NOTABO_MEET_MARKERS isn't a JSON object of class names; ignored");
             HashMap::new()
         }
     }

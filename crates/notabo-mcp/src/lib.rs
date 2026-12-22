@@ -17,9 +17,9 @@ use rmcp::{
 };
 use serde::Deserialize;
 
-/// Where the app keeps its database (`<app data dir>/porridge.db`).
+/// Where the app keeps its database (`<app data dir>/notabo.db`).
 pub fn default_db_path() -> Option<PathBuf> {
-    const APP: &str = "dev.porridge.app";
+    const APP: &str = "dev.notabo.app";
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let dir = if cfg!(target_os = "macos") {
         home?.join("Library/Application Support").join(APP)
@@ -31,7 +31,7 @@ pub fn default_db_path() -> Option<PathBuf> {
             .or_else(|| home.map(|h| h.join(".local/share")))?
             .join(APP)
     };
-    Some(dir.join("porridge.db"))
+    Some(dir.join("notabo.db"))
 }
 
 pub fn deep_link(id: MeetingId) -> String {

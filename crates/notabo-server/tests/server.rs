@@ -431,7 +431,7 @@ async fn invalid_deepgram_key_is_not_configured() {
 #[tokio::test]
 async fn meet_markers_are_only_what_this_server_sets() {
     let ask = |raw: &'static str, device: &'static str| async move {
-        let get = move |k: &str| (k == "PORRIDGE_MEET_MARKERS").then(|| raw.to_string());
+        let get = move |k: &str| (k == "NOTABO_MEET_MARKERS").then(|| raw.to_string());
         let url = server(Config {
             meet_markers: Config::from_lookup(get).unwrap().meet_markers,
             ..config("", "")

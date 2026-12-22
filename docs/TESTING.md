@@ -46,7 +46,7 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Notabo first). Use
 - [ ] Settings › Transcription › "Show a small overlay while recording, when Notabo isn’t in front" turns it off, also during a recording.
 
 **Saved audio** (Settings › Save meeting audio on this Mac)
-- [ ] Off: record and stop; nothing appears in `~/Library/Application Support/dev.porridge.app/recordings/`.
+- [ ] Off: record and stop; nothing appears in `~/Library/Application Support/dev.notabo.app/recordings/`.
 - [ ] On: record a synthetic `say` script, pause for ~10 s in the middle, stop. Within a few seconds the note shows a player; `recordings/<note id>/take-0.m4a` exists, plays, and is about the transcript's length minus the pause (`afinfo` shows 2 ch, 16000 Hz, aac). Left is Me, right is Them.
 - [ ] Seek in the player (WebKit needs range requests for this).
 - [ ] Resume the note and stop again: a second part (`take-<offset>.m4a`) appears.
@@ -97,5 +97,5 @@ Found and fixed: a Keychain prompt froze the whole app, including the popups, be
 Known gaps: the popups' buttons aren't reachable through accessibility, so a person has to click Take notes; checklist answers in chat show `- [ ]` as plain text.
 
 **Shortcuts for trying things without a call (dev builds only)**
-- `PORRIDGE_FAKE_CALL=zoom`: pretends Zoom is on a call for the first minute.
-- `PORRIDGE_SILENCE_SECS=30`: the silence stop after 30 s instead of 15 min.
+- `NOTABO_FAKE_CALL=zoom`: pretends Zoom is on a call for the first minute.
+- `NOTABO_SILENCE_SECS=30`: the silence stop after 30 s instead of 15 min.

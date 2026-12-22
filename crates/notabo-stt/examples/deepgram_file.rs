@@ -8,7 +8,7 @@
 //! `--fast` sends audio 4x faster than real time. `--them` treats the file as
 //! the system channel, which turns on speaker labels.
 //!
-//! With `PORRIDGE_SERVER_URL` and `PORRIDGE_DEVICE_TOKEN` set, the example
+//! With `NOTABO_SERVER_URL` and `NOTABO_DEVICE_TOKEN` set, the example
 //! gets short-lived tokens from notabo-server instead of using a key.
 
 use std::time::Duration;
@@ -42,20 +42,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let samples: Vec<i16> = reader.samples::<i16>().collect::<Result<_, _>>()?;
 
-    let mut config = match (
-        std::env::var("PORRIDGE_SERVER_URL"),
-        std::env::var("PORRIDGE_DEVICE_TOKEN"),
-    ) {
-        (Ok(server), Ok(device)) => {
-            eprintln!("using short-lived tokens from {server}");
-            DeepgramConfig::with_token_source(std::sync::Arc::new(ServerTokenSource::deepgram(
-                &server, device,
-            )))
-        }
-        _ => DeepgramConfig::new(std::env::var("DEEPGRAM_API_KEY").map_err(
-            |_| "set DEEPGRAM_API_KEY, or PORRIDGE_SERVER_URL and PORRIDGE_DEVICE_TOKEN",
-        )?),
-    };
+    let mut config =
+        match (
+            std::env::var("NOTABO_SERVER_URL"),
+            std::env::var("NOTABO_DEVICE_TOKEN"),
+        ) {
+            (Ok(server), Ok(device)) => {
+                eprintln!("using short-lived tokens from {server}");
+                DeepgramConfig::with_token_source(std::sync::Arc::new(ServerTokenSource::deepgram(
+                    &server, device,
+                )))
+            }
+            _ => DeepgramConfig::new(std::env::var("DEEPGRAM_API_KEY").map_err(
+                |_| "set DEEPGRAM_API_KEY, or NOTABO_SERVER_URL and NOTABO_DEVICE_TOKEN",
+            )?),
+        };
     config.language = args
         .iter()
         .find_map(|a| a.strip_prefix("--language="))

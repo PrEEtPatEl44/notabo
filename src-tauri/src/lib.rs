@@ -7,6 +7,7 @@ mod consent;
 mod detect;
 mod google_sign_in;
 mod library;
+mod moved;
 mod overlay;
 mod panel;
 mod recording;
@@ -88,15 +89,17 @@ pub fn run() {
         .manage(overlay::Overlay::default())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            // ~/Library/Application Support/<identifier>/porridge.db on macOS.
+            // ~/Library/Application Support/<identifier>/notabo.db on macOS.
             // If it can't be opened the app still starts and shows why.
             let store = app
                 .path()
                 .app_data_dir()
                 .map_err(|e| e.to_string())
                 .and_then(|dir| {
+                    moved::bring_over_to(&dir)
+                        .map_err(|e| format!("Couldn't move your notes: {e}"))?;
                     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-                    Store::open(dir.join("porridge.db")).map_err(|e| e.to_string())
+                    Store::open(dir.join(moved::DB)).map_err(|e| e.to_string())
                 });
             if let Ok(settings) = store
                 .as_ref()
@@ -177,7 +180,7 @@ fn calendar_secret_store() -> secrets::CalendarSecret {
     secrets::CalendarSecret(Box::new(store))
 }
 
-/// Dev builds read `PORRIDGE_SERVER_URL` and `PORRIDGE_DEVICE_TOKEN` from the
+/// Dev builds read `NOTABO_SERVER_URL` and `NOTABO_DEVICE_TOKEN` from the
 /// repo's `.env`. Release builds never do.
 fn dev_env() -> commands::DevEnv {
     if !cfg!(debug_assertions) {
@@ -194,7 +197,7 @@ fn dev_env() -> commands::DevEnv {
             .filter(|v| !v.trim().is_empty())
     };
     commands::DevEnv {
-        server_url: get("PORRIDGE_SERVER_URL"),
-        device_token: get("PORRIDGE_DEVICE_TOKEN"),
+        server_url: get("NOTABO_SERVER_URL"),
+        device_token: get("NOTABO_DEVICE_TOKEN"),
     }
 }

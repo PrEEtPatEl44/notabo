@@ -137,7 +137,7 @@ pub fn participants<N: Node>(browser: &N) -> Option<u32> {
 }
 
 /// The CSS classes that mark things in a call's page. Google can rename them at
-/// any time, so the server can send new ones (`PORRIDGE_MEET_MARKERS`).
+/// any time, so the server can send new ones (`NOTABO_MEET_MARKERS`).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 #[serde(default)]
 pub struct Markers {

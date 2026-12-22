@@ -13,6 +13,6 @@ provider "aws" {
   profile = var.aws_profile
   region  = var.region
   default_tags {
-    tags = { Project = "porridge", ManagedBy = "terraform" }
+    tags = { Project = "notabo", ManagedBy = "terraform" }
   }
 }

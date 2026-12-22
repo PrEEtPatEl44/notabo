@@ -32,9 +32,9 @@ pub struct Ending(Mutex<AutoStop>);
 
 impl Default for Ending {
     fn default() -> Self {
-        // Dev builds: `PORRIDGE_SILENCE_SECS=30` to try the silence stop.
+        // Dev builds: `NOTABO_SILENCE_SECS=30` to try the silence stop.
         #[cfg(debug_assertions)]
-        let silence = std::env::var("PORRIDGE_SILENCE_SECS")
+        let silence = std::env::var("NOTABO_SILENCE_SECS")
             .ok()
             .and_then(|v| v.parse().ok())
             .map(Duration::from_secs)
@@ -94,7 +94,7 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
             .find(|u| u.pid != own && notabo_detect::classify(u) == Some(Source::Zoom))
             .map(|u| u.pid);
         if cfg!(debug_assertions) {
-            let var = std::env::var("PORRIDGE_FAKE_CALL").ok();
+            let var = std::env::var("NOTABO_FAKE_CALL").ok();
             present.extend(brain::fake_call(var.as_deref(), launched.elapsed()));
         }
         let ending = app.state::<Ending>();

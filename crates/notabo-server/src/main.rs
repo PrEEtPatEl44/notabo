@@ -24,7 +24,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!(
                 "Device token (give this to the app; it is not stored anywhere):\n  {token}\n"
             );
-            println!("Add this entry to PORRIDGE_DEVICE_TOKENS on the server:\n  {name}:{hash}");
+            println!("Add this entry to NOTABO_DEVICE_TOKENS on the server:\n  {name}:{hash}");
             Ok(())
         }
         Some(other) => Err(format!(

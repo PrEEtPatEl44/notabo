@@ -42,7 +42,7 @@ fn meeting_at(title: &str, started_at: chrono::DateTime<Utc>) -> Meeting {
 #[test]
 fn migrates_once_and_reopens_without_changes() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("porridge.db");
+    let path = dir.path().join("notabo.db");
     let id = {
         let store = Store::open(&path).unwrap();
         assert_eq!(store.schema_version().unwrap(), LATEST);
@@ -62,7 +62,7 @@ fn migrates_once_and_reopens_without_changes() {
 #[test]
 fn refuses_a_database_from_a_newer_version() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("porridge.db");
+    let path = dir.path().join("notabo.db");
     drop(Store::open(&path).unwrap());
     rusqlite::Connection::open(&path)
         .unwrap()
@@ -78,7 +78,7 @@ fn refuses_a_database_from_a_newer_version() {
 #[test]
 fn concurrent_first_opens_are_safe() {
     let dir = tempfile::tempdir().unwrap();
-    let path = Arc::new(dir.path().join("porridge.db"));
+    let path = Arc::new(dir.path().join("notabo.db"));
     let barrier = Arc::new(Barrier::new(4));
     let handles: Vec<_> = (0..4)
         .map(|_| {
@@ -391,7 +391,7 @@ fn templates_and_recipes_round_trip() {
 #[test]
 fn upgrades_a_v1_database_without_losing_data() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("porridge.db");
+    let path = dir.path().join("notabo.db");
     {
         let conn = rusqlite::Connection::open(&path).unwrap();
         conn.execute_batch(include_str!("../migrations/0001_initial.sql"))

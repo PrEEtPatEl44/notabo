@@ -12,7 +12,7 @@ variable "region" {
 variable "name" {
   description = "Name for the Lambda function, ECR repository, role and log group."
   type        = string
-  default     = "porridge-server"
+  default     = "notabo-server"
 }
 
 variable "image_tag" {
@@ -24,7 +24,7 @@ variable "image_tag" {
 variable "ssm_prefix" {
   description = "SSM Parameter Store path holding the secrets (deepgram-api-key, openrouter-api-key, google-client-id, google-client-secret, allowed-emails, session-secret, device-tokens)."
   type        = string
-  default     = "/porridge"
+  default     = "/notabo"
 }
 
 variable "memory_mb" {
