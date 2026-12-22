@@ -13,6 +13,7 @@ mod recordings;
 mod reminder;
 mod secrets;
 mod settings;
+mod talking;
 mod tray;
 
 use porridge_store::Store;
