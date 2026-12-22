@@ -104,6 +104,7 @@ fn config(deepgram_url: &str, openrouter_url: &str) -> Config {
         openrouter_url: openrouter_url.into(),
         deepgram_token_ttl: 600,
         google: None,
+        meet_markers: HashMap::new(),
     }
 }
 
@@ -425,4 +426,30 @@ async fn invalid_deepgram_key_is_not_configured() {
             .unwrap()
             .contains("rejected")
     );
+}
+
+#[tokio::test]
+async fn meet_markers_are_only_what_this_server_sets() {
+    let ask = |raw: &'static str, device: &'static str| async move {
+        let get = move |k: &str| (k == "PORRIDGE_MEET_MARKERS").then(|| raw.to_string());
+        let url = server(Config {
+            meet_markers: Config::from_lookup(get).unwrap().meet_markers,
+            ..config("", "")
+        })
+        .await;
+        let resp = reqwest::Client::new()
+            .get(format!("{url}/v1/meet/markers"))
+            .bearer_auth(device)
+            .send()
+            .await
+            .unwrap();
+        (resp.status().as_u16(), resp.text().await.unwrap())
+    };
+    let ok = |body: &str| (200, body.to_string());
+    assert_eq!(ask("", DEVICE).await, ok("{}"));
+    let new = r#"{"talking":"new"}"#;
+    assert_eq!(ask(new, DEVICE).await, ok(new));
+    assert_eq!(ask("not json", DEVICE).await, ok("{}"), "doesn't stop it");
+    assert_eq!(ask(r#"{"tile":""}"#, DEVICE).await, ok("{}"));
+    assert_eq!(ask(new, "pdt_wrong").await.0, 401);
 }

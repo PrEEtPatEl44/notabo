@@ -55,6 +55,20 @@ refresh token. It stores no Google token and never sees an event: the refresh
 token is in the Mac's Keychain, and the app reads the calendar from Google
 directly.
 
+## If names stop appearing in Google Meet
+
+The app finds who's talking by three CSS class names in Meet's page. Google can
+rename them; lines then say "Speaker 1" instead of a name. Set the new ones on
+the server and restart it, with no new app build needed:
+
+```sh
+PORRIDGE_MEET_MARKERS={"tile":"…","own_tile":"…","talking":"…"}
+```
+
+On AWS it's the SSM parameter `/porridge/meet-markers`. Leave out what hasn't
+changed. To find them, join a call from two accounts and run
+`cargo run -p porridge-ax --example meet_watch -- <browser pid>`.
+
 ## Run with Docker Compose
 
 ```sh
@@ -82,6 +96,7 @@ Lambda behind a function URL, with secrets in SSM Parameter Store.
 | `POST /v1/auth/google` | none | `{ code, code_verifier, redirect_uri }` from the app's PKCE flow → `{ token, email, expires_at }` |
 | `POST /v1/stt/deepgram/token` | session or device token | `{ "token", "expires_in" }` for Deepgram's live API (`Authorization: Bearer <token>`) |
 | `GET /v1/providers/check` | session or device token | `{ "deepgram": {ok, message}, "openrouter": {ok, message} }`: checks the server's keys at no cost (used by the app's Test button) |
+| `GET /v1/meet/markers` | session or device token | `PORRIDGE_MEET_MARKERS`, or `{}` (see below) |
 | `POST /v1/calendar/google/connect` | session or device token | `{ code, code_verifier, redirect_uri }` for the read-only calendar scope → `{ refresh_token, access_token, expires_in }` |
 | `POST /v1/calendar/google/token` | session or device token | `{ refresh_token }` → `{ access_token, expires_in }`; a 409 `{ "code": "calendar_disconnected" }` means connect again |
 | `POST /v1/llm/chat/completions` | session or device token | OpenAI-style chat request, forwarded to OpenRouter; streams if `"stream": true` |

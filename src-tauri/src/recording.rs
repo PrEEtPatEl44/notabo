@@ -19,7 +19,9 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use porridge_core::{Channel, MeetingId, TranscriptSegment, echo, speaker_label};
+use porridge_core::{Channel, MeetingId, TranscriptSegment, echo, name_label, speaker_label};
+
+use crate::talking::Talking;
 use porridge_stt::SttProvider;
 use serde::Serialize;
 use tokio::sync::{mpsc, watch};
@@ -117,7 +119,8 @@ pub struct Session {
 
 impl Session {
     /// `offset_ms` shifts every timestamp, so a resumed note's new lines
-    /// come after the ones already saved.
+    /// come after the ones already saved. `talking` puts names on the other
+    /// people's lines.
     #[allow(clippy::too_many_arguments)]
     pub async fn start(
         meeting_id: MeetingId,
@@ -128,6 +131,7 @@ impl Session {
         sink: Sink,
         on_failed: OnFailed,
         tap: Option<Tap>,
+        talking: Option<Arc<Talking>>,
     ) -> Result<Self, String> {
         let failed_once = Arc::new(AtomicBool::new(false));
         let on_failed: OnFailed = Arc::new(move || {
@@ -162,6 +166,7 @@ impl Session {
                 sink.clone(),
                 on_failed.clone(),
                 tap.clone(),
+                talking.clone(),
             )));
             readers.push(tokio::spawn(read(
                 meeting_id,
@@ -170,6 +175,7 @@ impl Session {
                 system_recent.clone(),
                 save.clone(),
                 sink.clone(),
+                talking.clone(),
             )));
         }
         let watchdog = tokio::spawn(watch_silence(
@@ -267,6 +273,7 @@ async fn pump(
     sink: Sink,
     on_failed: OnFailed,
     tap: Option<Tap>,
+    talking: Option<Arc<Talking>>,
 ) {
     loop {
         let chunk = tokio::select! {
@@ -303,6 +310,12 @@ async fn pump(
         if live && let Some(tap) = &tap {
             tap(source.channel, &chunk);
         }
+        if live
+            && source.channel == Channel::System
+            && let Some(talking) = &talking
+        {
+            talking.sent(chunk.len());
+        }
         if live && audio.send(chunk).await.is_err() {
             sink(LiveEvent::Error {
                 message: "Transcription stopped unexpectedly".into(),
@@ -321,6 +334,7 @@ async fn read(
     system_recent: Arc<Mutex<VecDeque<TranscriptSegment>>>,
     save: Saver,
     sink: Sink,
+    talking: Option<Arc<Talking>>,
 ) {
     while let Some(event) = events.recv().await {
         let e = match event {
@@ -332,10 +346,18 @@ async fn read(
                 continue;
             }
         };
+        // Who the meeting app showed talking, else the voice's number.
+        let name = talking
+            .as_ref()
+            .filter(|_| e.is_final && e.channel == Channel::System)
+            .and_then(|t| t.who(e.speaker.as_deref(), e.start_ms, e.end_ms));
         let mut seg = TranscriptSegment {
             meeting_id,
             channel: e.channel,
-            speaker: e.speaker.map(|s| speaker_label(&s, offset_ms)),
+            speaker: match name {
+                Some(name) => Some(name_label(&name)),
+                None => e.speaker.map(|s| speaker_label(&s, offset_ms)),
+            },
             person_id: None,
             name: None,
             start_ms: e.start_ms + offset_ms,
@@ -464,10 +486,15 @@ mod tests {
     }
 
     async fn harness_at(provider: FakeProvider, offset_ms: u64) -> Harness {
-        harness_with(provider, offset_ms, None).await
+        harness_with(provider, offset_ms, None, None).await
     }
 
-    async fn harness_with(provider: FakeProvider, offset_ms: u64, tap: Option<Tap>) -> Harness {
+    async fn harness_with(
+        provider: FakeProvider,
+        offset_ms: u64,
+        tap: Option<Tap>,
+        talking: Option<Arc<Talking>>,
+    ) -> Harness {
         let failed: Arc<Mutex<u32>> = Arc::default();
         let fl = failed.clone();
         let events: Arc<Mutex<Vec<LiveEvent>>> = Arc::default();
@@ -496,6 +523,7 @@ mod tests {
             Arc::new(move |e| ev.lock().unwrap().push(e)),
             Arc::new(move || *fl.lock().unwrap() += 1),
             tap,
+            talking,
         )
         .await
         .unwrap();
@@ -620,6 +648,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn lines_get_the_name_of_whoever_is_talking() {
+        let talking = Arc::new(Talking::default());
+        let h = harness_with(
+            FakeProvider {
+                mic_text: "mine",
+                system_text: "theirs",
+            },
+            60_000,
+            None,
+            Some(talking.clone()),
+        )
+        .await;
+        h.mic.send(loud()).await.unwrap();
+        h.system.send(loud()).await.unwrap(); // nobody shown yet
+        settle().await;
+        // What isn't transcribed doesn't move the clock names are kept by.
+        h.session.set_paused(true);
+        settle().await;
+        for _ in 0..12 {
+            h.system.send(loud()).await.unwrap();
+        }
+        settle().await;
+        h.session.set_paused(false);
+        for _ in 0..10 {
+            talking.look(vec!["Ada".into()]);
+            h.system.send(loud()).await.unwrap();
+            settle().await;
+        }
+        h.session.stop().await;
+        let saved = h.saved.lock().unwrap().clone();
+        let who = |c| {
+            let lines = saved.iter().filter(move |s| s.channel == c);
+            lines
+                .map(|s| s.speaker.clone().unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(who(Channel::Mic), ["speaker_0@60000"], "never named");
+        let theirs = who(Channel::System);
+        assert_eq!(theirs[0], "speaker_0@60000");
+        assert_eq!(theirs[1..], vec!["name:Ada"; 10]);
+        assert_eq!(Arc::strong_count(&talking), 1, "the watcher can stop");
+    }
+
+    #[tokio::test]
     async fn a_dead_source_reports_failure_once() {
         let h = harness(FakeProvider {
             mic_text: "a",
@@ -680,6 +752,7 @@ mod tests {
             },
             0,
             Some(tap),
+            None,
         )
         .await;
         h.mic.send(vec![1; 1_600]).await.unwrap();

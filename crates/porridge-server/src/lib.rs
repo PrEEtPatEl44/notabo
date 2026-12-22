@@ -76,6 +76,8 @@ pub struct Config {
     pub deepgram_token_ttl: u64,
     /// Sign in with Google; `None` when not configured.
     pub google: Option<GoogleSignIn>,
+    /// Replaces the app's built-in Google Meet markers after Meet changes.
+    pub meet_markers: HashMap<String, String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -98,6 +100,7 @@ impl Config {
     ///   Create one with `porridge-server new-device-token <name>`.
     /// - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PORRIDGE_ALLOWED_EMAILS`,
     ///   `PORRIDGE_SESSION_SECRET`: Sign in with Google (all or none).
+    /// - `PORRIDGE_MEET_MARKERS`: optional JSON, see `docs/SELF-HOSTING.md`.
     /// - `DEEPGRAM_URL`, `OPENROUTER_URL`, `DEEPGRAM_TOKEN_TTL_SECONDS`: optional.
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let secret = |name: &str| {
@@ -125,7 +128,23 @@ impl Config {
             openrouter_url: get("OPENROUTER_URL").unwrap_or_else(|| DEFAULT_OPENROUTER_URL.into()),
             deepgram_token_ttl: ttl,
             google: GoogleSignIn::from_lookup(&get)?,
+            meet_markers: parse_meet_markers(&get("PORRIDGE_MEET_MARKERS").unwrap_or_default()),
         })
+    }
+}
+
+/// Only names in transcripts depend on these, so a mistake is ignored (with a
+/// warning) rather than stopping the server.
+fn parse_meet_markers(raw: &str) -> HashMap<String, String> {
+    if raw.trim().is_empty() {
+        return HashMap::new();
+    }
+    match serde_json::from_str::<HashMap<String, String>>(raw) {
+        Ok(m) if m.values().all(|v| !v.trim().is_empty()) => m,
+        _ => {
+            tracing::warn!("PORRIDGE_MEET_MARKERS isn't a JSON object of class names; ignored");
+            HashMap::new()
+        }
     }
 }
 
@@ -179,6 +198,7 @@ pub fn app(config: Config) -> Router {
     let authed = Router::new()
         .route("/v1/stt/deepgram/token", post(deepgram_token))
         .route("/v1/providers/check", get(check_providers))
+        .route("/v1/meet/markers", get(meet_markers))
         .route("/v1/calendar/google/connect", post(calendar_connect))
         .route("/v1/calendar/google/token", post(calendar_token))
         .route(
@@ -553,6 +573,11 @@ impl Check {
 /// Checks that the server's provider keys work, for the app's "Test" button.
 /// Free for both: Deepgram issues (and drops) a 30-second token, OpenRouter
 /// reports the key's details. Always 200; each provider says ok or why not.
+/// The markers set on this server; the app fills in the rest itself.
+async fn meet_markers(State(state): State<Arc<AppState>>) -> Response {
+    Json(&state.config.meet_markers).into_response()
+}
+
 async fn check_providers(State(state): State<Arc<AppState>>) -> Response {
     let (deepgram, openrouter) = tokio::join!(check_deepgram(&state), check_openrouter(&state));
     Json(json!({ "deepgram": deepgram, "openrouter": openrouter })).into_response()

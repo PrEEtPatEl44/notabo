@@ -695,3 +695,33 @@ fn one_voice_keeps_its_name_after_resume() {
     store.name_speaker(m.id, "speaker_0@9000", None).unwrap();
     assert_eq!(names(&store, m.id), ["Them", "Them"], "undone for both");
 }
+
+#[test]
+fn names_from_the_meeting_app_are_used_until_the_user_says_otherwise() {
+    let store = Store::open_in_memory().unwrap();
+    let m = store.create_meeting("Team").unwrap();
+    // One guest is invited, but someone else is talking: the app's name wins.
+    let sam = store.person_named("Sam").unwrap();
+    store.add_attendee(m.id, sam.id).unwrap();
+    let ada = porridge_core::name_label("Ada Lovelace");
+    store.append_segment(&said(m.id, &ada, 0)).unwrap();
+    assert_eq!(names(&store, m.id), ["Ada Lovelace"]);
+    assert!(!store.speakers(m.id).unwrap()[0].named);
+
+    // A voice without a name isn't assumed to be Ada or the guest, and
+    // numbers only count the voices without names.
+    store
+        .append_segment(&said(m.id, "speaker_1", 1_000))
+        .unwrap();
+    assert_eq!(names(&store, m.id), ["Ada Lovelace", "Speaker 1"]);
+
+    let countess = store.person_named("The Countess").unwrap();
+    store.name_speaker(m.id, &ada, Some(countess.id)).unwrap();
+    store.append_segment(&said(m.id, &ada, 2_000)).unwrap();
+    assert_eq!(
+        names(&store, m.id),
+        ["The Countess", "Speaker 1", "The Countess"]
+    );
+    store.name_speaker(m.id, &ada, None).unwrap();
+    assert_eq!(names(&store, m.id)[0], "Ada Lovelace");
+}

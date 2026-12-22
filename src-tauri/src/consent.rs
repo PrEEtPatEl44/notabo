@@ -8,7 +8,11 @@ use std::sync::Mutex;
 
 use crate::commands::Recorder;
 #[cfg(target_os = "macos")]
-use porridge_ax::{Failure, Patience, Stage, macos::AxNode, meet};
+use porridge_ax::{
+    Failure, Patience, Stage,
+    macos::{AxNode, WholePages},
+    meet,
+};
 use porridge_core::MeetingId;
 use porridge_detect::{Browser, Source};
 use serde::Serialize;
@@ -159,11 +163,12 @@ fn post_in_meet(
     recording: impl Fn() -> bool,
 ) -> Result<bool, Failure> {
     // The process on the mic is a helper; the windows are the main one's.
-    let pid = main_pid(process_name(browser)).ok_or(Failure {
+    let pid = browser_pid(browser).ok_or(Failure {
         stage: Stage::FindMeeting,
         reason: format!("{} isn't running.", browser.name()),
     })?;
     let app = AxNode::app(pid, AX_TIMEOUT_SECS);
+    let _whole = WholePages::of(&app);
     let joined = meet::wait_to_join(
         || meet::look(&app),
         recording,
@@ -183,6 +188,12 @@ fn post_blocking(
     _: impl Fn() -> bool,
 ) -> Option<Result<(), porridge_ax::Failure>> {
     None
+}
+
+/// The browser's main process, which has its windows.
+#[cfg(target_os = "macos")]
+pub(crate) fn browser_pid(browser: Browser) -> Option<i32> {
+    main_pid(process_name(browser))
 }
 
 /// The browser's main process name, which is its app name except Firefox's.
