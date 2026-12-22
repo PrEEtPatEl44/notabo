@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { detect, onDetected, type DetectedMeeting } from "../lib/detect";
+import { dragHandle } from "../lib/overlay";
 
 /** The small always-on-top window shown when a call starts. */
 export function DetectedPrompt() {
@@ -28,8 +29,8 @@ export function DetectedPrompt() {
   };
 
   return (
-    <div className="detected" role="dialog" aria-label="Meeting detected" data-tauri-drag-region>
-      <div className="detected__text" data-tauri-drag-region>
+    <div className="detected" role="dialog" aria-label="Meeting detected" {...dragHandle}>
+      <div className="detected__text">
         <span className="detected__kicker">Meeting detected</span>
         <strong>{meeting?.label ?? "A call"}</strong>
         {error && <span className="detected__error" role="alert">{error}</span>}

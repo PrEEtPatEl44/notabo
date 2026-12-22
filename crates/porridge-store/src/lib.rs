@@ -222,6 +222,39 @@ impl Store {
         self.reindex(id, "title", title)
     }
 
+    /// Ties a note to the calendar event it's about. A note without a
+    /// template takes the one last used for the same series.
+    pub fn link_event(&self, id: MeetingId, event_id: &str, series: Option<&str>) -> Result<()> {
+        self.update(id, "calendar_event_id = ?2", event_id)?;
+        if let Some(series) = series {
+            // Google names each occurrence `<series>_<start>`.
+            self.conn.execute(
+                "UPDATE meetings SET template_id =
+                    (SELECT template_id FROM meetings
+                     WHERE id <> ?1 AND deleted_at IS NULL
+                       AND substr(calendar_event_id, 1, length(?2) + 1) = ?2 || '_'
+                     ORDER BY started_at DESC LIMIT 1)
+                 WHERE id = ?1 AND template_id IS NULL",
+                params![id.to_string(), series],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// The latest note about a calendar event, unless it's in the trash.
+    pub fn note_for_event(&self, event_id: &str) -> Result<Option<MeetingId>> {
+        self.conn
+            .query_row(
+                "SELECT id FROM meetings WHERE calendar_event_id = ?1 AND deleted_at IS NULL
+                 ORDER BY started_at DESC LIMIT 1",
+                [event_id],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+            .map(|id| parse_uuid(&id))
+            .transpose()
+    }
+
     pub fn end_meeting(&self, id: MeetingId, ended_at: DateTime<Utc>) -> Result<()> {
         self.update(id, "ended_at = ?2", &ts(ended_at))
     }
@@ -458,7 +491,8 @@ impl Store {
 
     // ---------- people ----------
 
-    /// Adds a person, or updates the one with the same email.
+    /// Adds a person, or updates the one with the same email. A name that is
+    /// just the email doesn't replace a real one.
     pub fn upsert_person(
         &self,
         name: &str,
@@ -475,7 +509,8 @@ impl Store {
                 .optional()?
         {
             self.conn.execute(
-                "UPDATE people SET name = ?2, company_domain = COALESCE(?3, company_domain)
+                "UPDATE people SET name = CASE WHEN lower(?2) = email THEN name ELSE ?2 END,
+                        company_domain = COALESCE(?3, company_domain)
                  WHERE id = ?1",
                 params![id, name, company_domain],
             )?;

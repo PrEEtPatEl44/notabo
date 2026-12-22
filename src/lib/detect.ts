@@ -42,7 +42,7 @@ export function onAutoStop(handler: () => void): Promise<UnlistenFn> {
 /** How posting "this meeting is being transcribed" in the call's chat went. */
 export interface ConsentPost {
   meeting_id: string;
-  /** "Zoom". */
+  /** "Zoom" or "Google Meet". */
   app: string;
   message: string;
   posted: boolean;

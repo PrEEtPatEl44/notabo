@@ -29,6 +29,8 @@ pub struct Transcription {
     /// database), to play back and reuse. Off by default: audio is only
     /// streamed to transcription, never written to disk.
     pub keep_recordings: bool,
+    /// Show the overlay while recording, when Porridge isn't in front.
+    pub show_overlay: bool,
 }
 
 impl Default for Transcription {
@@ -38,6 +40,7 @@ impl Default for Transcription {
             model: DEFAULT_TRANSCRIPTION_MODEL.into(),
             language: "en".into(),
             keep_recordings: false,
+            show_overlay: true,
         }
     }
 }
@@ -91,6 +94,8 @@ pub struct Detection {
     pub meet: bool,
     /// Stop transcribing when the call ends.
     pub auto_stop: bool,
+    /// Remind a minute before meetings in the calendar.
+    pub remind: bool,
 }
 
 impl Default for Detection {
@@ -100,6 +105,7 @@ impl Default for Detection {
             zoom: true,
             meet: true,
             auto_stop: true,
+            remind: true,
         }
     }
 }

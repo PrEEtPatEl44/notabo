@@ -22,7 +22,9 @@ const WRAPPERS: &[&str] = &[
     include_str!("../../src/lib/chat.ts"),
     include_str!("../../src/lib/recipes.ts"),
     include_str!("../../src/lib/detect.ts"),
+    include_str!("../../src/lib/overlay.ts"),
     include_str!("../../src/lib/recordings.ts"),
+    include_str!("../../src/lib/calendar.ts"),
 ];
 
 /// `(command, argument names)` for each `invoke<…>("command", { a, b })`.
@@ -53,6 +55,11 @@ fn app() -> (tauri::App<MockRuntime>, WebviewWindow<MockRuntime>) {
             Store::open_in_memory().unwrap()
         )))
         .manage::<super::secrets::Secrets>(Box::new(super::secrets::Memory::default()))
+        .manage(super::secrets::CalendarSecret(Box::new(
+            super::secrets::Memory::default(),
+        )))
+        .manage(super::calendar::Calendar::default())
+        .manage(super::reminder::Reminder::default())
         .manage(super::commands::DevEnv::default())
         .manage(super::commands::Recorder::default())
         .manage(super::detect::Detected::default())
@@ -61,6 +68,7 @@ fn app() -> (tauri::App<MockRuntime>, WebviewWindow<MockRuntime>) {
             std::env::temp_dir().join("porridge-contract-recordings"),
         )))
         .manage(super::consent::Posts::default())
+        .manage(super::overlay::Overlay::default())
         .build(mock_context(noop_assets()))
         .unwrap();
     let webview = WebviewWindowBuilder::new(&app, "main", Default::default())
@@ -105,7 +113,7 @@ fn store_ts_matches_the_rust_commands() {
         "query" => json!("pricing"),
         "limit" => json!(10),
         "offset" => json!(0),
-        "paused" => json!(true),
+        "paused" | "expanded" => json!(true),
         "template" => {
             json!({ "id": "", "name": "Mine", "instructions": "Bullets", "built_in": false })
         }
@@ -133,7 +141,7 @@ fn store_ts_matches_the_rust_commands() {
         if let Some(expect) = match cmd.as_str() {
             "start_recording" => Some("server"),
             "enhance_notes" | "ask_meeting" | "take_notes_for_detected" => Some("server"),
-            "pause_recording" | "stop_recording" | "discard_recording" => {
+            "pause_recording" | "stop_recording" | "discard_recording" | "open_recording_note" => {
                 Some("Nothing is recording")
             }
             "reveal_recording" => Some("no saved audio"),
@@ -144,7 +152,17 @@ fn store_ts_matches_the_rust_commands() {
             assert!(err.as_str().unwrap().contains(expect), "{cmd}: {err}");
             continue;
         }
-        if cmd == "sign_in_with_google" {
+        if cmd == "join_reminder" {
+            let err = call(&webview, cmd, json!({})).unwrap_err();
+            assert!(err.as_str().unwrap().contains("coming up"), "{err}");
+            continue;
+        }
+        if cmd == "open_event" {
+            let err = call(&webview, cmd, json!({ "id": "gone" })).unwrap_err();
+            assert!(err.as_str().unwrap().contains("calendar"), "{err}");
+            continue;
+        }
+        if cmd == "sign_in_with_google" || cmd == "connect_calendar" {
             // Needs a server and a browser; here it must fail cleanly.
             let err = call(&webview, cmd, json!({})).unwrap_err();
             assert!(err.as_str().unwrap().contains("server URL"), "{err}");

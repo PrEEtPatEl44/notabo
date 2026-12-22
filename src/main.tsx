@@ -3,6 +3,8 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { DetectedPrompt } from "./components/DetectedPrompt";
 import { EndingPrompt } from "./components/EndingPrompt";
+import { ReminderPrompt } from "./components/ReminderPrompt";
+import { Overlay } from "./components/Overlay";
 import "./styles/app.css";
 
 async function start() {
@@ -11,11 +13,12 @@ async function start() {
     const { install } = await import("./dev/mockBackend");
     install();
   }
-  const popup = location.hash === "#detected" || location.hash === "#ending";
-  if (popup) document.documentElement.classList.add("is-popup");
+  // The small windows Rust opens (detect.rs, overlay.rs, reminder.rs) are this page too.
+  const Popup = { "#detected": DetectedPrompt, "#ending": EndingPrompt, "#overlay": Overlay, "#reminder": ReminderPrompt }[location.hash];
+  if (Popup) document.documentElement.classList.add("is-popup");
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
-      {location.hash === "#detected" ? <DetectedPrompt /> : location.hash === "#ending" ? <EndingPrompt /> : <App />}
+      {Popup ? <Popup /> : <App />}
     </React.StrictMode>,
   );
 }

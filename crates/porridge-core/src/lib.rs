@@ -1,6 +1,6 @@
 //! Domain types shared by every Porridge crate.
 //!
-//! These mirror the objects a Granola-style notetaker works with: a meeting,
+//! The objects a meeting notetaker works with: a meeting,
 //! its transcript (split into the user's mic and everyone else's system audio),
 //! the user's raw notes, AI-enhanced notes, templates, recipes and people.
 
@@ -16,7 +16,7 @@ pub mod templates;
 /// another in the model picker.
 pub const DEFAULT_CHAT_MODEL: &str = "openai/gpt-6-sol";
 
-/// Default live transcription model (Deepgram). Granola's default is the same.
+/// Default live transcription model (Deepgram).
 pub const DEFAULT_TRANSCRIPTION_MODEL: &str = "nova-3";
 
 pub type MeetingId = Uuid;

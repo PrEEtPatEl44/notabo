@@ -33,7 +33,7 @@ porridge-stt.workspace = true
 porridge-llm.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
-reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["form", "json", "rustls"] }
 dotenvy = "0.15"
 base64 = "0.23.1"
 getrandom = "0.4.4"
@@ -42,6 +42,11 @@ tokio = { workspace = true, features = ["net", "io-util", "time"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3.7"
+# The same versions Tauri uses, for the floating panels (see panel.rs).
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSColor", "NSEvent", "NSGraphics", "NSGraphicsContext", "NSPanel", "NSResponder", "NSRunningApplication", "NSScreen", "NSView", "NSWindow", "objc2-core-foundation", "objc2-quartz-core"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSGeometry", "NSString", "objc2-core-foundation"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["CALayer", "objc2-core-foundation"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

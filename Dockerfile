@@ -19,5 +19,8 @@ ENV PORT=8080 \
     AWS_LWA_READINESS_CHECK_PATH=/healthz \
     AWS_LWA_INVOKE_MODE=response_stream
 EXPOSE 8080
+# The base image starts in /home/nonroot, which only its own user can open.
+# Lambda runs as another user and would fail with ProcessPermissionDenied.
+WORKDIR /
 USER nonroot
 ENTRYPOINT ["/usr/local/bin/porridge-server"]
