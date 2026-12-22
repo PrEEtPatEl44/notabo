@@ -1,4 +1,4 @@
-// Simple stroke icons, drawn for Porridge (no third-party icon assets).
+// Simple stroke icons, drawn for Notabo (no third-party icon assets).
 import type { SVGProps } from "react";
 
 const base: SVGProps<SVGSVGElement> = {

@@ -15,10 +15,10 @@ bad()  { fail=$((fail + 1)); printf '  \033[31mFAIL\033[0m %s\n' "$1"; }
 step() { printf '\n%s\n' "$1"; }
 ask()  { printf '\n>>> %s (press Return when done) ' "$1"; read -r _; }
 
-watch() { cargo run -q -p porridge-detect --example mic_watch -- "$@"; }
+watch() { cargo run -q -p notabo-detect --example mic_watch -- "$@"; }
 
 step "1. Detector unit and macOS tests (AppleScript never launches a browser, Meet URL shape, sleep clock)"
-if cargo test -q -p porridge-detect >/dev/null 2>&1; then ok "porridge-detect tests"; else bad "porridge-detect tests (run: cargo test -p porridge-detect)"; fi
+if cargo test -q -p notabo-detect >/dev/null 2>&1; then ok "notabo-detect tests"; else bad "notabo-detect tests (run: cargo test -p notabo-detect)"; fi
 
 step "2. Sees a process using the mic, and ignores its own"
 if watch 2>&1 | grep -q "this process"; then ok "mic_watch saw its own process"; else bad "mic_watch (does the terminal have microphone permission?)"; fi

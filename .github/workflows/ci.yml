@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # The app and what it needs from macOS: checked in the `app` job.
-      MAC_ONLY: --exclude porridge --exclude porridge-audio --exclude porridge-ax --exclude porridge-detect
+      MAC_ONLY: --exclude notabo --exclude notabo-audio --exclude notabo-ax --exclude notabo-detect
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

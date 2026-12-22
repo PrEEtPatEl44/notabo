@@ -57,7 +57,7 @@ struct ProviderChecks {
 pub async fn test(server_url: Option<&str>, device_token: Option<&str>) -> ConnectionReport {
     let Some(url) = server_url.map(|u| u.trim_end_matches('/')) else {
         return ConnectionReport::all(
-            Check::fail("No server set. Add your Porridge server URL above."),
+            Check::fail("No server set. Add your Notabo server URL above."),
             "Needs a server connection",
         );
     };
@@ -122,7 +122,7 @@ pub async fn test(server_url: Option<&str>, device_token: Option<&str>) -> Conne
             )
         },
         404 => ConnectionReport::all(
-            Check::fail("The server is too old for this check. Update porridge-server."),
+            Check::fail("The server is too old for this check. Update notabo-server."),
             "Not checked",
         ),
         200 => match resp.json::<ProviderChecks>().await {
@@ -154,7 +154,7 @@ mod tests {
     };
     use serde_json::json;
 
-    /// A stand-in porridge-server that accepts device token `good`.
+    /// A stand-in notabo-server that accepts device token `good`.
     async fn mock_server(check_route: bool) -> String {
         let mut router = Router::new().route("/healthz", get(|| async { "ok" }));
         if check_route {

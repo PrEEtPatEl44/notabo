@@ -81,7 +81,7 @@ export function HomePage({
 
       {!serverConnected && (
         <div className="notice">
-          <span>Connect your Porridge server to transcribe meetings and write notes.</span>
+          <span>Connect your Notabo server to transcribe meetings and write notes.</span>
           <button className="btn btn--soft" onClick={onOpenSettings}>
             Open Settings
           </button>
@@ -121,7 +121,7 @@ export function HomePage({
               <h2 className="section-label">Notes</h2>
               <div className="empty">
                 <strong>No notes yet</strong>
-                Start a note when your next call begins. Porridge transcribes it and writes up your notes.
+                Start a note when your next call begins. Notabo transcribes it and writes up your notes.
               </div>
             </>
           ) : (

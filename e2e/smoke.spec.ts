@@ -30,7 +30,7 @@ test("home shows empty states and asks to connect a server", async ({ page }) =>
   await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Connect calendar" })).toBeVisible();
   await expect(page.getByText("No notes yet")).toBeVisible();
-  await expect(page.getByText("Connect your Porridge server")).toBeVisible();
+  await expect(page.getByText("Connect your Notabo server")).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -366,10 +366,10 @@ test("settings: connect a server, sign in with Google, test the connection", asy
 
   // Plain http to a remote host is refused; https is saved.
   const url = page.getByLabel("Server URL");
-  await url.fill("http://porridge.example.com");
+  await url.fill("http://notabo.example.com");
   await url.press("Enter");
   await expect(page.getByRole("alert")).toContainText("https://");
-  await url.fill("https://porridge.example.com");
+  await url.fill("https://notabo.example.com");
   await url.press("Enter");
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
@@ -390,7 +390,7 @@ test("settings: connect a server, sign in with Google, test the connection", asy
 
   // Home no longer asks to connect.
   await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Home" }).click();
-  await expect(page.getByText("Connect your Porridge server")).toHaveCount(0);
+  await expect(page.getByText("Connect your Notabo server")).toHaveCount(0);
 
   // Signing out brings the button back.
   await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Settings" }).click();
@@ -454,7 +454,7 @@ test("consent: the note says the message was posted in Zoom chat", async ({ page
   await page.evaluate(() => ((window as any).__mockConsent = "posted"));
   await page.getByRole("button", { name: "New note" }).click();
   const notice = page.getByRole("status").filter({ hasText: "Posted in Zoom chat" });
-  await expect(notice).toContainText("I'm using Porridge");
+  await expect(notice).toContainText("I'm using Notabo");
   await notice.getByRole("button", { name: "Dismiss" }).click();
   await expect(notice).toHaveCount(0);
 });
@@ -471,7 +471,7 @@ test("consent: a failed post offers Copy message and says what to allow", async 
   await notice.getByRole("button", { name: "Copy message" }).click();
   if (canReadClipboard) {
     await expect(notice.getByRole("button", { name: "Copied" })).toBeVisible();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("I'm using Porridge");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("I'm using Notabo");
   }
 });
 
@@ -536,9 +536,9 @@ test("overlay: can be turned off in Settings", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main" });
   await nav.getByRole("button", { name: "Settings" }).click();
-  const toggle = page.getByLabel("Hide Porridge and show a small overlay while recording");
+  const toggle = page.getByLabel("Hide Notabo and show a small overlay while recording");
   await expect(toggle).toBeChecked();
-  await page.getByText("Hide Porridge and show a small overlay while recording").click();
+  await page.getByText("Hide Notabo and show a small overlay while recording").click();
   await nav.getByRole("button", { name: "Home" }).click();
   await nav.getByRole("button", { name: "Settings" }).click();
   await expect(toggle).not.toBeChecked();
@@ -598,8 +598,8 @@ test("calendar: connect in Settings, start the next meeting's note from Home", a
 
   // Needs the server first.
   await page.getByRole("button", { name: "Connect Google Calendar" }).click();
-  await expect(page.getByRole("alert")).toContainText("Sign in to your Porridge server first");
-  await page.getByLabel("Server URL").fill("https://porridge.example.com");
+  await expect(page.getByRole("alert")).toContainText("Sign in to your Notabo server first");
+  await page.getByLabel("Server URL").fill("https://notabo.example.com");
   await page.getByLabel("Server URL").press("Enter");
   await page.getByRole("button", { name: "Sign in with Google" }).click();
   await page.getByRole("button", { name: "Connect Google Calendar" }).click();
@@ -651,7 +651,7 @@ test("reminder: join and take notes, or dismiss; a problem shows in the window",
   const prompt = page.getByRole("dialog", { name: "Meeting starting" });
   await expect(prompt).toContainText("Starts in a minute");
   await expect(prompt).toContainText("Renewal check-in");
-  await page.evaluate(() => ((window as any).__mockJoinError = "Sign in to your Porridge server first"));
+  await page.evaluate(() => ((window as any).__mockJoinError = "Sign in to your Notabo server first"));
   await prompt.getByRole("button", { name: "Join and take notes" }).click();
   await expect(prompt.getByRole("alert")).toContainText("Sign in");
   await prompt.getByRole("button", { name: "Dismiss" }).click();

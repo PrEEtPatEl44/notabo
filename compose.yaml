@@ -1,12 +1,12 @@
-# Self-host porridge-server:
+# Self-host notabo-server:
 #   cp server.env.example server.env   # fill in keys and device tokens
 #   docker compose up -d --build
 # Put it behind HTTPS (e.g. Caddy, Cloudflare Tunnel or a load balancer) before
 # using it outside your own machine: device tokens are bearer credentials.
 services:
-  porridge-server:
+  notabo-server:
     build: .
-    image: porridge-server:local
+    image: notabo-server:local
     env_file: server.env
     ports:
       - "8080:8080"

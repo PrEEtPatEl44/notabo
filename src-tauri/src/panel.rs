@@ -145,7 +145,7 @@ mod macos {
             unsafe { panel.setReleasedWhenClosed(false) };
             panel.setTitle(&source.title());
             panel.setHidesOnDeactivate(false);
-            // Stays when the rest of Porridge is hidden.
+            // Stays when the rest of Notabo is hidden.
             panel.setCanHide(false);
             panel.setBecomesKeyOnlyIfNeeded(true);
             panel.setLevel(NSStatusWindowLevel);

@@ -16,7 +16,7 @@ mod settings;
 mod talking;
 mod tray;
 
-use porridge_store::Store;
+use notabo_store::Store;
 use tauri::{Manager, Runtime};
 
 /// Registers every command the UI can call (shared with the contract test).
@@ -121,7 +121,7 @@ pub fn run() {
             reminder::spawn(app.handle().clone());
             // The menu-bar icon is a nicety; never let it stop the app starting.
             if let Err(e) = tray::install(app.handle()) {
-                eprintln!("porridge: menu-bar icon unavailable: {e}");
+                eprintln!("notabo: menu-bar icon unavailable: {e}");
             }
             Ok(())
         })

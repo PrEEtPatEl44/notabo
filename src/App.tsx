@@ -62,7 +62,7 @@ export default function App() {
         </div>
         {status?.db_error && (
           <div className="banner" role="alert">
-            Porridge couldn't open its local database, so notes can't be saved right now. {status.db_error}
+            Notabo couldn't open its local database, so notes can't be saved right now. {status.db_error}
           </div>
         )}
         {route === "home" && (

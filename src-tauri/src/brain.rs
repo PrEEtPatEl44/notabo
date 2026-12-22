@@ -7,8 +7,8 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use porridge_core::MeetingId;
-use porridge_detect::{Browser, Event, Source, Tracker};
+use notabo_core::MeetingId;
+use notabo_detect::{Browser, Event, Source, Tracker};
 
 use crate::autostop::{Action, AutoStop, Recording, Tick};
 use crate::settings::Settings;
@@ -33,7 +33,7 @@ pub struct Brain {
 /// One second of the outside world.
 pub struct Input<'a> {
     pub now: Instant,
-    /// Meeting apps using the mic (Porridge itself already left out).
+    /// Meeting apps using the mic (Notabo itself already left out).
     pub present: &'a HashSet<Source>,
     pub settings: &'a Settings,
     /// `None` when the recorder is busy; `Some(None)` when not recording.
@@ -162,11 +162,11 @@ pub fn slept(before: Option<Duration>, after: Option<Duration>) -> bool {
 mod timeline {
     //! Scripted seconds through `Brain` + `AutoStop`, the same pair the app
     //! runs. Each test reads like a call: who's on the mic each second, what
-    //! the recorder is doing, and what Porridge should do.
+    //! the recorder is doing, and what Notabo should do.
 
     use super::*;
     use crate::autostop::Reason;
-    use porridge_core::MeetingId;
+    use notabo_core::MeetingId;
 
     const ZOOM: Source = Source::Zoom;
     const CHROME: Source = Source::Browser(Browser::Chrome);

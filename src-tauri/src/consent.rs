@@ -1,5 +1,5 @@
 //! "This meeting is being transcribed": posts the consent message in the
-//! call's chat through Accessibility (`porridge-ax`), off the main thread, and
+//! call's chat through Accessibility (`notabo-ax`), off the main thread, and
 //! tells the note how it went so a failure can be fixed with one click (Copy
 //! message, paste it yourself).
 
@@ -8,13 +8,13 @@ use std::sync::Mutex;
 
 use crate::commands::Recorder;
 #[cfg(target_os = "macos")]
-use porridge_ax::{
+use notabo_ax::{
     Failure, Patience, Stage,
     macos::{AxNode, WholePages},
     meet,
 };
-use porridge_core::MeetingId;
-use porridge_detect::{Browser, Source};
+use notabo_core::MeetingId;
+use notabo_detect::{Browser, Source};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
@@ -32,7 +32,7 @@ pub struct ConsentPost {
     pub posted: bool,
     /// Why it wasn't posted.
     pub reason: Option<String>,
-    /// Porridge isn't allowed to use Accessibility yet.
+    /// Notabo isn't allowed to use Accessibility yet.
     pub needs_permission: bool,
 }
 
@@ -52,7 +52,7 @@ pub fn post<R: Runtime>(
 ) {
     let app = app.clone();
     std::thread::Builder::new()
-        .name("porridge-consent".into())
+        .name("notabo-consent".into())
         .spawn(move || {
             // A busy recorder (starting or stopping) counts as recording.
             let recording = || {
@@ -71,7 +71,7 @@ pub fn post<R: Runtime>(
                 }
                 .into(),
                 posted: result.is_ok(),
-                needs_permission: matches!(&result, Err(f) if f.stage == porridge_ax::Stage::Permission),
+                needs_permission: matches!(&result, Err(f) if f.stage == notabo_ax::Stage::Permission),
                 reason: result.err().map(|f| f.reason),
                 message,
             };
@@ -98,7 +98,7 @@ fn post_blocking(
             // `None` means it couldn't be checked (Firefox, or no Automation
             // permission): then look for a Meet page, but don't complain if
             // there isn't one, since the call may be on another site.
-            let is_meet = porridge_detect::meet::has_meet_call(b);
+            let is_meet = notabo_detect::meet::has_meet_call(b);
             if is_meet == Some(false) {
                 return None;
             }
@@ -119,10 +119,10 @@ fn post_blocking(
 
 #[cfg(target_os = "macos")]
 fn trusted() -> Result<(), Failure> {
-    if !porridge_ax::macos::trusted() {
+    if !notabo_ax::macos::trusted() {
         return Err(Failure {
             stage: Stage::Permission,
-            reason: "Porridge needs Accessibility permission to post in the chat.".into(),
+            reason: "Notabo needs Accessibility permission to post in the chat.".into(),
         });
     }
     Ok(())
@@ -140,7 +140,7 @@ fn post_in_zoom(pid: Option<i32>, message: &str) -> Result<(), Failure> {
         reason: "Zoom isn't running.".into(),
     })?;
     let post = |pid| {
-        porridge_ax::zoom::post(
+        notabo_ax::zoom::post(
             &AxNode::app(pid, AX_TIMEOUT_SECS),
             message,
             Patience::default(),
@@ -186,7 +186,7 @@ fn post_blocking(
     _: Option<i32>,
     _: &str,
     _: impl Fn() -> bool,
-) -> Option<Result<(), porridge_ax::Failure>> {
+) -> Option<Result<(), notabo_ax::Failure>> {
     None
 }
 

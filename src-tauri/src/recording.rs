@@ -19,10 +19,10 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use porridge_core::{Channel, MeetingId, TranscriptSegment, echo, name_label, speaker_label};
+use notabo_core::{Channel, MeetingId, TranscriptSegment, echo, name_label, speaker_label};
 
 use crate::talking::Talking;
-use porridge_stt::SttProvider;
+use notabo_stt::SttProvider;
 use serde::Serialize;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
@@ -265,7 +265,7 @@ fn quiet(heard: &AtomicU64, started: Instant) -> std::time::Duration {
 #[allow(clippy::too_many_arguments)]
 async fn pump(
     mut source: Source,
-    audio: porridge_stt::AudioSender,
+    audio: notabo_stt::AudioSender,
     paused: Arc<AtomicBool>,
     mut stop: watch::Receiver<bool>,
     heard: [Arc<AtomicU64>; 2],
@@ -289,7 +289,7 @@ async fn pump(
                 }
             },
         };
-        let db = porridge_audio::level_dbfs(&chunk);
+        let db = notabo_audio::level_dbfs(&chunk);
         if db > HEARING_DBFS {
             let at = started.elapsed().as_millis() as u64;
             for h in &heard {
@@ -330,7 +330,7 @@ async fn pump(
 async fn read(
     meeting_id: MeetingId,
     offset_ms: u64,
-    mut events: porridge_stt::EventReceiver,
+    mut events: notabo_stt::EventReceiver,
     system_recent: Arc<Mutex<VecDeque<TranscriptSegment>>>,
     save: Saver,
     sink: Sink,
@@ -431,7 +431,7 @@ async fn watch_silence(
 mod tests {
     use super::*;
     use async_trait::async_trait;
-    use porridge_stt::{AudioSender, EventReceiver, SttError, SttEvent};
+    use notabo_stt::{AudioSender, EventReceiver, SttError, SttEvent};
 
     /// Emits one final segment per non-silent chunk, with `text` per channel.
     struct FakeProvider {

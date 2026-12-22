@@ -10,8 +10,8 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use porridge_core::MeetingId;
-use porridge_store::Store;
+use notabo_core::MeetingId;
+use notabo_store::Store;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
@@ -290,7 +290,7 @@ impl Tokens {
     }
 }
 
-/// Asks the Porridge server for Google tokens.
+/// Asks the Notabo server for Google tokens.
 async fn tokens(
     http: &reqwest::Client,
     (server, credential): &(String, String),
@@ -309,12 +309,10 @@ async fn tokens(
             .json()
             .await
             .map_err(|_| Failed::Other("Unexpected answer from the server".into())),
-        401 => Err("Sign in to your Porridge server again".to_string().into()),
-        404 => Err(
-            "The server is too old for calendars. Update porridge-server."
-                .to_string()
-                .into(),
-        ),
+        401 => Err("Sign in to your Notabo server again".to_string().into()),
+        404 => Err("The server is too old for calendars. Update notabo-server."
+            .to_string()
+            .into()),
         409 => Err(Failed::Disconnected),
         _ => Err(google::server_error(resp).await.into()),
     }
@@ -425,7 +423,7 @@ const PERSONAL: [&str; 8] = [
     "proton.me",
 ];
 
-fn link(store: &Store, id: MeetingId, event: &Event) -> porridge_store::Result<()> {
+fn link(store: &Store, id: MeetingId, event: &Event) -> notabo_store::Result<()> {
     store.link_event(id, &event.id, event.series.as_deref())?;
     for a in &event.attendees {
         let company = a
@@ -442,7 +440,7 @@ fn link(store: &Store, id: MeetingId, event: &Event) -> porridge_store::Result<(
 
 /// Ties a note that just started to the event happening now, and names it
 /// after the event unless it already has a name. Returns whether it did.
-fn link_nearby(store: &Store, id: MeetingId, now: DateTime<Utc>) -> porridge_store::Result<bool> {
+fn link_nearby(store: &Store, id: MeetingId, now: DateTime<Utc>) -> notabo_store::Result<bool> {
     let Some(note) = store.get_meeting(id)?.map(|r| r.meeting) else {
         return Ok(false);
     };
@@ -471,12 +469,12 @@ pub fn link_started<R: Runtime>(app: &AppHandle<R>, id: MeetingId) {
             let _ = app.emit("note-linked", id);
         }
         Ok(false) => {}
-        Err(e) => eprintln!("porridge: couldn't match the note to the calendar: {e}"),
+        Err(e) => eprintln!("notabo: couldn't match the note to the calendar: {e}"),
     }
 }
 
 /// The event's note, made if there isn't one yet.
-pub fn note_for(store: &Store, event: &Event) -> porridge_store::Result<MeetingId> {
+pub fn note_for(store: &Store, event: &Event) -> notabo_store::Result<MeetingId> {
     if let Some(id) = store.note_for_event(&event.id)? {
         return Ok(id);
     }

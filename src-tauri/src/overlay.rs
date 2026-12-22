@@ -1,5 +1,5 @@
 //! The overlay: a small pill above other apps while a note is recording and
-//! Porridge isn't in front. It opens up to show the live transcript. It sticks
+//! Notabo isn't in front. It opens up to show the live transcript. It sticks
 //! to the left or right side of the screen: dragging it picks the side and the
 //! height, and it slides to the edge when let go.
 
@@ -153,7 +153,7 @@ pub fn turned_on<R: Runtime>(app: &AppHandle<R>) -> bool {
         .show_overlay
 }
 
-/// A recording started: Porridge gets out of the way, leaving the overlay.
+/// A recording started: Notabo gets out of the way, leaving the overlay.
 /// The app is hidden rather than its window minimized, so the keyboard goes
 /// back to the call. With the overlay off, the window stays.
 pub fn step_aside<R: Runtime>(app: &AppHandle<R>) {
@@ -217,7 +217,7 @@ fn build<R: Runtime>(app: &AppHandle<R>) {
         return;
     };
     *lock(&app.state::<Overlay>().dock) = Some(dock);
-    let title = "Porridge is recording";
+    let title = "Notabo is recording";
     panel::open(app, WINDOW, "index.html#overlay", title, frame, CORNER);
 }
 
@@ -291,7 +291,7 @@ mod tests {
     #[test]
     fn only_while_recording_behind_other_apps() {
         assert!(wanted(true, true, false));
-        assert!(!wanted(true, true, true), "Porridge is in front");
+        assert!(!wanted(true, true, true), "Notabo is in front");
         assert!(!wanted(true, false, false), "nothing is recording");
         assert!(!wanted(false, true, false), "turned off");
     }

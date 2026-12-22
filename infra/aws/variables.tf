@@ -16,7 +16,7 @@ variable "name" {
 }
 
 variable "image_tag" {
-  description = "Tag of the porridge-server image in ECR to run."
+  description = "Tag of the notabo-server image in ECR to run."
   type        = string
   default     = "latest"
 }

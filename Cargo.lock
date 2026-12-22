@@ -2926,6 +2926,166 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
+name = "notabo"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "base64 0.23.1",
+ "chrono",
+ "dotenvy",
+ "getrandom 0.4.4",
+ "notabo-audio",
+ "notabo-ax",
+ "notabo-core",
+ "notabo-detect",
+ "notabo-llm",
+ "notabo-store",
+ "notabo-stt",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-quartz-core",
+ "reqwest",
+ "security-framework",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-opener",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "notabo-audio"
+version = "0.1.0"
+dependencies = [
+ "cidre",
+ "cpal",
+ "hound",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "notabo-ax"
+version = "0.1.0"
+dependencies = [
+ "cidre",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "notabo-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "uuid",
+]
+
+[[package]]
+name = "notabo-detect"
+version = "0.1.0"
+dependencies = [
+ "cidre",
+ "cpal",
+ "libc",
+ "serde",
+]
+
+[[package]]
+name = "notabo-llm"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "notabo-core",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "notabo-mcp"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "notabo-core",
+ "notabo-store",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "notabo-server"
+version = "0.1.0"
+dependencies = [
+ "aws-config",
+ "aws-sdk-ssm",
+ "axum",
+ "base64 0.23.1",
+ "futures-util",
+ "getrandom 0.4.4",
+ "hex",
+ "hmac",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "notabo-store"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "notabo-core",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
+name = "notabo-stt"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "dotenvy",
+ "futures-util",
+ "hound",
+ "notabo-core",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "nu-ansi-term"
 version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3453,166 +3613,6 @@ dependencies = [
  "pin-project-lite",
  "rustix",
  "windows-sys 0.101.0",
-]
-
-[[package]]
-name = "porridge"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "axum",
- "base64 0.23.1",
- "chrono",
- "dotenvy",
- "getrandom 0.4.4",
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
- "objc2-quartz-core",
- "porridge-audio",
- "porridge-ax",
- "porridge-core",
- "porridge-detect",
- "porridge-llm",
- "porridge-store",
- "porridge-stt",
- "reqwest",
- "security-framework",
- "serde",
- "serde_json",
- "sha2",
- "tauri",
- "tauri-build",
- "tauri-plugin-opener",
- "tempfile",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "porridge-audio"
-version = "0.1.0"
-dependencies = [
- "cidre",
- "cpal",
- "hound",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "porridge-ax"
-version = "0.1.0"
-dependencies = [
- "cidre",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "porridge-core"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "serde",
- "uuid",
-]
-
-[[package]]
-name = "porridge-detect"
-version = "0.1.0"
-dependencies = [
- "cidre",
- "cpal",
- "libc",
- "serde",
-]
-
-[[package]]
-name = "porridge-llm"
-version = "0.1.0"
-dependencies = [
- "axum",
- "futures-util",
- "porridge-core",
- "reqwest",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
-name = "porridge-mcp"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "porridge-core",
- "porridge-store",
- "rmcp",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "porridge-server"
-version = "0.1.0"
-dependencies = [
- "aws-config",
- "aws-sdk-ssm",
- "axum",
- "base64 0.23.1",
- "futures-util",
- "getrandom 0.4.4",
- "hex",
- "hmac",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "porridge-store"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "porridge-core",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "uuid",
-]
-
-[[package]]
-name = "porridge-stt"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "axum",
- "dotenvy",
- "futures-util",
- "hound",
- "porridge-core",
- "reqwest",
- "rustls",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tokio-tungstenite",
- "tracing",
- "url",
 ]
 
 [[package]]

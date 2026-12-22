@@ -48,7 +48,7 @@ export interface ConsentPost {
   posted: boolean;
   /** Why it wasn't posted. */
   reason: string | null;
-  /** Porridge isn't allowed to use Accessibility yet. */
+  /** Notabo isn't allowed to use Accessibility yet. */
   needs_permission: boolean;
 }
 
