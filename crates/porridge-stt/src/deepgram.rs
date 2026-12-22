@@ -109,7 +109,10 @@ impl DeepgramConfig {
                 .append_pair("interim_results", "true")
                 .append_pair("smart_format", "true")
                 .append_pair("punctuate", "true")
-                .append_pair("utterance_end_ms", "1000");
+                .append_pair("utterance_end_ms", "1000")
+                // Always on: without it Deepgram keeps the audio to train its
+                // models. With it, nothing is kept once the reply is sent.
+                .append_pair("mip_opt_out", "true");
             if let Some(lang) = &self.language {
                 q.append_pair("language", lang);
                 if lang == "multi" {
@@ -570,6 +573,23 @@ mod tests {
         assert!(has_any("diarize_model", "latest"), "with speaker labels");
         let no_diarize = cfg.listen_url(false).unwrap();
         assert!(!no_diarize.query_pairs().any(|(k, _)| k == "diarize_model"));
+    }
+
+    #[test]
+    fn deepgram_is_always_told_not_to_keep_the_audio() {
+        for language in [None, Some("en"), Some("multi")] {
+            for diarize in [true, false] {
+                let mut cfg = DeepgramConfig::new("k");
+                cfg.language = language.map(Into::into);
+                let url = cfg.listen_url(diarize).unwrap();
+                let opt_out: Vec<_> = url
+                    .query_pairs()
+                    .filter(|(k, _)| k == "mip_opt_out")
+                    .map(|(_, v)| v.into_owned())
+                    .collect();
+                assert_eq!(opt_out, ["true"], "{language:?}, diarize {diarize}");
+            }
+        }
     }
 
     #[test]
