@@ -70,8 +70,9 @@ pub struct Meeting {
 pub struct TranscriptSegment {
     pub meeting_id: MeetingId,
     pub channel: Channel,
-    /// Speaker label from the STT provider's diarization, if any. Labels start
-    /// over with each connection; see [`speaker_label`].
+    /// Who was talking according to the meeting app ([`name_label`]), else the
+    /// label from the STT provider's diarization, if any. Those start over
+    /// with each connection; see [`speaker_label`].
     pub speaker: Option<String>,
     /// Person matched to this speaker.
     pub person_id: Option<PersonId>,
@@ -109,6 +110,19 @@ pub fn speaker_label(label: &str, starts_ms: u64) -> String {
 /// The connection a label from [`speaker_label`] belongs to.
 pub fn speaker_connection(label: &str) -> &str {
     label.split_once('@').map_or("", |(_, c)| c)
+}
+
+/// Marks a label that is a name read from the meeting app, not a voice number.
+const NAME_LABEL: &str = "name:";
+
+/// The label for lines said by someone the meeting app named.
+pub fn name_label(name: &str) -> String {
+    format!("{NAME_LABEL}{name}")
+}
+
+/// The name in a label from [`name_label`].
+pub fn label_name(label: &str) -> Option<&str> {
+    label.strip_prefix(NAME_LABEL)
 }
 
 /// One block of notes. `ai_generated` drives the black (user) vs grey (AI)

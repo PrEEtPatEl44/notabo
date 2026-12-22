@@ -1,4 +1,4 @@
-//! Google Meet's in-call chat, in a browser (English UI). Browsers show only
+//! Google Meet's in-call chat and tiles, in a browser (English UI). Browsers show only
 //! the page of each window's front tab, so the call has to be the front tab
 //! of its window; the window itself can be behind others.
 
@@ -134,6 +134,111 @@ pub fn participants<N: Node>(browser: &N) -> Option<u32> {
         n.role() == "AXButton" && n.label().trim().starts_with("Contributors ")
     })?;
     b.label().trim().rsplit(' ').next()?.parse().ok()
+}
+
+/// The CSS classes that mark things in a call's page. Google can rename them at
+/// any time, so the server can send new ones (`PORRIDGE_MEET_MARKERS`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(default)]
+pub struct Markers {
+    /// Someone's tile.
+    pub tile: String,
+    /// The user's own tile.
+    pub own_tile: String,
+    /// On a tile's outermost element while that person is talking.
+    pub talking: String,
+}
+
+impl Default for Markers {
+    fn default() -> Self {
+        Self {
+            tile: "dkjMxf".into(),
+            own_tile: "aGWPv".into(),
+            talking: "kssMZb".into(),
+        }
+    }
+}
+
+fn has_class(n: &impl Node, class: &str) -> bool {
+    n.classes().iter().any(|c| c == class)
+}
+
+/// Whether a call's page is in front in one of the browser's windows.
+pub fn in_front<N: Node>(browser: &N) -> bool {
+    !pages(browser).is_empty()
+}
+
+/// Someone else's tile in the call.
+pub struct Tile<N> {
+    pub name: String,
+    node: N,
+}
+
+impl<N: Node> Tile<N> {
+    /// Whether they're talking now; `None` if the tile is gone.
+    pub fn talking(&self, m: &Markers) -> Option<bool> {
+        let classes = self.node.classes();
+        let has = |class: &str| classes.iter().any(|c| c == class);
+        has(&m.tile).then(|| has(&m.talking))
+    }
+}
+
+/// Everyone else's tile in the call that's in front in its window. `None` if
+/// there's no such call, or two: then it isn't clear which is being recorded.
+///
+/// `me` remembers the user's own name, for layouts that show the user's tile
+/// like everyone else's. It's only used when their own tile isn't on the page,
+/// since someone else can have the same name.
+pub fn others<N: Node>(browser: &N, m: &Markers, me: &mut Option<String>) -> Option<Vec<Tile<N>>> {
+    let mut calls = pages(browser).into_iter().filter_map(|p| tiles(&p, m));
+    let (mut others, own) = calls.next()?;
+    if calls.next().is_some() {
+        return None;
+    }
+    if own.is_some() {
+        *me = own;
+    } else if let Some(me) = me {
+        others.retain(|t| t.name != *me);
+    }
+    Some(others)
+}
+
+/// The others' tiles in a page, and the name on the user's own. `None` if the
+/// page has neither.
+fn tiles<N: Node>(page: &N, m: &Markers) -> Option<(Vec<Tile<N>>, Option<String>)> {
+    let (mut others, mut own, mut found) = (Vec::new(), None, false);
+    let mut stack = vec![page.clone()];
+    let mut seen = 0;
+    while let Some(n) = stack.pop() {
+        seen += 1;
+        if seen > LIMIT {
+            break;
+        }
+        let classes = n.classes();
+        let has = |class: &str| classes.iter().any(|c| c == class);
+        let mine = has(&m.own_tile);
+        if !mine && !has(&m.tile) {
+            stack.extend(n.children());
+            continue;
+        }
+        found = true;
+        let name = tile_name(&n);
+        if mine || find(&n, LIMIT, |n| has_class(n, &m.own_tile)).is_some() {
+            own = own.or(name);
+        } else if let Some(name) = name {
+            others.push(Tile { name, node: n });
+        }
+    }
+    found.then_some((others, own))
+}
+
+/// The name on a tile: its first text.
+fn tile_name(tile: &impl Node) -> Option<String> {
+    let clean = |s: String| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = find(tile, LIMIT, |n| {
+        n.role() == "AXStaticText" && !clean(n.value()).is_empty()
+    })?;
+    Some(clean(text.value()).chars().take(80).collect())
 }
 
 /// Posts `message` in the chat of the Meet call open in `browser`, then
@@ -598,5 +703,144 @@ mod tests {
         std::thread::sleep(Duration::from_millis(2));
         assert_eq!(post(&app, MSG, slow).unwrap_err().stage, Stage::Type);
         assert!(w.borrow().sent.is_empty() && !w.borrow().chat_open);
+    }
+
+    /// A page element for the tile tests: role, text, classes, children.
+    #[derive(Clone)]
+    struct El(&'static str, String, Rc<RefCell<String>>, Vec<El>);
+
+    impl Node for El {
+        fn role(&self) -> String {
+            self.0.into()
+        }
+        fn title(&self) -> String {
+            String::new()
+        }
+        fn description(&self) -> String {
+            String::new()
+        }
+        fn value(&self) -> String {
+            self.1.clone()
+        }
+        fn url(&self) -> String {
+            self.1.clone()
+        }
+        fn classes(&self) -> Vec<String> {
+            let classes = self.2.borrow();
+            classes.split_whitespace().map(String::from).collect()
+        }
+        fn enabled(&self) -> bool {
+            true
+        }
+        fn children(&self) -> Vec<Self> {
+            self.3.clone()
+        }
+        fn press(&self) -> bool {
+            panic!("reading only")
+        }
+        fn set_value(&self, _: &str) -> bool {
+            panic!("reading only")
+        }
+    }
+
+    fn el(role: &'static str, text: &str, classes: &str, children: Vec<El>) -> El {
+        El(
+            role,
+            text.into(),
+            Rc::new(RefCell::new(classes.into())),
+            children,
+        )
+    }
+
+    /// Nested the way Meet does it. The sound meter inside a tile uses the
+    /// talking class too, a little earlier than the tile itself.
+    fn tile(name: &str, classes: &str) -> El {
+        let text = el("AXStaticText", name, "", vec![]);
+        let meter = el("AXGroup", "", "lH9pqf kssMZb", vec![]);
+        el(
+            "AXGroup",
+            "",
+            classes,
+            vec![
+                el("AXStaticText", " ", "", vec![]),
+                el("AXGroup", "", "XEazBc", vec![text]),
+                meter,
+            ],
+        )
+    }
+
+    fn browser_with(pages: Vec<(&str, Vec<El>)>) -> El {
+        let window = |(url, tiles): (&str, Vec<El>)| {
+            let page = el(
+                "AXWebArea",
+                url,
+                "",
+                vec![el("AXGroup", "", "axUSnc", tiles)],
+            );
+            el("AXWindow", "", "", vec![page])
+        };
+        el(
+            "AXApplication",
+            "",
+            "",
+            pages.into_iter().map(window).collect(),
+        )
+    }
+
+    #[test]
+    fn the_marked_tile_is_who_is_talking() {
+        let m = Markers::default();
+        let (ada, dana) = (tile("Ada  Lovelace\n", "dkjMxf x"), tile("Dana", "dkjMxf"));
+        // The user has the same name as someone else in the call.
+        let own = tile("Dana", "aGWPv kssMZb");
+        let b = browser_with(vec![(CALL, vec![ada.clone(), dana, own])]);
+        let mut me = None;
+        let tiles = others(&b, &m, &mut me).unwrap();
+        let talking = || {
+            tiles
+                .iter()
+                .filter(|t| t.talking(&m) == Some(true))
+                .map(|t| t.name.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(tiles.len(), 2, "never the user");
+        assert_eq!(me.as_deref(), Some("Dana"));
+        assert!(talking().is_empty());
+        *ada.2.borrow_mut() = "dkjMxf x kssMZb".into();
+        assert_eq!(talking(), ["Ada Lovelace"]);
+        *ada.2.borrow_mut() = String::new();
+        let ada = tiles.iter().find(|t| t.name != "Dana").unwrap();
+        assert_eq!(ada.talking(&m), None, "they left");
+    }
+
+    #[test]
+    fn the_user_is_left_out_when_shown_like_everyone_else() {
+        let m = Markers::default();
+        let mut me = Some("Sam".to_string());
+        let b = browser_with(vec![(
+            CALL,
+            vec![tile("Sam", "dkjMxf kssMZb"), tile("Ada", "dkjMxf")],
+        )]);
+        let names: Vec<_> = others(&b, &m, &mut me).unwrap();
+        assert_eq!(names.len(), 1);
+        assert_eq!(names[0].name, "Ada");
+    }
+
+    #[test]
+    fn unclear_pages_give_no_names() {
+        let m = Markers::default();
+        let ada = || vec![tile("Ada", "dkjMxf kssMZb")];
+        let none = |pages| others(&browser_with(pages), &m, &mut None).is_none();
+        assert!(none(vec![]), "no call");
+        assert!(none(vec![("https://example.com/", ada())]), "not Meet");
+        assert!(none(vec![(CALL, ada()), (CALL, ada())]), "two calls");
+        let renamed = || vec![(CALL, vec![tile("Ada", "renamed")])];
+        assert!(none(renamed()) && in_front(&browser_with(renamed())));
+        // New markers from the server fix that without a new app.
+        let new: Markers = serde_json::from_str(r#"{"tile": "renamed"}"#).unwrap();
+        assert_eq!(new.talking, m.talking, "the rest stay");
+        let b = browser_with(vec![(CALL, vec![tile("Ada", "renamed kssMZb")])]);
+        let tiles = others(&b, &new, &mut None).unwrap();
+        assert_eq!(tiles[0].talking(&new), Some(true));
     }
 }

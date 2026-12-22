@@ -101,8 +101,15 @@ pub struct Speaker {
     pub named: bool,
 }
 
-/// Whether at most one voice was heard per connection.
+/// Whether at most one voice was heard per connection. A name from the meeting
+/// app is one person; anyone without a name next to it is someone else.
 fn one_voice(labels: &[String]) -> bool {
+    if labels
+        .iter()
+        .any(|l| porridge_core::label_name(l).is_some())
+    {
+        return labels.len() == 1;
+    }
     let mut seen = HashSet::new();
     labels
         .iter()
@@ -424,8 +431,9 @@ impl Store {
 
     /// The other voices in a meeting, in the order they first spoke.
     ///
-    /// Someone the user hasn't named gets the guest's name in a one-to-one
-    /// (one guest invited, one voice heard), otherwise a number.
+    /// Someone the user hasn't named gets the name the meeting app showed, or
+    /// the guest's in a one-to-one (one guest invited, one voice heard),
+    /// otherwise a number.
     pub fn speakers(&self, id: MeetingId) -> Result<Vec<Speaker>> {
         let labels = self.speaker_labels(id)?;
         let mut stmt = self.conn.prepare(
@@ -454,17 +462,22 @@ impl Store {
             [p] if one_voice => Some(p),
             _ => None,
         };
+        let mut voices = 0;
         Ok(labels
             .into_iter()
-            .enumerate()
-            .map(|(i, label)| {
+            .map(|label| {
+                let shown = porridge_core::label_name(&label);
+                if shown.is_none() {
+                    voices += 1;
+                }
                 let mine = named.get(&label);
-                let person = mine.or(only);
+                let person = mine.or(only.filter(|_| shown.is_none()));
                 Speaker {
-                    name: match person {
-                        Some(p) => p.display_name(),
-                        None if one_voice => "Them".into(),
-                        None => format!("Speaker {}", i + 1),
+                    name: match (person, shown) {
+                        (Some(p), _) => p.display_name(),
+                        (None, Some(name)) => name.into(),
+                        (None, None) if one_voice => "Them".into(),
+                        (None, None) => format!("Speaker {voices}"),
                     },
                     person_id: person.map(|p| p.id),
                     named: mine.is_some(),

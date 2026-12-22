@@ -447,8 +447,10 @@ pub async fn start_recording<R: tauri::Runtime>(
     if settings.transcription.provider != crate::settings::TranscriptionProvider::Deepgram {
         return Err("Only Deepgram transcription is available so far".into());
     }
-    let mut config =
-        DeepgramConfig::with_token_source(Arc::new(ServerTokenSource::deepgram(&url, token)));
+    let mut config = DeepgramConfig::with_token_source(Arc::new(ServerTokenSource::deepgram(
+        &url,
+        token.clone(),
+    )));
     config.model = settings.transcription.model.clone();
     config.language = Some(settings.transcription.language.clone()).filter(|l| !l.is_empty());
     let provider = Arc::new(DeepgramProvider::new(config));
@@ -494,6 +496,7 @@ pub async fn start_recording<R: tauri::Runtime>(
     } else {
         None
     };
+    let talking = Arc::new(crate::talking::Talking::default());
     let save_app = app.clone();
     let sink_app = app.clone();
     let fail_app = app.clone();
@@ -517,9 +520,15 @@ pub async fn start_recording<R: tauri::Runtime>(
             });
         }),
         tap,
+        Some(talking.clone()),
     )
     .await?;
     *slot = Some(session);
+    #[cfg(target_os = "macos")]
+    tauri::async_runtime::spawn(async move {
+        let markers = crate::talking::markers(&url, &token).await;
+        crate::talking::watch(&talking, markers);
+    });
     recorder.active.store(true, Ordering::Relaxed);
     crate::tray::set_recording(&app, true);
     if offset_ms == 0 {
