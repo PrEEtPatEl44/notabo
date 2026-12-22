@@ -561,11 +561,19 @@ test("calendar: connect in Settings, start the next meeting's note from Home", a
 
   await nav.getByRole("button", { name: "Home" }).click();
   const next = page.getByRole("region", { name: "Coming up" });
-  await expect(next.getByRole("listitem")).toHaveCount(4);
-  await next.getByRole("button", { name: "Show more" }).click();
-  await expect(next.getByRole("listitem")).toHaveCount(5);
+  // Today and tomorrow, and nothing later.
+  await expect(next.getByRole("region")).toHaveCount(2);
+  await expect(next.getByRole("listitem")).toHaveCount(3);
+  await expect(next.getByRole("region", { name: "Tomorrow" })).toContainText("Design review");
+  await expect(next.getByText("Planning")).toHaveCount(0);
 
-  // Days away: opens the note to prepare, without transcribing.
+  // Time set aside for myself: a note, but nothing to transcribe.
+  await next.getByRole("button", { name: /Write the proposal/ }).click();
+  await expect(page.getByLabel("Note title")).toHaveValue("Write the proposal");
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Back to Home" }).click();
+
+  // Tomorrow: opens the note to prepare, without transcribing.
   await next.getByRole("button", { name: /Design review/ }).click();
   await expect(page.getByLabel("Note title")).toHaveValue("Design review");
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);

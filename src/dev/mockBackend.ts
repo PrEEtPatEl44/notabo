@@ -148,13 +148,18 @@ function stopScript() {
 // Tests connect in Settings; `__mockCalendarError` is what a failed sync says.
 let calendarAccount: string | null = null;
 const inMinutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString();
-const event = (id: string, title: string, start: number) => ({
-  id, title, start: inMinutes(start), end: inMinutes(start + 30), link: "https://meet.google.com/abc-defg-hij",
-  attendees: [{ name: "Dana", email: "dana@example.com" }],
+const event = (id: string, title: string, start: number, solo = false) => ({
+  id, title, start: inMinutes(start), end: inMinutes(start + 30),
+  link: solo ? null : "https://meet.google.com/abc-defg-hij",
+  attendees: solo ? [] : [{ name: "Dana", email: "dana@example.com" }],
 });
+/** Minutes from now until `hour` tomorrow. */
+const tomorrowAt = (hour: number) => (new Date().setHours(24 + hour, 0, 0, 0) - Date.now()) / 60_000;
 const calendarEvents = [
   event("e1", "Renewal check-in", 5),
-  ...["Design review", "Planning", "Interview", "Retro"].map((t, i) => event(`e${i + 2}`, t, (i + 2) * 24 * 60)),
+  event("e2", "Write the proposal", 5, true),
+  event("e3", "Design review", tomorrowAt(10)),
+  event("e4", "Planning", 3 * 24 * 60),
 ];
 const consentPosts: Record<string, unknown> = {};
 let settings: Settings = {

@@ -16,7 +16,7 @@ export interface CalendarView {
   /** The connected account's email. */
   account: string | null;
   error: string | null;
-  /** Meetings that haven't ended, soonest first. */
+  /** Events that haven't ended, soonest first. */
   upcoming: CalendarEvent[];
 }
 
@@ -39,6 +39,7 @@ export function onNoteLinked(handler: (id: string) => void): Promise<UnlistenFn>
   return listen<string>("note-linked", (e) => handler(e.payload));
 }
 
-/** Close enough to its start that opening it means the meeting is on. */
+/** A meeting close enough to its start that opening it means it's on. */
 export const isOn = (e: CalendarEvent, now = Date.now()) =>
+  (e.link !== null || e.attendees.length > 0) &&
   now >= Date.parse(e.start) - 15 * 60_000 && now < Date.parse(e.end);

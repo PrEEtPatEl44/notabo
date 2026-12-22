@@ -63,7 +63,7 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). U
 - [ ] `claude -p "…" --strict-mcp-config --mcp-config <file>` pointed at `porridge-mcp --db <copy>` answers from a made-up meeting with transcript timestamps. Use a copy of the database holding only made-up meetings.
 
 **Google Calendar** (set up as in `docs/SELF-HOSTING.md`; the server must have the calendar routes)
-- [ ] Settings › Calendar › Connect opens Google; after allowing, the account shows and Home lists your next meetings.
+- [ ] Settings › Calendar › Connect opens Google; after allowing, the account shows and Home shows today and tomorrow.
 - [ ] Leaving the calendar box unticked on Google's page says so, and connects nothing.
 - [ ] New note within 15 minutes of a meeting's start: the note takes the meeting's name.
 - [ ] A meeting on Home that's about to start opens its note and transcribes; a later one only opens its note.

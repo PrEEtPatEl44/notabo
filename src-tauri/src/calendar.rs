@@ -38,7 +38,7 @@ pub struct Attendee {
     pub email: String,
 }
 
-/// A meeting in the calendar: it has other people or a call link.
+/// Something in the calendar at a set time.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Event {
     pub id: String,
@@ -51,6 +51,13 @@ pub struct Event {
     pub link: Option<String>,
     /// Everyone else who's invited (not rooms).
     pub attendees: Vec<Attendee>,
+}
+
+impl Event {
+    /// Not just time set aside: there are other people or a call.
+    fn is_meeting(&self) -> bool {
+        !self.attendees.is_empty() || self.link.is_some()
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -106,8 +113,8 @@ impl From<String> for Failed {
 
 // ---------- reading events ----------
 
-/// Google's event, or `None` if it isn't a meeting: all-day, cancelled,
-/// declined, or just a block of time with no one else and no call.
+/// Google's event, or `None` if it's all-day, cancelled, declined, or only
+/// says where I'm working.
 fn parse(e: &Value) -> Option<Event> {
     let when = |side: &str| {
         DateTime::parse_from_rfc3339(e[side]["dateTime"].as_str()?)
@@ -117,6 +124,7 @@ fn parse(e: &Value) -> Option<Event> {
     let invited = e["attendees"].as_array().map(Vec::as_slice).unwrap_or(&[]);
     let is = |a: &Value, flag: &str| a[flag].as_bool() == Some(true);
     if e["status"] == "cancelled"
+        || e["eventType"] == "workingLocation"
         || invited
             .iter()
             .any(|a| is(a, "self") && a["responseStatus"] == "declined")
@@ -133,23 +141,19 @@ fn parse(e: &Value) -> Option<Event> {
             })
         })
         .collect();
-    let link = call_link(e);
-    if attendees.is_empty() && link.is_none() {
-        return None;
-    }
     let title = e["summary"].as_str().unwrap_or_default().trim();
     Some(Event {
         id: e["id"].as_str()?.to_string(),
         series: e["recurringEventId"].as_str().map(str::to_string),
         title: if title.is_empty() {
-            "Untitled meeting"
+            "Untitled event"
         } else {
             title
         }
         .to_string(),
         start: when("start")?,
         end: when("end")?,
-        link,
+        link: call_link(e),
         attendees,
     })
 }
@@ -393,10 +397,11 @@ fn changed<R: Runtime>(app: &AppHandle<R>) {
 
 // ---------- notes ----------
 
-/// The event a note started at `now` is about: the nearest start, if close.
+/// The meeting a note started at `now` is about: the nearest start, if close.
 fn nearby(events: &[Event], now: DateTime<Utc>) -> Option<&Event> {
     events
         .iter()
+        .filter(|e| e.is_meeting())
         .map(|e| ((e.start - now).abs(), e))
         .filter(|(away, _)| *away <= NEARBY)
         .min_by_key(|(away, _)| *away)
@@ -482,7 +487,7 @@ pub struct CalendarView {
     /// The connected account's email.
     account: Option<String>,
     error: Option<String>,
-    /// Meetings that haven't ended, soonest first.
+    /// Events that haven't ended, soonest first.
     upcoming: Vec<Event>,
 }
 
@@ -632,7 +637,7 @@ mod tests {
     }
 
     #[test]
-    fn skips_what_is_not_a_meeting() {
+    fn skips_what_is_not_coming_up() {
         assert_eq!(parse(&with("status", json!("cancelled"))), None);
         assert_eq!(
             parse(&with("start", json!({ "date": "2026-12-21" }))),
@@ -644,7 +649,15 @@ mod tests {
         assert_eq!(parse(&with("attendees", declined)), None);
         let mut focus = with("attendees", json!([]));
         focus["hangoutLink"] = Value::Null;
-        assert_eq!(parse(&focus), None, "a block of time for myself");
+        let focus = parse(&focus).expect("time for myself is still shown");
+        assert!(!focus.is_meeting());
+        let now = focus.start;
+        assert_eq!(
+            nearby(&[focus], now),
+            None,
+            "but isn't what a call is about"
+        );
+        assert_eq!(parse(&with("eventType", json!("workingLocation"))), None);
     }
 
     #[test]
