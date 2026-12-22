@@ -37,5 +37,5 @@
 
 ## Data location
 
-`~/Library/Application Support/dev.porridge.app/porridge.db`. No provider API keys are stored on
+`~/Library/Application Support/dev.notabo.app/notabo.db`. No provider API keys are stored on
 the laptop. The session token for notabo-server lives in the macOS Keychain, never in the database.

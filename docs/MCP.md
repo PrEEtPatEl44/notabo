@@ -28,8 +28,8 @@ Claude Desktop (`~/Library/Application Support/Claude/claude_desktop_config.json
 { "mcpServers": { "notabo": { "command": "/Users/<you>/.cargo/bin/notabo-mcp" } } }
 ```
 
-By default it reads `~/Library/Application Support/dev.porridge.app/porridge.db`
-(the app's database). Use `--db <path>` or `PORRIDGE_DB` for another one.
+By default it reads `~/Library/Application Support/dev.notabo.app/notabo.db`
+(the app's database). Use `--db <path>` or `NOTABO_DB` for another one.
 
 ## Tools
 

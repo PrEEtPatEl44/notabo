@@ -27,11 +27,11 @@ signed in with your own Google account:
 4. **Clients › Create client › Desktop app**. Copy the client ID and secret
    into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (the secret is shown only
    once).
-5. Set `PORRIDGE_ALLOWED_EMAILS` to the same people, and
-   `PORRIDGE_SESSION_SECRET` to `openssl rand -hex 32`.
+5. Set `NOTABO_ALLOWED_EMAILS` to the same people, and
+   `NOTABO_SESSION_SECRET` to `openssl rand -hex 32`.
 
 Signing in only requests the `openid` and `email` scopes, so Google doesn't need to
-verify the app. **`PORRIDGE_ALLOWED_EMAILS` is what keeps others out.** Google
+verify the app. **`NOTABO_ALLOWED_EMAILS` is what keeps others out.** Google
 does not enforce the test-user list for these basic scopes: in a test on
 2026-12-18 another Google account got as far as the server, which refused it
 ("… isn't allowed to use this Notabo server") without issuing a session.
@@ -62,10 +62,10 @@ rename them; lines then say "Speaker 1" instead of a name. Set the new ones on
 the server and restart it, with no new app build needed:
 
 ```sh
-PORRIDGE_MEET_MARKERS={"tile":"…","own_tile":"…","talking":"…"}
+NOTABO_MEET_MARKERS={"tile":"…","own_tile":"…","talking":"…"}
 ```
 
-On AWS it's the SSM parameter `/porridge/meet-markers`. Leave out what hasn't
+On AWS it's the SSM parameter `/notabo/meet-markers`. Leave out what hasn't
 changed. To find them, join a call from two accounts and run
 `cargo run -p notabo-ax --example meet_watch -- <browser pid>`.
 
@@ -96,7 +96,7 @@ Lambda behind a function URL, with secrets in SSM Parameter Store.
 | `POST /v1/auth/google` | none | `{ code, code_verifier, redirect_uri }` from the app's PKCE flow → `{ token, email, expires_at }` |
 | `POST /v1/stt/deepgram/token` | session or device token | `{ "token", "expires_in" }` for Deepgram's live API (`Authorization: Bearer <token>`) |
 | `GET /v1/providers/check` | session or device token | `{ "deepgram": {ok, message}, "openrouter": {ok, message} }`: checks the server's keys at no cost (used by the app's Test button) |
-| `GET /v1/meet/markers` | session or device token | `PORRIDGE_MEET_MARKERS`, or `{}` (see below) |
+| `GET /v1/meet/markers` | session or device token | `NOTABO_MEET_MARKERS`, or `{}` (see below) |
 | `POST /v1/calendar/google/connect` | session or device token | `{ code, code_verifier, redirect_uri }` for the read-only calendar scope → `{ refresh_token, access_token, expires_in }` |
 | `POST /v1/calendar/google/token` | session or device token | `{ refresh_token }` → `{ access_token, expires_in }`; a 409 `{ "code": "calendar_disconnected" }` means connect again |
 | `POST /v1/llm/chat/completions` | session or device token | OpenAI-style chat request, forwarded to OpenRouter; streams if `"stream": true` |
@@ -105,12 +105,12 @@ Tokens are sent as `Authorization: Bearer …`. A 401 answers
 `{ "code": "signed_out" }`: the app asks you to sign in again.
 
 - **Session tokens** (`pss_…`) come from Sign in with Google and last 30 days.
-  They are signed with `PORRIDGE_SESSION_SECRET`, so the server stores no
+  They are signed with `NOTABO_SESSION_SECRET`, so the server stores no
   sessions. To revoke one person, remove their email from
-  `PORRIDGE_ALLOWED_EMAILS`; to sign everyone out, change the secret.
+  `NOTABO_ALLOWED_EMAILS`; to sign everyone out, change the secret.
 - **Device tokens** (`pdt_…`) are for tests and headless clients. Make one with
   `notabo-server new-device-token <name>`; the server stores only SHA-256
-  hashes (`PORRIDGE_DEVICE_TOKENS=name:hash,...`). Remove an entry to revoke it.
+  hashes (`NOTABO_DEVICE_TOKENS=name:hash,...`). Remove an entry to revoke it.
 
 Sign-in doesn't cap spending: anyone signed in can use the provider keys.
 Give the OpenRouter key a credit limit, and set a budget alert on the host.

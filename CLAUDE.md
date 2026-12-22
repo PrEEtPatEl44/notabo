@@ -2,13 +2,11 @@
 
 Private Granola-style meeting notepad. Rust workspace + Tauri v2 + React/TS.
 
-Called Porridge until December 2026. These keep the old name because saved data, permissions
-or the live server depend on them; don't rename them: the app identifier `dev.porridge.app`
-(data folder, Keychain, macOS permissions), `porridge.db`, `PORRIDGE_*` variables, the
-"Porridge Dev" signing certificate, and the AWS names (`porridge-server`, `/porridge/*`).
+Called Porridge until December 2026. `src-tauri/src/moved.rs` moves notes from that name's folder,
+so the old name stays there and in the old default chat message (`settings.rs`).
 
 - Backlog lives in Linear (team PRE, project "Notabo — Granola-style notetaker"). Branch per
-  story: `pre-<n>-<slug>`. Worktrees go in `~/codes/worktrees/porridge/<name>`.
+  story: `pre-<n>-<slug>`. Worktrees go in `~/codes/worktrees/notabo/<name>`.
 - `main` gets changes through PRs only.
 - Fast checks: `cargo test --workspace --exclude notabo`, `cargo clippy --workspace --exclude notabo -- -D warnings`, `pnpm build`.
 - The full app build (`pnpm tauri dev` / `pnpm tauri build`) takes minutes the first time; the user runs it.
