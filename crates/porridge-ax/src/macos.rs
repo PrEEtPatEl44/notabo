@@ -49,6 +49,18 @@ impl Node for AxNode {
         self.string(ax::attr::value())
     }
 
+    fn url(&self) -> String {
+        let Ok(v) = self.0.attr_value(ax::attr::url()) else {
+            return String::new();
+        };
+        if v.get_type_id() != cf::Url::type_id() {
+            return String::new();
+        }
+        // SAFETY: the type ID says this CFType is a CFURL.
+        let url: &cf::Url = unsafe { std::mem::transmute::<&cf::Type, &cf::Url>(&v) };
+        url.cf_string().to_string()
+    }
+
     fn enabled(&self) -> bool {
         self.0.is_enabled().map(|b| b.value()).unwrap_or(true)
     }

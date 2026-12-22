@@ -52,6 +52,10 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). U
 - [ ] Alone in a Zoom meeting: `cargo run -p porridge-ax --example zoom_post -- "test"` prints PASS. It refuses to send unless you're the only participant.
 - [ ] Settings › Consent message is off on a fresh install; turn it on for the next checks.
 - [ ] Take notes in a Zoom call: the chat gets the Settings message once, the panel goes back to how it was, and the note says "Posted in Zoom chat".
+- [ ] Alone in a Google Meet call with the People panel open: `cargo run -p porridge-ax --example meet_post -- "Brave Browser" "test"` prints PASS (use your browser's app name). It refuses to send unless Meet says there's 1 person. Add `open` to check that an open chat stays open.
+- [ ] Take notes on Meet's "Ready to join?" page, then join: the message is posted once you're in, and the note says "Posted in Google Meet chat".
+- [ ] Take notes in a Meet call with another tab in front of it for over a minute: the note says why it couldn't post, with Copy message.
+- [ ] A browser call that isn't Meet: no message and no notice.
 - [ ] Without the Accessibility permission, the note says what to allow and Copy message works.
 
 **Recipes**

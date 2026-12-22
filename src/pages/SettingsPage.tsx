@@ -146,7 +146,7 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
       <section className="settings__section">
         <h2 className="section-label">Consent message</h2>
         <Toggle
-          label="Post this message to everyone in the Zoom chat when a note starts recording"
+          label="Post this message to everyone in the Zoom or Google Meet chat when a note starts recording"
           checked={s.consent.post_in_chat}
           onChange={(v) => update((d) => (d.consent.post_in_chat = v))}
         />
