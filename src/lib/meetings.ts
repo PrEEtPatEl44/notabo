@@ -2,24 +2,24 @@
 import { useCallback, useEffect, useState } from "react";
 import { onNoteLinked } from "./calendar";
 import { onLive, recording } from "./recording";
-import { onNotesChanged, store, type MeetingSummary, type Voices } from "./store";
+import { onNotesChanged, store, type MeetingSummary } from "./store";
 
 export interface Meetings {
   /** Newest first; null until loaded. */
   notes: MeetingSummary[] | null;
-  /** Who spoke in each note, by its id. */
-  voices: Record<string, Voices>;
+  /** Names of who spoke in each note, by its id. */
+  people: Record<string, string[]>;
   /** The note being recorded now. */
   recordingId: string | null;
 }
 
 export function useMeetings(): Meetings {
   const [notes, setNotes] = useState<MeetingSummary[] | null>(null);
-  const [voices, setVoices] = useState<Record<string, Voices>>({});
+  const [people, setPeople] = useState<Record<string, string[]>>({});
   const [recordingId, setRecordingId] = useState<string | null>(null);
   const load = useCallback(() => {
     store.listMeetings(200).then(setNotes, () => setNotes([]));
-    store.voices().then(setVoices, () => setVoices({}));
+    store.whoSpoke().then(setPeople, () => setPeople({}));
     recording.status().then((s) => setRecordingId(s?.meeting_id ?? null), () => setRecordingId(null));
   }, []);
   useEffect(() => {
@@ -31,7 +31,7 @@ export function useMeetings(): Meetings {
       off.forEach((o) => void o.then((f) => f()));
     };
   }, [load]);
-  return { notes, voices, recordingId };
+  return { notes, people, recordingId };
 }
 
 /** "30 min", "1 h", "1 h 30 min"; nothing for less than a minute. */

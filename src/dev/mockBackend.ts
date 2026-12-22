@@ -5,7 +5,7 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import type { LiveEvent } from "../lib/recording";
-import type { Meeting, MeetingSummary, NoteBlock, Voices } from "../lib/store";
+import type { Meeting, MeetingSummary, NoteBlock } from "../lib/store";
 import type { EnhanceEvent } from "../lib/notes";
 import type { ChatEvent, ChatMessage } from "../lib/chat";
 import type { Recipe } from "../lib/recipes";
@@ -229,7 +229,7 @@ function testConnection(): ConnectionReport {
   };
 }
 
-const demoVoices: Record<string, Voices> = {};
+const demoPeople: Record<string, string[]> = {};
 
 /** `?demo`: a week of made-up meetings, for looking at the screens. */
 function seedDemo() {
@@ -281,16 +281,14 @@ function seedDemo() {
     line("- [ ] Luis: check the French contract wording", 22.1),
     line("- [ ] Maya: tell the customer about February", 23.0),
   ];
-  const heard = (id: string, people: string[], ...bars: [number, number][]) =>
-    (demoVoices[id] = { people, bars: bars.map(([voice, level]) => ({ voice, level })) });
-  heard("d1", ["Maya", "Luis"], [1, 0.5], [0, 0.4], [2, 0.7], [1, 1], [0, 0.35], [2, 0.6]);
-  heard("d2", ["Sam", "Ana"], [1, 0.9], [2, 1], [0, 0.7], [1, 0.8]);
-  heard("d3", ["Ana", "Luis"], [1, 1], [0, 0.4], [2, 0.7], [1, 0.6], [0, 0.45]);
-  heard("d4", ["Dana"], [1, 0.9], [0, 0.6], [1, 1], [0, 0.5]);
-  heard("d6", ["Priya"], [1, 1], [0, 0.8], [1, 0.7]);
-  heard("d7", ["Dana", "Maya", "Sam"], [0, 0.6], [1, 0.8], [2, 0.5], [3, 1], [1, 0.4]);
-  heard("d8", ["Priya"], [0, 0.5], [1, 1], [0, 0.4]);
-  heard("d9", ["Noor"], [0, 0.4], [1, 1], [1, 0.8], [0, 0.6], [1, 0.9]);
+  demoPeople["d1"] = ["Maya", "Luis"];
+  demoPeople["d2"] = ["Sam", "Ana"];
+  demoPeople["d3"] = ["Ana", "Luis"];
+  demoPeople["d4"] = ["Dana"];
+  demoPeople["d6"] = ["Priya"];
+  demoPeople["d7"] = ["Dana", "Maya", "Sam"];
+  demoPeople["d8"] = ["Priya"];
+  demoPeople["d9"] = ["Noor"];
   settings.server_url = "https://notabo.example.com";
   const later = (id: string, title: string, start: number, mins: number, names: string[]) =>
     calendarEvents.push({ ...event(id, title, start), end: inMinutes(start + mins),
@@ -512,10 +510,8 @@ export function install() {
         return null;
       case "recording_status":
         return live ? { meeting_id: live.id, paused: live.paused, elapsed_secs: 1 } : null;
-      case "meeting_voices":
-        return Object.fromEntries(
-          meetings.filter((m) => !m.deleted_at && (transcripts[m.id]?.length || demoVoices[m.id])).map((m) => [m.id, demoVoices[m.id] ?? { bars: [{ voice: 1, level: 1 }, { voice: 0, level: 0.4 }], people: [] }]),
-        );
+      case "who_spoke":
+        return demoPeople;
       case "list_meetings":
         return meetings.filter((m) => !m.deleted_at).map(summary).reverse().slice(a.offset, a.offset + a.limit);
       case "list_trash":

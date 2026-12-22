@@ -2,7 +2,6 @@ import { useState, type KeyboardEvent } from "react";
 import { ConfirmTrash } from "../components/ConfirmTrash";
 import { ComingUp } from "../components/ComingUp";
 import { PlusIcon, SearchIcon, ServerIcon, TrashIcon } from "../components/icons";
-import { VoiceTile } from "../components/VoiceTile";
 import { byDay, clockTime, duration, someNames, type Meetings } from "../lib/meetings";
 import { store, type MeetingSummary } from "../lib/store";
 
@@ -22,7 +21,7 @@ export function HomePage({
   serverConnected: boolean;
   onOpenSettings: () => void;
 }) {
-  const { notes, voices, recordingId } = meetings;
+  const { notes, people, recordingId } = meetings;
   const [toTrash, setToTrash] = useState<MeetingSummary | null>(null);
   const recordingNote = notes?.find((n) => n.id === recordingId);
   const past = byDay((notes ?? []).filter((n) => n.id !== recordingId));
@@ -82,14 +81,13 @@ export function HomePage({
                   {items.map((n) => (
                     <li key={n.id} className="rowitem">
                       <button className="pastnote" data-row onClick={() => onOpenNote(n.id)}>
-                        <VoiceTile voices={voices[n.id]} />
                         <span className="pastnote__text">
                           <span className="pastnote__title">{n.title || "Untitled"}</span>
                           <span className="pastnote__meta">
                             {[clockTime(n.started_at), n.ended_at && duration(n.started_at, n.ended_at)].filter(Boolean).join(", ")}
                           </span>
                         </span>
-                        <span className="pastnote__who">{someNames(voices[n.id]?.people ?? [])}</span>
+                        <span className="pastnote__who">{someNames(people[n.id] ?? [])}</span>
                       </button>
                       <button
                         className="iconbtn row__action"
