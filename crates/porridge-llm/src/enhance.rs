@@ -10,7 +10,7 @@
 
 use std::collections::HashSet;
 
-use porridge_core::{Channel, NoteBlock, SourceRef, Template, TranscriptSegment, echo};
+use porridge_core::{NoteBlock, SourceRef, Template, TranscriptSegment, echo};
 
 use crate::Message;
 
@@ -82,15 +82,7 @@ pub fn number_transcript(transcript: &[TranscriptSegment]) -> (String, Vec<(u64,
     }
     let mut out = String::new();
     for (i, s) in transcript.iter().enumerate() {
-        let who = match s.channel {
-            Channel::Mic => "Me".to_string(),
-            Channel::System => s
-                .speaker
-                .as_ref()
-                .map(|sp| format!("Them ({sp})"))
-                .unwrap_or_else(|| "Them".into()),
-        };
-        out.push_str(&format!("T{} {}: {}\n", i + 1, who, s.text.trim()));
+        out.push_str(&format!("T{} {}: {}\n", i + 1, s.who(), s.text.trim()));
     }
     (
         out,
@@ -199,7 +191,7 @@ fn same_point(line: &str, note: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use porridge_core::MeetingId;
+    use porridge_core::{Channel, MeetingId};
 
     fn seg(channel: Channel, start_ms: u64, text: &str) -> TranscriptSegment {
         TranscriptSegment {
@@ -207,6 +199,7 @@ mod tests {
             channel,
             speaker: None,
             person_id: None,
+            name: None,
             start_ms,
             end_ms: start_ms + 2_000,
             text: text.into(),
@@ -220,6 +213,10 @@ mod tests {
             seg(Channel::System, 0, "we will ship pricing on monday"),
             seg(Channel::Mic, 500, "we will ship pricing on monday"),
             seg(Channel::Mic, 5_000, "sounds good"),
+            TranscriptSegment {
+                name: Some("Dana Scully".into()),
+                ..seg(Channel::System, 9_000, "me too")
+            },
         ];
         let (msgs, index) = prompt(&Input {
             title: "Sync",
@@ -233,10 +230,13 @@ mod tests {
             "{body}"
         );
         assert!(
-            body.contains("T1 Them: we will ship pricing on monday\nT2 Me: sounds good\n"),
+            body.contains("T1 Them: we will ship pricing on monday\nT2 Me: sounds good\nT3 Dana Scully: me too\n"),
             "{body}"
         );
-        assert_eq!(index.transcript, vec![(0, 2_000), (5_000, 7_000)]);
+        assert_eq!(
+            index.transcript,
+            vec![(0, 2_000), (5_000, 7_000), (9_000, 11_000)]
+        );
         assert!(msgs[0].content.contains(DEFAULT_TEMPLATE));
     }
 

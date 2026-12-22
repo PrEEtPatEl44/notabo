@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use porridge_core::{Channel, MeetingId, TranscriptSegment, echo};
+use porridge_core::{Channel, MeetingId, TranscriptSegment, echo, speaker_label};
 use porridge_stt::SttProvider;
 use serde::Serialize;
 use tokio::sync::{mpsc, watch};
@@ -335,8 +335,9 @@ async fn read(
         let mut seg = TranscriptSegment {
             meeting_id,
             channel: e.channel,
-            speaker: e.speaker,
+            speaker: e.speaker.map(|s| speaker_label(&s, offset_ms)),
             person_id: None,
+            name: None,
             start_ms: e.start_ms + offset_ms,
             end_ms: e.end_ms + offset_ms,
             text: e.text,
@@ -435,7 +436,7 @@ mod tests {
                     if chunk.iter().any(|&s| s != 0) {
                         let ev = SttEvent {
                             channel,
-                            speaker: None,
+                            speaker: Some("speaker_0".into()),
                             start_ms: t - 100,
                             end_ms: t,
                             text: text.into(),
@@ -614,6 +615,8 @@ mod tests {
         h.session.stop().await;
         let saved = h.saved.lock().unwrap().clone();
         assert_eq!((saved[0].start_ms, saved[0].end_ms), (60_000, 60_100));
+        // Speaker numbers start over: not the first take's speaker 0.
+        assert_eq!(saved[0].speaker.as_deref(), Some("speaker_0@60000"));
     }
 
     #[tokio::test]

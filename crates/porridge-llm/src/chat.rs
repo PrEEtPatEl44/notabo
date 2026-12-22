@@ -108,6 +108,7 @@ mod tests {
             channel: Channel::System,
             speaker: None,
             person_id: None,
+            name: None,
             start_ms: 1_000,
             end_ms: 3_000,
             text: "ship monday".into(),

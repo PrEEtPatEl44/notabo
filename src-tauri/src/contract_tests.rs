@@ -25,6 +25,7 @@ const WRAPPERS: &[&str] = &[
     include_str!("../../src/lib/overlay.ts"),
     include_str!("../../src/lib/recordings.ts"),
     include_str!("../../src/lib/calendar.ts"),
+    include_str!("../../src/lib/speakers.ts"),
 ];
 
 /// `(command, argument names)` for each `invoke<…>("command", { a, b })`.
@@ -118,6 +119,9 @@ fn store_ts_matches_the_rust_commands() {
             json!({ "id": "", "name": "Mine", "instructions": "Bullets", "built_in": false })
         }
         "templateId" => json!("standup"),
+        "label" => json!("speaker_0"),
+        "person" => Value::Null,
+        "name" => json!("Sam"),
         "question" => json!("What did I miss?"),
         "recipeCommand" => json!("action-items"),
         "recipe" => json!({ "id": "", "slash_command": "/my-recap", "name": "My recap",

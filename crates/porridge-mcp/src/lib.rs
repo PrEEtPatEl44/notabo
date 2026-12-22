@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
-use porridge_core::{Channel, MeetingId, echo};
+use porridge_core::{MeetingId, echo};
 use porridge_store::{MeetingSummary, Store};
 use rmcp::{
     ErrorData, ServerHandler,
@@ -352,7 +352,7 @@ impl Porridge {
     }
 
     #[tool(
-        description = "The full transcript of one meeting, with timestamps and who spoke (Me = the user, Them = others on the call)."
+        description = "The full transcript of one meeting, with timestamps and who spoke (Me = the user; others by name, or Them / Speaker 2 when not known)."
     )]
     async fn get_meeting_transcript(
         &self,
@@ -377,11 +377,7 @@ impl Porridge {
         );
         for s in segments {
             let secs = s.start_ms / 1000;
-            let who = match (s.channel, &s.speaker) {
-                (Channel::Mic, _) => "Me".to_string(),
-                (Channel::System, Some(sp)) => format!("Them ({sp})"),
-                (Channel::System, None) => "Them".into(),
-            };
+            let who = s.who();
             let _ = writeln!(
                 out,
                 "[{:02}:{:02}] {who}: {}",

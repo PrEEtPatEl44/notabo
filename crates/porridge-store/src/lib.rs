@@ -9,6 +9,7 @@
 //! - Deleting a meeting moves it to the trash (`deleted_at`); trashed meetings
 //!   are hidden from lists and search until restored or purged.
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
 
@@ -28,6 +29,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0003_enhanced_edited.sql"),
     include_str!("../migrations/0004_chat.sql"),
     include_str!("../migrations/0005_chat_label.sql"),
+    include_str!("../migrations/0006_speakers.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -85,6 +87,26 @@ pub struct ChatMessage {
     pub label: Option<String>,
     pub cites: Cites,
     pub created_at: DateTime<Utc>,
+}
+
+/// A voice on the other side of a call.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Speaker {
+    /// The label on its transcript lines ('' when they have none).
+    pub label: String,
+    /// The person, "Speaker 2", or "Them" when there's only one voice.
+    pub name: String,
+    pub person_id: Option<PersonId>,
+    /// The user said who this is (it isn't a guess).
+    pub named: bool,
+}
+
+/// Whether at most one voice was heard per connection.
+fn one_voice(labels: &[String]) -> bool {
+    let mut seen = HashSet::new();
+    labels
+        .iter()
+        .all(|l| seen.insert(porridge_core::speaker_connection(l)))
 }
 
 /// Everything about one meeting except its transcript.
@@ -357,7 +379,7 @@ impl Store {
         Ok(())
     }
 
-    /// The stored (final) transcript, in time order.
+    /// The stored (final) transcript, in time order, with who said each line.
     pub fn transcript(&self, id: MeetingId) -> Result<Vec<TranscriptSegment>> {
         let mut stmt = self.conn.prepare(
             "SELECT channel, speaker, person_id, start_ms, end_ms, text
@@ -373,13 +395,22 @@ impl Store {
                 r.get::<_, String>(5)?,
             ))
         })?;
+        let speakers = self.speakers(id)?;
         rows.map(|row| {
             let (channel, speaker, person_id, start_ms, end_ms, text) = row?;
+            let channel = parse_channel(&channel)?;
+            let who = speakers.iter().find(|s| {
+                channel == Channel::System && s.label == speaker.as_deref().unwrap_or_default()
+            });
             Ok(TranscriptSegment {
                 meeting_id: id,
-                channel: parse_channel(&channel)?,
+                channel,
                 speaker,
-                person_id: person_id.map(|p| parse_uuid(&p)).transpose()?,
+                person_id: match who.and_then(|w| w.person_id) {
+                    Some(p) => Some(p),
+                    None => person_id.map(|p| parse_uuid(&p)).transpose()?,
+                },
+                name: who.map(|w| w.name.clone()),
                 start_ms: start_ms as u64,
                 end_ms: end_ms as u64,
                 text,
@@ -387,6 +418,107 @@ impl Store {
             })
         })
         .collect()
+    }
+
+    // ---------- speakers ----------
+
+    /// The other voices in a meeting, in the order they first spoke.
+    ///
+    /// Someone the user hasn't named gets the guest's name in a one-to-one
+    /// (one guest invited, one voice heard), otherwise a number.
+    pub fn speakers(&self, id: MeetingId) -> Result<Vec<Speaker>> {
+        let labels = self.speaker_labels(id)?;
+        let mut stmt = self.conn.prepare(
+            "SELECT s.speaker, p.id, p.name, p.email, p.company_domain
+             FROM meeting_speakers s JOIN people p ON p.id = s.person_id
+             WHERE s.meeting_id = ?1",
+        )?;
+        let named = stmt
+            .query_map([id.to_string()], |r| {
+                Ok((r.get::<_, String>(0)?, read_person_at(r, 1)))
+            })?
+            .map(|row| {
+                let (label, person) = row?;
+                Ok((label, person?))
+            })
+            .collect::<Result<HashMap<String, Person>>>()?;
+        let one_voice = one_voice(&labels);
+        // The voice has a new label after Resume: still the person named before.
+        let mut candidates: Vec<Person> = named.values().cloned().collect();
+        candidates.sort_by_key(|p| p.id);
+        candidates.dedup_by_key(|p| p.id);
+        if candidates.is_empty() {
+            candidates = self.invited(id)?;
+        }
+        let only = match candidates.as_slice() {
+            [p] if one_voice => Some(p),
+            _ => None,
+        };
+        Ok(labels
+            .into_iter()
+            .enumerate()
+            .map(|(i, label)| {
+                let mine = named.get(&label);
+                let person = mine.or(only);
+                Speaker {
+                    name: match person {
+                        Some(p) => p.display_name(),
+                        None if one_voice => "Them".into(),
+                        None => format!("Speaker {}", i + 1),
+                    },
+                    person_id: person.map(|p| p.id),
+                    named: mine.is_some(),
+                    label,
+                }
+            })
+            .collect())
+    }
+
+    /// Distinct labels on a meeting's system-audio lines, as first heard.
+    fn speaker_labels(&self, id: MeetingId) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT COALESCE(speaker, '') FROM transcript_segments
+             WHERE meeting_id = ?1 AND channel = 'system'
+             GROUP BY 1 ORDER BY MIN(start_ms), MIN(id)",
+        )?;
+        let rows = stmt.query_map([id.to_string()], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Says who a speaker is, for the whole meeting; `None` takes the name
+    /// back. When only one voice was heard, that covers all its labels.
+    pub fn name_speaker(&self, id: MeetingId, label: &str, person: Option<PersonId>) -> Result<()> {
+        let labels = self.speaker_labels(id)?;
+        let labels = if one_voice(&labels) {
+            labels
+        } else {
+            vec![label.to_string()]
+        };
+        let tx = self.conn.unchecked_transaction()?;
+        for label in &labels {
+            tx.execute(
+                "DELETE FROM meeting_speakers WHERE meeting_id = ?1 AND speaker = ?2",
+                params![id.to_string(), label],
+            )?;
+            if let Some(p) = person {
+                tx.execute(
+                    "INSERT INTO meeting_speakers (meeting_id, speaker, person_id)
+                     VALUES (?1, ?2, ?3)",
+                    params![id.to_string(), label, p.to_string()],
+                )?;
+            }
+        }
+        // A mistyped name shouldn't stay in the address book.
+        tx.execute(
+            "DELETE FROM people WHERE email IS NULL
+                 AND id NOT IN (SELECT person_id FROM meeting_speakers)
+                 AND id NOT IN (SELECT person_id FROM meeting_attendees)
+                 AND id NOT IN (SELECT person_id FROM transcript_segments
+                                WHERE person_id IS NOT NULL)",
+            [],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     // ---------- chat ----------
@@ -524,6 +656,23 @@ impl Store {
         self.person(id)
     }
 
+    /// The person with this name, added if new.
+    pub fn person_named(&self, name: &str) -> Result<Person> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(StoreError::Invalid("a person needs a name".into()));
+        }
+        let known = self
+            .people()?
+            .into_iter()
+            .map(|(p, _)| p)
+            .find(|p| p.display_name().to_lowercase() == name.to_lowercase());
+        match known {
+            Some(p) => Ok(p),
+            None => self.upsert_person(name, None, None),
+        }
+    }
+
     pub fn person(&self, id: PersonId) -> Result<Person> {
         self.conn.query_row(
             "SELECT id, name, email, company_domain FROM people WHERE id = ?1",
@@ -540,12 +689,27 @@ impl Store {
         Ok(())
     }
 
+    /// Everyone in a meeting: invited, or named as a speaker.
     pub fn attendees(&self, meeting: MeetingId) -> Result<Vec<Person>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT p.id, p.name, p.email, p.company_domain
-             FROM meeting_attendees a JOIN people p ON p.id = a.person_id
-             WHERE a.meeting_id = ?1 ORDER BY p.name",
-        )?;
+        self.people_in(
+            meeting,
+            "SELECT person_id FROM meeting_attendees WHERE meeting_id = ?1
+             UNION SELECT person_id FROM meeting_speakers WHERE meeting_id = ?1",
+        )
+    }
+
+    fn invited(&self, meeting: MeetingId) -> Result<Vec<Person>> {
+        self.people_in(
+            meeting,
+            "SELECT person_id FROM meeting_attendees WHERE meeting_id = ?1",
+        )
+    }
+
+    fn people_in(&self, meeting: MeetingId, ids: &str) -> Result<Vec<Person>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT id, name, email, company_domain FROM people
+             WHERE id IN ({ids}) ORDER BY name"
+        ))?;
         let rows = stmt.query_map([meeting.to_string()], |r| Ok(read_person(r)))?;
         rows.map(|r| r?).collect()
     }
@@ -555,8 +719,9 @@ impl Store {
     pub fn people(&self) -> Result<Vec<(Person, usize)>> {
         let mut stmt = self.conn.prepare(
             "SELECT p.id, p.name, p.email, p.company_domain,
-                    (SELECT COUNT(*) FROM meeting_attendees a JOIN meetings m ON m.id = a.meeting_id
-                     WHERE a.person_id = p.id AND m.deleted_at IS NULL)
+                    (SELECT COUNT(*) FROM meetings m WHERE m.deleted_at IS NULL AND m.id IN
+                        (SELECT meeting_id FROM meeting_attendees WHERE person_id = p.id
+                         UNION SELECT meeting_id FROM meeting_speakers WHERE person_id = p.id))
              FROM people p ORDER BY p.name COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], |r| Ok((read_person(r), r.get::<_, i64>(4)?)))?;
@@ -890,11 +1055,16 @@ fn read_record(r: &Row<'_>) -> Result<MeetingRecord> {
 }
 
 fn read_person(r: &Row<'_>) -> Result<Person> {
+    read_person_at(r, 0)
+}
+
+/// A person whose columns start at `i`.
+fn read_person_at(r: &Row<'_>, i: usize) -> Result<Person> {
     Ok(Person {
-        id: parse_uuid(&r.get::<_, String>(0)?)?,
-        name: r.get(1)?,
-        email: r.get(2)?,
-        company_domain: r.get(3)?,
+        id: parse_uuid(&r.get::<_, String>(i)?)?,
+        name: r.get(i + 1)?,
+        email: r.get(i + 2)?,
+        company_domain: r.get(i + 3)?,
     })
 }
 

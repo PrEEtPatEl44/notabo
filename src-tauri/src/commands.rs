@@ -91,6 +91,65 @@ pub fn get_transcript(db: State<'_, Db>, id: MeetingId) -> Result<Vec<Transcript
     with(&db, |s| s.transcript(id))
 }
 
+/// The other voices in a meeting, named where we can tell.
+#[tauri::command]
+pub fn get_speakers(db: State<'_, Db>, id: MeetingId) -> Result<Vec<porridge_store::Speaker>> {
+    with(&db, |s| s.speakers(id))
+}
+
+/// Someone a speaker could be.
+#[derive(serde::Serialize)]
+pub struct Candidate {
+    id: porridge_core::PersonId,
+    name: String,
+    /// In this meeting: invited, or already named.
+    here: bool,
+}
+
+/// Everyone a speaker could be, people in this meeting first.
+#[tauri::command]
+pub fn speaker_candidates(db: State<'_, Db>, id: MeetingId) -> Result<Vec<Candidate>> {
+    with(&db, |s| {
+        let here = s.attendees(id)?;
+        let mut all: Vec<Candidate> = s
+            .people()?
+            .into_iter()
+            .map(|(p, _)| Candidate {
+                id: p.id,
+                name: p.display_name(),
+                here: here.iter().any(|h| h.id == p.id),
+            })
+            .collect();
+        all.sort_by_key(|c| !c.here);
+        Ok(all)
+    })
+}
+
+/// Says who a speaker is in the whole meeting: someone known, or a new name.
+/// Neither takes the name back.
+#[tauri::command]
+pub fn name_speaker<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    db: State<'_, Db>,
+    id: MeetingId,
+    label: String,
+    person: Option<porridge_core::PersonId>,
+    name: Option<String>,
+) -> Result<()> {
+    use tauri::Emitter;
+    with(&db, |s| {
+        let person = match (person, name) {
+            (Some(p), _) => Some(p),
+            (None, Some(name)) => Some(s.person_named(&name)?.id),
+            (None, None) => None,
+        };
+        s.name_speaker(id, &label, person)
+    })?;
+    // The overlay shows the same names.
+    let _ = app.emit("speakers", id);
+    Ok(())
+}
+
 #[tauri::command]
 pub fn search(db: State<'_, Db>, query: String, limit: usize) -> Result<Vec<SearchHit>> {
     with(&db, |s| s.search(&query, limit))

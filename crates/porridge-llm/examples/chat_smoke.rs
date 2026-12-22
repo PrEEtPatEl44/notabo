@@ -44,6 +44,7 @@ async fn main() {
             channel: *channel,
             speaker: None,
             person_id: None,
+            name: None,
             start_ms: i as u64 * 6_000,
             end_ms: i as u64 * 6_000 + 5_000,
             text: (*text).into(),

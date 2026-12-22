@@ -10,7 +10,7 @@ use porridge_core::{
 use porridge_store::{Store, StoreError};
 use uuid::Uuid;
 
-const LATEST: usize = 5;
+const LATEST: usize = 6;
 
 fn segment(id: MeetingId, channel: Channel, at: u64, text: &str) -> TranscriptSegment {
     TranscriptSegment {
@@ -18,6 +18,7 @@ fn segment(id: MeetingId, channel: Channel, at: u64, text: &str) -> TranscriptSe
         channel,
         speaker: (channel == Channel::System).then(|| "speaker_1".to_string()),
         person_id: None,
+        name: None,
         start_ms: at,
         end_ms: at + 1000,
         text: text.into(),
@@ -574,4 +575,123 @@ fn an_email_only_attendee_keeps_their_known_name() {
         .unwrap();
     assert_eq!(p.name, "Ada");
     assert_eq!(p.company_domain.as_deref(), Some("example.com"));
+}
+
+/// A system-audio line said by the voice `label`.
+fn said(meeting: MeetingId, label: &str, start: u64) -> TranscriptSegment {
+    TranscriptSegment {
+        speaker: Some(label.into()),
+        ..segment(meeting, Channel::System, start, "hello there")
+    }
+}
+
+fn names(store: &Store, id: MeetingId) -> Vec<String> {
+    let t = store.transcript(id).unwrap();
+    t.iter().map(|s| s.who().to_string()).collect()
+}
+
+#[test]
+fn one_guest_and_one_voice_is_that_guest() {
+    let store = Store::open_in_memory().unwrap();
+    let m = store.create_meeting("1:1").unwrap();
+    store.append_segment(&said(m.id, "speaker_0", 0)).unwrap();
+    store
+        .append_segment(&segment(m.id, Channel::Mic, 500, "hi"))
+        .unwrap();
+    assert_eq!(names(&store, m.id), ["Them", "Me"], "nobody invited");
+
+    let dana = store
+        .upsert_person("dana.scully@acme.com", Some("dana.scully@acme.com"), None)
+        .unwrap();
+    store.add_attendee(m.id, dana.id).unwrap();
+    assert_eq!(names(&store, m.id), ["Dana Scully", "Me"]);
+    assert!(!store.speakers(m.id).unwrap()[0].named, "it's a guess");
+    assert_eq!(store.transcript(m.id).unwrap()[0].person_id, Some(dana.id));
+
+    // Numbering starts over after Resume; it's still one voice.
+    store
+        .append_segment(&said(m.id, "speaker_0@9000", 9_000))
+        .unwrap();
+    assert_eq!(names(&store, m.id), ["Dana Scully", "Me", "Dana Scully"]);
+
+    // Someone else is on the call too: no more guessing.
+    store
+        .append_segment(&said(m.id, "speaker_1@9000", 10_000))
+        .unwrap();
+    assert_eq!(
+        names(&store, m.id),
+        ["Speaker 1", "Me", "Speaker 2", "Speaker 3"]
+    );
+}
+
+#[test]
+fn several_guests_are_never_guessed() {
+    let store = Store::open_in_memory().unwrap();
+    let m = store.create_meeting("Team").unwrap();
+    for n in ["Ada", "Dana"] {
+        let p = store.upsert_person(n, None, None).unwrap();
+        store.add_attendee(m.id, p.id).unwrap();
+    }
+    store.append_segment(&said(m.id, "speaker_0", 0)).unwrap();
+    assert_eq!(names(&store, m.id), ["Them"]);
+}
+
+#[test]
+fn naming_a_speaker_covers_the_whole_meeting_and_can_be_undone() {
+    let store = Store::open_in_memory().unwrap();
+    let m = store.create_meeting("Team").unwrap();
+    for (label, at) in [("speaker_0", 0), ("speaker_1", 1_000), ("speaker_0", 2_000)] {
+        store.append_segment(&said(m.id, label, at)).unwrap();
+    }
+    let ada = store.person_named(" Ada ").unwrap();
+    store.name_speaker(m.id, "speaker_0", Some(ada.id)).unwrap();
+    assert_eq!(names(&store, m.id), ["Ada", "Speaker 2", "Ada"]);
+    // Lines that arrive later too.
+    store
+        .append_segment(&said(m.id, "speaker_0", 3_000))
+        .unwrap();
+    assert_eq!(names(&store, m.id)[3], "Ada");
+    // Named people count as having been there.
+    assert_eq!(store.attendees(m.id).unwrap()[0].id, ada.id);
+    assert_eq!(store.people().unwrap()[0].1, 1);
+
+    // One person split in two: give both the same name, in any case.
+    assert_eq!(store.person_named("ada").unwrap().id, ada.id);
+    store.name_speaker(m.id, "speaker_1", Some(ada.id)).unwrap();
+    assert_eq!(names(&store, m.id), ["Ada"; 4]);
+
+    // A typo, corrected: the wrong name is gone.
+    let typo = store.person_named("Danna").unwrap();
+    store
+        .name_speaker(m.id, "speaker_1", Some(typo.id))
+        .unwrap();
+    let dana = store.person_named("Dana").unwrap();
+    store
+        .name_speaker(m.id, "speaker_1", Some(dana.id))
+        .unwrap();
+    let known: Vec<String> = store
+        .people()
+        .unwrap()
+        .into_iter()
+        .map(|p| p.0.name)
+        .collect();
+    assert_eq!(known, ["Ada", "Dana"]);
+
+    store.name_speaker(m.id, "speaker_0", None).unwrap();
+    assert_eq!(names(&store, m.id)[..2], ["Speaker 1", "Dana"]);
+}
+
+#[test]
+fn one_voice_keeps_its_name_after_resume() {
+    let store = Store::open_in_memory().unwrap();
+    let m = store.create_meeting("Call").unwrap();
+    store.append_segment(&said(m.id, "speaker_0", 0)).unwrap();
+    let sam = store.person_named("Sam").unwrap();
+    store.name_speaker(m.id, "speaker_0", Some(sam.id)).unwrap();
+    store
+        .append_segment(&said(m.id, "speaker_0@9000", 9_000))
+        .unwrap();
+    assert_eq!(names(&store, m.id), ["Sam", "Sam"]);
+    store.name_speaker(m.id, "speaker_0@9000", None).unwrap();
+    assert_eq!(names(&store, m.id), ["Them", "Them"], "undone for both");
 }

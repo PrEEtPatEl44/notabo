@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::{SinkExt, StreamExt};
-use porridge_core::Channel;
+use porridge_core::{Channel, speaker_label};
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until};
@@ -499,7 +499,9 @@ fn parse_message(text: &str, channel: Channel, offset_ms: u64) -> Parsed {
             .as_str()
             .or(w["word"].as_str())
             .unwrap_or("");
-        let speaker = w["speaker"].as_u64().map(|s| format!("speaker_{s}"));
+        let speaker = w["speaker"]
+            .as_u64()
+            .map(|s| speaker_label(&format!("speaker_{s}"), offset_ms));
         let start = secs_to_ms(w["start"].as_f64().unwrap_or(result_start));
         let end = secs_to_ms(w["end"].as_f64().unwrap_or(result_end));
         match events.last_mut() {
@@ -585,10 +587,11 @@ mod tests {
         assert_eq!(final_end_ms, Some(7_000));
         assert_eq!(events.len(), 2);
         assert_eq!(events[0].text, "Hi, all.");
-        assert_eq!(events[0].speaker.as_deref(), Some("speaker_0"));
+        // Numbers start over on a reconnect (here at 5 s), so labels say which.
+        assert_eq!(events[0].speaker.as_deref(), Some("speaker_0@5000"));
         assert_eq!((events[0].start_ms, events[0].end_ms), (5_100, 5_600));
         assert_eq!(events[1].text, "Hello!");
-        assert_eq!(events[1].speaker.as_deref(), Some("speaker_1"));
+        assert_eq!(events[1].speaker.as_deref(), Some("speaker_1@5000"));
         assert!(
             events
                 .iter()

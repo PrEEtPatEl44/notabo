@@ -657,3 +657,51 @@ test("reminder: join and take notes, or dismiss; a problem shows in the window",
   await prompt.getByRole("button", { name: "Dismiss" }).click();
   await expect.poll(calls).toEqual(["join_reminder", "dismiss_reminder"]);
 });
+
+test("speakers: name a voice from the guest list or by typing, for the whole meeting", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "New note" }).click();
+  await transcriptView(page);
+  const transcript = page.getByRole("region", { name: "Transcript" });
+  const names = transcript.locator(".tline__who");
+  await expect(names).toHaveText(["Them", "Me"]);
+  await expect(transcript.getByText("pricing is my main question.")).toBeVisible();
+
+  // A second voice: numbered, and each can be named.
+  const say = (speaker: string, at: number, text: string) =>
+    page.evaluate(
+      ([speaker, at, text]) => {
+        const w = window as any;
+        w.__mockLive({
+          type: "transcript", meeting_id: w.__mockRecordingId(), channel: "system", speaker,
+          start_ms: at, end_ms: Number(at) + 300, text, is_final: true,
+        });
+      },
+      [speaker, at, text] as const,
+    );
+  await say("speaker_1", 2000, "I can send the numbers.");
+  await say("speaker_0", 3000, "Great, thank you.");
+  await expect(names).toHaveText(["Speaker 1", "Me", "Speaker 2", "Speaker 1"]);
+
+  await names.first().getByRole("button").click();
+  const menu = page.getByRole("dialog", { name: "Who is Speaker 1?" });
+  await expect(menu.getByRole("textbox", { name: "Name" })).toBeFocused();
+  await expect(menu.getByRole("button")).toHaveText(["Dana"]); // only who was invited
+  await menu.getByRole("button", { name: "Dana" }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(names).toHaveText(["Dana", "Me", "Speaker 2", "Dana"]);
+
+  // Someone who wasn't invited: known people are offered, new names added.
+  await names.nth(2).getByRole("button").click();
+  await page.keyboard.type("pri");
+  await expect(page.getByRole("dialog").getByRole("button")).toHaveText(["Priya Shah", "Add “pri”"]);
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Sam");
+  await page.keyboard.press("Enter");
+  await expect(names).toHaveText(["Dana", "Me", "Sam", "Dana"]);
+
+  await names.nth(2).getByRole("button").click();
+  await page.getByRole("button", { name: "Remove name" }).click();
+  await expect(names).toHaveText(["Dana", "Me", "Speaker 2", "Dana"]);
+  expect(errors).toEqual([]);
+});
