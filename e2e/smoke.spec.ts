@@ -743,8 +743,6 @@ test("detection: Take notes turns the card into the pill, Dismiss sends it away"
   await page.evaluate(() => (window as any).__mockOverlay({ recording: false, detected: { label: "Google Meet", app: "google_meet" } }));
   await expect(card.getByText("Google Meet")).toBeVisible();
   const close = page.getByRole("button", { name: "Dismiss" });
-  await page.mouse.move(100, 500);
-  await expect(close).toHaveCSS("opacity", "0");
   await card.getByText("Google Meet").hover();
   await expect(close).toHaveCSS("opacity", "1");
   await close.click();
@@ -758,8 +756,11 @@ test("detection: a card nobody points at folds, then gets small, and pointing at
   const card = page.getByRole("dialog", { name: "Meeting detected" });
   await page.clock.runFor(1000);
   await expect(card).toBeVisible();
-  // Pointing at it stops the clock.
+  // Pointing at it stops the clock, and shows the close button.
+  const close = page.getByRole("button", { name: "Dismiss" });
+  await expect(close).toHaveCSS("opacity", "0");
   await card.getByText("Zoom").hover();
+  await expect(close).toHaveCSS("opacity", "1");
   await page.clock.runFor(60_000);
   await expect(card).toBeVisible();
   const width = (w: number) => expect.poll(() => page.evaluate(() => (window as any).__mockSolid[0].w)).toBe(w);
