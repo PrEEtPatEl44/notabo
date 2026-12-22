@@ -120,14 +120,17 @@ export function HomePage({
       </div>
       {notes !== null && notes.length > 0 && (
         <div className="dock">
-          <div className="dock__in" onKeyDown={(e) => {
+          <div
+            className="dock__in"
+            onKeyDown={(e) => {
               if (e.key !== "Escape") return;
               setChatOpen(false);
               (document.activeElement as HTMLElement | null)?.blur();
-            }}>
+            }}
+          >
             {chatOpen && chat.turns.length > 0 && (
-              <>
-                <div className="dock__head">
+              <div className="chat">
+                <div className="chat__head">
                   <button className="linkbtn" onClick={chat.clear}>
                     New chat
                   </button>
@@ -140,10 +143,10 @@ export function HomePage({
                   </button>
                 </div>
                 <Conversation chat={chat} onOpenPlace={onOpenPlace} />
-              </>
+              </div>
             )}
             {!chatOpen && chat.turns.length > 0 && (
-              <button className="linkbtn dock__back" onMouseDown={(e) => e.preventDefault()} onClick={() => setChatOpen(true)}>
+              <button className="btn dock__back" onMouseDown={(e) => e.preventDefault()} onClick={() => setChatOpen(true)}>
                 Show chat
               </button>
             )}

@@ -121,7 +121,7 @@ export function AskAll({ chat, onAsk, autoFocus }: { chat: LibraryChat; onAsk?: 
   return (
     <>
       {matches.length > 0 && (
-        <ul className="slashmenu slashmenu--all" role="listbox" aria-label="Recipes">
+        <ul className="slashmenu slashmenu--chat" role="listbox" aria-label="Recipes">
           {matches.map((r, i) => (
             <li
               key={r.id}
@@ -141,14 +141,14 @@ export function AskAll({ chat, onAsk, autoFocus }: { chat: LibraryChat; onAsk?: 
       <div className="starters" onMouseDown={(e) => e.preventDefault()}>
         {chat.turns.length === 0 &&
           starters.map(([name, q]) => (
-            <button key={name} className="starter" title={name} onClick={() => ask(q)}>
+            <button key={name} className="btn" title={name} onClick={() => ask(q)}>
               <span>{name}</span>
             </button>
           ))}
         <span className="spacer" />
         {chat.turns.length === 0 && recipes.length > 0 && (
           <button
-            className="starter"
+            className="btn"
             onClick={() => {
               setQuestion(question === "/" ? "" : "/");
               setActive(0);
@@ -161,7 +161,7 @@ export function AskAll({ chat, onAsk, autoFocus }: { chat: LibraryChat; onAsk?: 
         )}
       </div>
       <form
-        className="askall"
+        className="askbar"
         onSubmit={(e) => {
           e.preventDefault();
           submit();

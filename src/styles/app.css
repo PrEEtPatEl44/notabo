@@ -249,10 +249,14 @@ kbd { padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 4px
 
 /* Ask about this meeting */
 .bottombar { position: absolute; left: 0; right: 0; bottom: 16px; display: grid; grid-template-columns: minmax(0, 680px) 200px; justify-content: center; gap: 48px; padding: 0 32px; pointer-events: none; }
-.bottombar::before { content: ""; position: absolute; inset: auto 0 -16px; height: 84px; background: linear-gradient(transparent, var(--bg-panel) 45%); }
+/* Fades the page out behind the box, and higher up when there's more above it. */
+.bottombar { isolation: isolate; }
+.bottombar::before, .bottombar::after, .dock::before, .dock::after { content: ""; position: absolute; z-index: -1; inset: auto 0 -16px; height: 96px; background: linear-gradient(transparent, var(--bg-panel) 36%); }
+.bottombar::after, .dock::after { height: 148px; opacity: 0; transition: opacity 160ms var(--ease); }
+.bottombar:focus-within::after, .dock:focus-within::after { opacity: 1; }
 .bottombar > * { position: relative; grid-column: 1; pointer-events: auto; }
 @media (max-width: 1080px) { .bottombar { grid-template-columns: minmax(0, 680px); } }
-.askbar { display: flex; align-items: center; height: 44px; padding: 0 8px 0 16px; border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--shadow-pop); }
+.askbar { display: flex; align-items: center; height: 44px; padding: 0 8px 0 16px; border: 1px solid var(--border-strong); border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--shadow-pop); }
 .askbar input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: 14px; }
 .askbar__send { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
 .askbar__send:disabled { background: var(--bg-selected); color: var(--fg-muted); }
@@ -265,7 +269,7 @@ kbd { padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 4px
 .chat__a[aria-busy="true"] { color: var(--fg-muted); }
 .chat__error { color: var(--danger); }
 .chat__suggest { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.chat__suggest .btn { box-shadow: 0 4px 12px #0000001f; }
+.chat__suggest .btn, .starters .btn, .dock__back { background: var(--bg-raised); color: var(--fg-strong); }
 .chat__actions { display: flex; gap: 16px; margin-top: 8px; font-size: var(--text-xs); }
 .cite { display: inline-block; margin: 0 3px; padding: 0 5px; border-radius: 4px; background: var(--accent-soft); color: var(--accent-fg); font-size: 11px; line-height: 18px; vertical-align: 1px; }
 .cite:hover { background: var(--accent); color: var(--on-accent); }
@@ -275,28 +279,17 @@ kbd { padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 4px
 
 /* Ask about all meetings: floats over Home, or has a page to itself */
 .dock { position: absolute; z-index: 2; inset: auto 0 16px; padding: 0 16px; pointer-events: none; }
-.dock::before { content: ""; position: absolute; inset: auto 0 -16px; height: 104px; background: linear-gradient(transparent, var(--bg-panel) 60%); }
-.dock__in { position: relative; display: flex; flex-direction: column; max-width: 800px; max-height: calc(100vh - 120px); margin: 0 auto; padding: 12px; border: 1px solid var(--border-strong); border-radius: 24px; background: var(--bg-dock); box-shadow: var(--shadow-pop); pointer-events: auto; }
-/* At rest only the box shows; the frame and what's in it come with focus or an open chat. */
-.dock__in { transition: background-color 160ms var(--ease), border-color 160ms var(--ease), box-shadow 160ms var(--ease); }
-.dock__in > * { transition: opacity 160ms var(--ease), visibility 160ms; }
-.dock__in:not(:focus-within, :has(.talk)) { border-color: transparent; background: none; box-shadow: none; pointer-events: none; }
-.dock__in:not(:focus-within, :has(.talk)) > :not(.askall) { opacity: 0; visibility: hidden; }
-.dock__in:not(:focus-within, :has(.talk)) > .askall { background: var(--bg-raised); pointer-events: auto; }
-.dock__head { display: flex; align-items: center; gap: 4px; flex: none; padding: 0 0 4px 12px; }
-.dock__back { align-self: flex-start; padding: 0 12px 8px; }
-.dock .talk { max-height: 46vh; padding: 4px 12px 16px; overflow-y: auto; }
+.dock__in { max-width: 800px; margin: 0 auto; }
+.dock__in > * { pointer-events: auto; transition: opacity 160ms var(--ease), visibility 160ms; }
+/* At rest it's only the box; the rest comes with focus. */
+.dock__in:not(:focus-within) > :is(.starters, .dock__back) { opacity: 0; visibility: hidden; }
+.dock__back { margin-bottom: 8px; }
 .talk { display: flex; flex-direction: column; gap: 16px; }
-.talk .chat__a { font-size: 14px; }
-.starters { display: flex; gap: 6px; flex: none; margin-bottom: 10px; }
-.starters:not(:has(.starter)) { display: none; }
-.starter { display: flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 10px; border-radius: var(--r-pill); color: var(--fg-muted); white-space: nowrap; transition: background-color 120ms var(--ease), color 120ms var(--ease); }
-.starter:hover { background: var(--bg-hover); color: var(--fg-strong); }
-.starter > span { overflow: hidden; text-overflow: ellipsis; }
-.starter:last-child { flex: none; }
-.askall { display: flex; align-items: center; flex: none; height: 48px; padding: 0 9px 0 20px; border: 1px solid var(--border-strong); border-radius: var(--r-pill); background: var(--bg-panel); }
-.askall input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--fg-strong); font-size: var(--text-md); }
-.slashmenu--all { position: static; margin-bottom: 8px; box-shadow: none; background: none; }
+.starters { display: flex; gap: 6px; margin-bottom: 8px; }
+.starters:not(:has(.btn)) { display: none; }
+.starters .btn { min-width: 0; }
+.starters .btn > span { overflow: hidden; text-overflow: ellipsis; }
+.starters .btn:last-child { flex: none; }
 .cite--note { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: -3px; }
 .chatpage { max-width: 760px; min-height: 100%; margin: 0 auto; padding: 32px 16px; }
 .chatfoot { flex: none; width: 100%; max-width: 760px; margin: 0 auto; padding: 0 16px 20px; }
