@@ -12,6 +12,7 @@ use tokio::sync::mpsc;
 
 pub mod chat;
 pub mod enhance;
+pub mod library;
 
 #[derive(Debug, thiserror::Error)]
 pub enum LlmError {

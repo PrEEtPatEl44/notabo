@@ -32,10 +32,13 @@ type View = "enhanced" | "mine" | "transcript";
 export function NotePage({
   meetingId,
   startNow = false,
+  at = null,
   onHome,
 }: {
   meetingId: string;
   startNow?: boolean;
+  /** Opens on this moment of the transcript. */
+  at?: [number, number] | null;
   onHome: () => void;
 }) {
   const [title, setTitle] = useState("");
@@ -57,18 +60,33 @@ export function NotePage({
   const [writing, setWriting] = useState<string | null>(null);
   const writingRef = useRef<string | null>(null);
   writingRef.current = writing;
-  const [view, setView] = useState<View>("mine");
+  const [view, setView] = useState<View>(at ? "transcript" : "mine");
   // A tab picked while the note loads isn't taken back by the loading.
-  const pickedRef = useRef(false);
+  const pickedRef = useRef(!!at);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
-  const [highlight, setHighlight] = useState<Span | null>(null);
+  const [highlight, setHighlight] = useState<Span | null>(at ? { start_ms: at[0], end_ms: at[1] } : null);
   const [templateList, setTemplateList] = useState<Template[]>([]);
   const [templateId, setTemplateId] = useState<string>(GENERAL);
   // Bumped to remount the notepad after text is added from outside it (it
   // owns its content once mounted, and would save over the addition).
   const [padKey, setPadKey] = useState(0);
+  // My notes as they are on screen. Typing is saved a moment later, or at once
+  // when the note closes.
   const notesRef = useRef<string | null>(null);
-  notesRef.current = notes;
+  const unsaved = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveNotes = useCallback(() => {
+    if (unsaved.current) clearTimeout(unsaved.current);
+    unsaved.current = null;
+    if (notesRef.current === null) return;
+    setNotes(notesRef.current);
+    void store.setRawNotes(meetingId, notesRef.current);
+  }, [meetingId]);
+  useEffect(
+    () => () => {
+      if (unsaved.current) saveNotes();
+    },
+    [saveNotes],
+  );
 
   // Load the note, its saved transcript, and whether it's recording now.
   useEffect(() => {
@@ -78,6 +96,7 @@ export function NotePage({
       setTitle(r.meeting.title);
       setStartedAt(r.meeting.started_at);
       setNotes(r.raw_notes);
+      notesRef.current = r.raw_notes;
       setEnhanced(r.enhanced_notes);
       setTemplateId(r.meeting.template_id ?? GENERAL);
       setEdited(r.enhanced_edited);
@@ -255,9 +274,8 @@ export function NotePage({
     } else {
       const current = notesRef.current ?? "";
       const next = (current.trim() ? `${current.trimEnd()}\n\n` : "") + plain(m.content);
-      setNotes(next);
       notesRef.current = next;
-      store.setRawNotes(meetingId, next);
+      saveNotes();
       setView("mine");
       setPadKey((k) => k + 1);
     }
@@ -442,11 +460,12 @@ export function NotePage({
                 initial={notes}
                 templates={templateList}
                 onPickTemplate={chooseTemplate}
-                onSave={(text) => {
+                onType={(text) => {
                   notesRef.current = text;
-                  setNotes(text);
-                  store.setRawNotes(meetingId, text);
+                  if (unsaved.current) clearTimeout(unsaved.current);
+                  unsaved.current = setTimeout(saveNotes, 500);
                 }}
+                onLeave={saveNotes}
               />
             )
           )}
@@ -613,17 +632,18 @@ function CopyButton({ lines, speakers }: { lines: Line[]; speakers: Speaker[] })
 
 function Notepad({
   initial,
-  onSave,
+  onType,
+  onLeave,
   templates,
   onPickTemplate,
 }: {
   initial: string;
-  onSave: (text: string) => void;
+  onType: (text: string) => void;
+  onLeave: () => void;
   templates: Template[];
   onPickTemplate: (id: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // "/" picker: the text typed after the slash, and the highlighted option.
   const [slash, setSlash] = useState<string | null>(null);
   const [active, setActive] = useState(0);
@@ -636,10 +656,7 @@ function Notepad({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const save = () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => ref.current && onSave(ref.current.innerText), 500);
-  };
+  const save = () => ref.current && onType(ref.current.innerText);
   const beforeCaret = (): { node: Text; offset: number; text: string } | null => {
     const sel = window.getSelection();
     const node = sel?.anchorNode;
@@ -709,7 +726,7 @@ function Notepad({
         }}
         onBlur={() => {
           setSlash(null);
-          if (ref.current) onSave(ref.current.innerText);
+          onLeave();
         }}
       />
       {slash !== null && matches.length > 0 && (
@@ -766,7 +783,7 @@ function TranscriptView({
   }, [lines, interim, live, highlight]);
   useEffect(() => {
     if (highlight) ref.current?.querySelector(".tline--source")?.scrollIntoView({ block: "center" });
-  }, [highlight]);
+  }, [highlight, lines.length > 0]);
   const empty = lines.length === 0 && !interim.mic && !interim.system;
   return (
     <section ref={ref} className="transcript" aria-label="Transcript">

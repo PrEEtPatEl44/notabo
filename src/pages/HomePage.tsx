@@ -1,7 +1,11 @@
 import { useState, type KeyboardEvent } from "react";
 import { ConfirmTrash } from "../components/ConfirmTrash";
 import { ComingUp } from "../components/ComingUp";
-import { PlusIcon, ServerIcon, TrashIcon } from "../components/icons";
+import { ChatBox } from "../components/ChatBox";
+import { ExpandIcon, PlusIcon, ServerIcon, TrashIcon } from "../components/icons";
+import { AskAll, Conversation } from "../components/LibraryChat";
+import type { Place } from "../lib/chat";
+import type { LibraryChat } from "../lib/libraryChat";
 import { byDay, clockTime, duration, someNames, type Meetings } from "../lib/meetings";
 import { store, type MeetingSummary } from "../lib/store";
 
@@ -11,6 +15,9 @@ export function HomePage({
   onOpenNote,
   serverConnected,
   onOpenSettings,
+  chat,
+  onOpenPlace,
+  onOpenChat,
 }: {
   meetings: Meetings;
   onNewNote: () => void;
@@ -18,8 +25,13 @@ export function HomePage({
   onOpenNote: (id: string, start?: boolean) => void;
   serverConnected: boolean;
   onOpenSettings: () => void;
+  chat: LibraryChat;
+  onOpenPlace: (p: Place) => void;
+  /** The chat with the page to itself. */
+  onOpenChat: () => void;
 }) {
   const { notes, people, recordingId } = meetings;
+  const [chatOpen, setChatOpen] = useState(chat.turns.length > 0);
   const [toTrash, setToTrash] = useState<MeetingSummary | null>(null);
   const recordingNote = notes?.find((n) => n.id === recordingId);
   const past = byDay((notes ?? []).filter((n) => n.id !== recordingId));
@@ -99,6 +111,32 @@ export function HomePage({
           })}
         </div>
       </div>
+      {notes !== null && notes.length > 0 && (
+        <div className="dock">
+          <div className="dock__in">
+            <ChatBox
+              open={chatOpen && chat.turns.length > 0}
+              label="Chat about all meetings"
+              sent={chat.turns.filter((t) => t.role === "user").length}
+              watch={`${chat.turns.length} ${chat.answer?.length} ${chat.error}`}
+              onClose={() => setChatOpen(false)}
+              actions={
+                <>
+                  <button className="btn btn--quiet" onClick={chat.clear}>
+                    New chat
+                  </button>
+                  <button className="iconbtn" aria-label="Open full chat" title="Open full chat" onClick={onOpenChat}>
+                    <ExpandIcon />
+                  </button>
+                </>
+              }
+              log={<Conversation chat={chat} onOpenPlace={onOpenPlace} />}
+            >
+              <AskAll chat={chat} onOpen={() => setChatOpen(true)} />
+            </ChatBox>
+          </div>
+        </div>
+      )}
       {toTrash && (
         <ConfirmTrash
           title={toTrash.title}

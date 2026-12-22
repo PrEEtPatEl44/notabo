@@ -232,7 +232,7 @@ pub struct SettingsView {
     pub dev_device_token: bool,
 }
 
-fn load_settings(db: &State<'_, Db>) -> Settings {
+pub fn load_settings(db: &State<'_, Db>) -> Settings {
     match &db.store {
         Ok(store) => store
             .lock()
@@ -863,6 +863,57 @@ pub fn get_chat(db: State<'_, Db>, id: MeetingId) -> Result<Vec<notabo_store::Ch
     with(&db, |s| s.chat(id))
 }
 
+/// What to ask the model, and what the chat shows for it. In a recipe run the
+/// model gets the recipe's prompt (plus anything typed after the command) and
+/// the chat shows "/command …".
+pub fn expand_recipe(
+    db: &Db,
+    question: String,
+    command: Option<&str>,
+    scope: notabo_core::RecipeScope,
+) -> Result<(String, Option<String>)> {
+    let Some(cmd) = command.map(str::trim).filter(|c| !c.is_empty()) else {
+        return match question.is_empty() {
+            true => Err("Ask a question first".into()),
+            false => Ok((question, None)),
+        };
+    };
+    let cmd = notabo_core::recipes::normalize_command(cmd).unwrap_or_default();
+    let r = all_recipes(db)?
+        .into_iter()
+        .find(|r| r.slash_command == cmd)
+        .ok_or_else(|| format!("There's no /{cmd} recipe"))?;
+    if r.scope != scope {
+        return Err(match r.scope {
+            notabo_core::RecipeScope::MultiMeeting => {
+                format!("/{cmd} looks across meetings; run it from Home")
+            }
+            notabo_core::RecipeScope::SingleMeeting => {
+                format!("/{cmd} is about one meeting; run it in a note")
+            }
+        });
+    }
+    Ok(if question.is_empty() {
+        (r.prompt, Some(format!("/{cmd}")))
+    } else {
+        (
+            format!("{}\n\nAlso: {question}", r.prompt),
+            Some(format!("/{cmd} {question}")),
+        )
+    })
+}
+
+/// The AI models, through the user's server.
+pub fn ai_client<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<notabo_llm::Client> {
+    let dev = app.state::<DevEnv>();
+    let settings = load_settings(&app.state::<Db>());
+    let url =
+        effective_url(&settings, &dev).ok_or("Connect your Notabo server in Settings first")?;
+    let token = effective_token(&app.state::<Secrets>(), &dev)?
+        .ok_or("Sign in to your Notabo server in Settings first")?;
+    Ok(notabo_llm::Client::new(&url, token))
+}
+
 /// Answers a question about the meeting (live or finished), streaming
 /// `chat` events, and saves both turns.
 #[tauri::command]
@@ -874,40 +925,12 @@ pub async fn ask_meeting<R: tauri::Runtime>(
 ) -> Result<notabo_store::ChatMessage> {
     use tauri::Emitter;
     let question = question.trim().to_string();
-    // A recipe run: the model gets the recipe's prompt (plus anything typed
-    // after the command); the chat shows "/command …".
-    let (question, label) = match recipe_command
-        .as_deref()
-        .map(str::trim)
-        .filter(|r| !r.is_empty())
-    {
-        Some(cmd) => {
-            let cmd = notabo_core::recipes::normalize_command(cmd).unwrap_or_default();
-            let db = app.state::<Db>();
-            let r = all_recipes(&db)?
-                .into_iter()
-                .find(|r| r.slash_command == cmd)
-                .ok_or_else(|| format!("There's no /{cmd} recipe"))?;
-            if r.scope != notabo_core::RecipeScope::SingleMeeting {
-                return Err(format!(
-                    "/{cmd} runs across meetings; it isn't available in a note yet"
-                ));
-            }
-            let label = if question.is_empty() {
-                format!("/{cmd}")
-            } else {
-                format!("/{cmd} {question}")
-            };
-            let prompt = if question.is_empty() {
-                r.prompt
-            } else {
-                format!("{}\n\nAlso: {question}", r.prompt)
-            };
-            (prompt, Some(label))
-        }
-        None if question.is_empty() => return Err("Ask a question first".into()),
-        None => (question, None),
-    };
+    let (question, label) = expand_recipe(
+        &app.state::<Db>(),
+        question,
+        recipe_command.as_deref(),
+        notabo_core::RecipeScope::SingleMeeting,
+    )?;
     let emit = |e: ChatEvent| {
         let _ = app.emit("chat", e);
     };
@@ -943,12 +966,7 @@ async fn answer<R: tauri::Runtime>(
         .into_iter()
         .map(|m| (m.role, m.content))
         .collect();
-    let settings = load_settings(&db);
-    let dev = app.state::<DevEnv>();
-    let url =
-        effective_url(&settings, &dev).ok_or("Connect your Notabo server in Settings first")?;
-    let token = effective_token(&app.state::<Secrets>(), &dev)?
-        .ok_or("Sign in to your Notabo server in Settings first")?;
+    let client = ai_client(app)?;
     let live = app
         .state::<Recorder>()
         .session
@@ -969,8 +987,8 @@ async fn answer<R: tauri::Runtime>(
         meeting_id: id,
         spans: spans.clone(),
     });
-    let mut rx = notabo_llm::Client::new(&url, token)
-        .stream_chat(&settings.ai.chat_model, &messages)
+    let mut rx = client
+        .stream_chat(&load_settings(&db).ai.chat_model, &messages)
         .await
         .map_err(|e| e.to_string())?;
     let mut text = String::new();

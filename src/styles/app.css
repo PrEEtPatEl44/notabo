@@ -99,10 +99,19 @@ kbd { padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 4px
 .tag { padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--r-pill); color: var(--fg-muted); font-size: var(--text-xs); line-height: 20px; white-space: nowrap; }
 
 /* Home: today and tomorrow in one card, then past notes */
-.hometop, .home { width: 100%; max-width: 820px; margin: 0 auto; }
+/* Home, its chat and the chat page share one column: what's in them starts and ends at the same two lines. */
+.hometop, .home, .chatpage, .chatfoot, .dock__in { --col: 728px; width: 100%; margin: 0 auto; }
+.hometop, .chatfoot { max-width: calc(var(--col) + 48px); }
+/* .scroll adds the other 8px */
+.home, .chatpage { max-width: calc(var(--col) + 32px); }
+.dock__in { max-width: var(--col); pointer-events: auto; }
 .hometop { display: flex; align-items: center; gap: 8px; flex: none; padding: 32px 24px 16px; }
 .hometop h1 { flex: 1; color: var(--fg-strong); font-size: 28px; line-height: 36px; font-weight: 600; letter-spacing: -0.01em; }
-.home { padding: 4px 16px 40px; }
+.home { padding: 4px 16px 120px; }
+/* The hover shade reaches past the column, so the text can keep to it. */
+.home .rows { margin: 0 -8px; }
+.home .rowitem { padding-right: 0; }
+.btn--quiet { border-color: transparent; background: none; color: var(--fg-muted); }
 .btn--lg { height: 34px; padding: 0 14px; font-size: var(--text-sm); }
 .recnow { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; padding: 10px 10px 10px 16px; border-radius: var(--r-lg); background: color-mix(in srgb, var(--rec) 12%, var(--bg-panel)); }
 .recnow__when { color: var(--rec); font-weight: 600; }
@@ -129,8 +138,8 @@ kbd { padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 4px
   .days { grid-template-columns: minmax(0, 1fr); }
   .days > section + section { border-left: 0; border-top: 1px solid var(--border-strong); }
 }
-.past { padding: 32px 8px 0; color: var(--fg-strong); font-size: var(--text-lg); line-height: 24px; font-weight: 600; }
-.day__label { padding: 16px 8px 4px; color: var(--fg-muted); font-weight: 500; }
+.past { padding: 32px 0 0; color: var(--fg-strong); font-size: var(--text-lg); line-height: 24px; font-weight: 600; }
+.day__label { padding: 16px 0 4px; color: var(--fg-muted); font-weight: 500; }
 .pastnote { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; min-height: 56px; padding: 8px; border-radius: var(--r-md); text-align: left; }
 .pastnote__text { flex: 1; min-width: 0; }
 .pastnote__title { font-size: var(--text-md); }
@@ -245,27 +254,63 @@ kbd { padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 4px
 
 /* Ask about this meeting */
 .bottombar { position: absolute; left: 0; right: 0; bottom: 16px; display: grid; grid-template-columns: minmax(0, 680px) 200px; justify-content: center; gap: 48px; padding: 0 32px; pointer-events: none; }
-.bottombar::before { content: ""; position: absolute; inset: auto 0 -16px; height: 84px; background: linear-gradient(transparent, var(--bg-panel) 45%); }
+/* Fades the page out behind the box, and higher up when there's more above it. */
+.bottombar { isolation: isolate; }
+.bottombar::before, .bottombar::after, .dock::before, .dock::after { content: ""; position: absolute; z-index: -1; inset: auto 0 -16px; height: 96px; background: linear-gradient(transparent, var(--bg-panel) 36%); }
+.bottombar::after, .dock::after { height: 148px; opacity: 0; transition: opacity 160ms var(--ease); }
+.bottombar:focus-within::after, .dock:focus-within::after { opacity: 1; }
 .bottombar > * { position: relative; grid-column: 1; pointer-events: auto; }
 @media (max-width: 1080px) { .bottombar { grid-template-columns: minmax(0, 680px); } }
-.askbar { display: flex; align-items: center; height: 44px; padding: 0 8px 0 16px; border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--shadow-pop); }
+.askbar { display: flex; align-items: center; height: 44px; padding: 0 7px 0 18px; border: 1px solid var(--border-strong); border-radius: var(--r-pill); background: var(--bg-raised); box-shadow: var(--shadow-pop); }
 .askbar input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: 14px; }
 .askbar__send { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
 .askbar__send:disabled { background: var(--bg-selected); color: var(--fg-muted); }
-.chat { display: flex; flex-direction: column; gap: 12px; max-height: 46vh; margin-bottom: 8px; padding: 12px 16px 16px; overflow-y: auto; border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--shadow-pop); }
 .bottombar { gap: 0 48px; }
-.chat__head { display: flex; align-items: center; justify-content: space-between; margin-right: -8px; }
-.chat__head h2 { color: var(--fg-muted); font-size: var(--text-xs); font-weight: 500; }
-.chat__q { align-self: flex-end; max-width: 80%; padding: 6px 12px; border-radius: var(--r-lg); background: var(--bg-selected); color: var(--fg-strong); user-select: text; }
-.chat__a { font-size: 14px; line-height: 22px; white-space: pre-wrap; user-select: text; }
+/* Open, the conversation and the box are one panel. It keeps to the page's margins. */
+.chatbox { position: relative; }
+.chatbox--open { display: flex; flex-direction: column; max-height: min(560px, calc(100vh - 150px)); margin-bottom: -7px; border: 1px solid var(--border-strong); border-radius: 29px; background: var(--bg-raised); box-shadow: var(--shadow-pop); }
+.chatbox--tall { height: calc(100vh - 122px); max-height: none; }
+.chatbox--open .askbar { flex: none; margin: 0 6px 6px; background: var(--bg-field); box-shadow: none; }
+.chat__head { display: flex; align-items: center; gap: 4px; flex: none; height: 48px; padding: 4px 12px 0 24px; }
+.chat__head h2 { color: var(--fg-muted); font-size: var(--text-sm); font-weight: 500; }
+.chat__body { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; animation: fade 160ms var(--ease); }
+.chat__log { display: flex; flex: 1; flex-direction: column; gap: 20px; min-height: 0; padding: 12px 24px 24px; overflow-y: auto; overscroll-behavior: contain; outline: 0; -webkit-mask: linear-gradient(transparent, #000 12px calc(100% - 24px), transparent); mask: linear-gradient(transparent, #000 12px calc(100% - 24px), transparent); }
+.chat__log > * { flex: none; }
+.chat__down { position: absolute; bottom: 10px; left: 50%; display: grid; place-items: center; width: 32px; height: 32px; margin-left: -16px; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--bg-raised); color: var(--fg-strong); box-shadow: var(--shadow-pop); animation: fade 160ms var(--ease); }
+.chat__down:hover { background: var(--bg-group); }
+.chat__q { align-self: flex-end; max-width: 80%; padding: 6px 12px; border-radius: 16px 16px 4px 16px; background: var(--bg-selected); color: var(--fg-strong); white-space: pre-wrap; user-select: text; }
+.chat__a { display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 22px; user-select: text; }
+.chat__a :is(ul, ol) { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-left: 20px; }
+.chat__a ul { list-style: disc; }
+.chat__a ol { list-style: decimal; }
+.chat__a li::marker { color: var(--fg-muted); }
+.chat__a .chat__sub { margin-left: 18px; }
+.chat__a strong { color: var(--fg-strong); font-weight: 600; }
 .chat__a[aria-busy="true"] { color: var(--fg-muted); }
 .chat__error { color: var(--danger); }
 .chat__suggest { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.chat__suggest .btn { box-shadow: 0 4px 12px #0000001f; }
-.chat__actions { display: flex; gap: 16px; margin-top: 8px; font-size: var(--text-xs); }
-.cite { display: inline-block; margin: 0 3px; padding: 0 5px; border-radius: 4px; background: var(--accent-soft); color: var(--accent-fg); font-size: 11px; line-height: 18px; vertical-align: 1px; }
+.chat__suggest .btn, .starters .btn { background: var(--bg-raised); color: var(--fg-strong); }
+.chat__actions { display: flex; align-items: center; gap: 4px; margin-left: -8px; color: var(--fg-muted); font-size: var(--text-xs); line-height: 24px; }
+.chat__actions > * { padding: 0 8px; border-radius: var(--r-sm); }
+.chat__actions button:hover { background: var(--bg-hover); color: var(--fg-strong); }
+.cite { display: inline-block; margin: 0 3px; padding: 0 5px; border-radius: 4px; background: var(--accent-soft); color: var(--accent-fg); font-size: 11px; line-height: 18px; vertical-align: middle; }
 .cite:hover { background: var(--accent); color: var(--on-accent); }
-.slashmenu--chat { position: static; margin-bottom: 8px; }
+.slashmenu--chat { inset: auto 0 calc(100% + 8px); max-height: 40vh; }
+.chatbox--open .slashmenu--chat { inset: auto 6px 58px; }
+
+/* Ask about all meetings: floats over Home, or has a page to itself */
+.dock { position: absolute; z-index: 2; inset: auto 0 16px; padding: 0 24px; pointer-events: none; }
+.starters { transition: opacity 160ms var(--ease), visibility 160ms; }
+/* At rest it's only the box; the rest comes with focus. */
+.dock:not(:focus-within) .starters { opacity: 0; visibility: hidden; }
+.talk { display: flex; flex-direction: column; gap: 16px; }
+.starters { display: flex; gap: 6px; margin-bottom: 8px; }
+.starters .btn { min-width: 0; }
+.starters .btn > span { overflow: hidden; text-overflow: ellipsis; }
+.starters .btn:last-child { flex: none; }
+.cite--note { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chatpage { min-height: 100%; padding: 32px 16px; }
+.chatfoot { position: relative; flex: none; padding: 0 24px 20px; }
 
 /* ⌘K */
 .cmdk-back { position: fixed; inset: 0; z-index: 20; display: flex; justify-content: center; align-items: flex-start; padding: 13vh 24px 24px; background: #00000040; animation: fade var(--fast) var(--ease); }

@@ -50,6 +50,97 @@ test("sidebar navigates between pages", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("chat bar on Home: answers from all meetings, links to the moment, and has a full view", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  const ask = page.getByRole("textbox", { name: "Ask about your meetings" });
+  // Nothing to ask about yet.
+  await expect(page.getByText("No notes yet")).toBeVisible();
+  await expect(ask).toHaveCount(0);
+
+  await newNote(page);
+  await page.getByRole("textbox", { name: "Note title" }).fill("Acme renewal");
+  await page.getByRole("textbox", { name: "Note title" }).blur();
+  await heard(page);
+  await stop(page);
+  await page.getByRole("button", { name: "Back to Home" }).click();
+
+  // Just the box, until it's in use.
+  const starter = page.getByRole("button", { name: "What do I owe people?" });
+  await expect(ask).toBeVisible();
+  await expect(starter).toBeHidden();
+  await ask.click();
+  await expect(starter).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(starter).toBeHidden();
+
+  await ask.fill("What did they ask about?");
+  await ask.press("Enter");
+  const talk = page.getByRole("log", { name: "Chat about all meetings" });
+  await expect(talk).toContainText("What did they ask about?");
+  await expect(talk).toContainText("asked about pricing");
+  await expect(talk).toContainText("From Acme renewal");
+
+  // The same conversation, with the page to itself.
+  await page.getByRole("button", { name: "Open full chat" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Chat");
+  await expect(talk).toContainText("asked about pricing");
+  await ask.fill("/week");
+  await page.getByRole("option", { name: /weekly-recap/ }).click();
+  await expect(talk.getByText("/weekly-recap", { exact: true })).toBeVisible();
+  await expect(talk.getByRole("button", { name: "Copy" })).toHaveCount(2);
+
+  // A source opens the note at that line of the transcript.
+  await talk.getByRole("button", { name: "Acme renewal" }).first().click();
+  await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue("Acme renewal");
+  await expect(page.locator(".tline--source")).toBeVisible();
+
+  // Still there on the way back, until I start over.
+  await page.getByRole("button", { name: "Back to Home" }).click();
+  await expect(talk).toBeVisible();
+  await page.keyboard.press("Tab");
+  await page.getByRole("button", { name: "New chat" }).click();
+  await expect(talk).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("Home, its chat and the chat page keep the same margins", async ({ page }) => {
+  await page.goto("/?demo");
+  const edges = async (selector: string) => {
+    const b = (await page.locator(selector).first().boundingBox())!;
+    return [Math.round(b.x), Math.round(b.x + b.width)];
+  };
+  for (const width of [1400, 1000]) {
+    await page.setViewportSize({ width, height: 800 });
+    const column = await edges(".days");
+    expect(await edges(".askbar")).toEqual(column);
+    expect((await edges(".hometop h1"))[0]).toBe(column[0]);
+    expect((await edges(".pastnote__title"))[0]).toBe(column[0]);
+
+    const ask = page.getByRole("textbox", { name: "Ask about your meetings" });
+    await ask.fill("What do I owe people?");
+    await ask.press("Enter");
+    await expect(page.getByRole("button", { name: "Copy" })).toBeVisible();
+    expect(await edges(".chatbox")).toEqual(column);
+
+    await page.getByRole("button", { name: "Open full chat" }).click();
+    expect(await edges(".askbar")).toEqual(column);
+    expect(await edges(".talk")).toEqual(column);
+    await page.getByRole("button", { name: "New chat" }).click();
+    await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Home", exact: true }).click();
+  }
+});
+
+test("my notes: what I typed last is kept when the note closes at once", async ({ page }) => {
+  await page.goto("/");
+  await newNote(page);
+  await page.getByRole("textbox", { name: "My notes" }).click();
+  await page.keyboard.type("call Dana back");
+  await page.keyboard.press("ControlOrMeta+n");
+  await expect(page.getByRole("textbox", { name: "My notes" })).toHaveText("");
+  expect(await page.evaluate(() => (window as any).__mockNotes())).toContain("call Dana back");
+});
+
 test("sidebar hides and comes back, and stays as it was left", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main" });
@@ -239,6 +330,9 @@ test("chat: ask during the call, citations open the transcript, history is kept"
   await expect(log.getByText("What did I miss?")).toBeVisible();
   await expect(log.getByText(/pricing is your main question/)).toBeVisible();
 
+  // The next question can be typed meanwhile, and sent once this answer is done.
+  await expect(log.getByRole("button", { name: "Copy" })).toBeVisible();
+
   // A citation jumps to that spot in the transcript.
   await log.getByRole("button", { name: "Show transcript lines 2" }).click();
   await expect(page.locator(".tline--source")).toContainText("pricing is my main question.");
@@ -259,6 +353,41 @@ test("chat: ask during the call, citations open the transcript, history is kept"
   await expect(page.getByRole("button", { name: "Summarize this meeting" })).toHaveCount(0);
   await page.getByRole("textbox", { name: "Ask anything" }).click();
   await expect(page.getByRole("log", { name: "Chat" }).locator(".chat__q")).toHaveCount(2);
+});
+
+test("chat: one panel, whose buttons and box stay put while the answers scroll", async ({ page }) => {
+  await page.goto("/?demo");
+  await page.locator(".pastnote").first().click();
+  const ask = page.getByRole("textbox", { name: "Ask anything" });
+  const log = page.getByRole("log", { name: "Chat" });
+  for (const [i, q] of ["What is blocking us?", "Who owns the test?", "And the launch?"].entries()) {
+    await ask.fill(q);
+    await ask.press("Enter");
+    await expect(log.getByRole("button", { name: "Copy" })).toHaveCount(i + 1);
+  }
+  // Lists and bold are drawn, not shown as marks.
+  await expect(log.locator(".chat__a").last().getByRole("listitem")).toHaveCount(2);
+  await expect(log.locator("strong").last()).toHaveText("Two screens are missing");
+  await expect(log).not.toContainText("**");
+
+  // The newest answer is in view; scrolling up offers a way back down to it.
+  const down = page.getByRole("button", { name: "Go to the latest answer" });
+  const close = page.getByRole("button", { name: "Close chat" });
+  await expect(down).toHaveCount(0);
+  const before = await close.boundingBox();
+  await log.evaluate((el) => (el.scrollTop = 0));
+  await expect(log.getByText("What is blocking us?")).toBeInViewport();
+  await expect(down).toBeVisible();
+  expect(await close.boundingBox()).toEqual(before);
+  await expect(ask).toBeInViewport();
+  await down.click();
+  await expect(down).toHaveCount(0);
+
+  // Escape closes it, and going back to the box opens it again.
+  await ask.press("Escape");
+  await expect(log).toHaveCount(0);
+  await ask.click();
+  await expect(log).toBeVisible();
 });
 
 test("recipes: run with / in chat, add the answer to notes, manage my own", async ({ page }) => {

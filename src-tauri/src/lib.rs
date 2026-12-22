@@ -6,6 +6,7 @@ mod connection;
 mod consent;
 mod detect;
 mod google_sign_in;
+mod library;
 mod overlay;
 mod panel;
 mod recording;
@@ -74,6 +75,7 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::set_note_template,
         commands::get_chat,
         commands::ask_meeting,
+        library::ask_library,
         commands::list_recipes,
         commands::save_recipe,
         commands::delete_recipe,

@@ -7,7 +7,7 @@ import { emit } from "@tauri-apps/api/event";
 import type { LiveEvent } from "../lib/recording";
 import type { Meeting, MeetingSummary, NoteBlock } from "../lib/store";
 import type { EnhanceEvent } from "../lib/notes";
-import type { ChatEvent, ChatMessage } from "../lib/chat";
+import type { ChatEvent, ChatMessage, LibraryAnswer, Place } from "../lib/chat";
 import type { Recipe } from "../lib/recipes";
 import type { ConnectionReport, Settings } from "../lib/settings";
 
@@ -62,6 +62,8 @@ function ask(id: string, question: string, recipe: string | null = null): Promis
   const n = (transcripts[id] ?? []).length;
   const answer = recipe === "action-items"
     ? `- [ ] Me: send the pricing sheet [T${n}]`
+    : location.search === "?demo"
+    ? `Two things came up:\n- **Two screens are missing**, and Luis can't start without them [T2].\n- Search needs a test with real customer data. Maya will set it up this week, and the results decide the launch date [T${n}].\n\nNobody named a new date yet.`
     : n
     ? `They want to look at the renewal [T1] and you said pricing is your main question [T${n}].`
     : "Nothing has been said yet.";
@@ -96,6 +98,7 @@ const send = (e: LiveEvent) => void emit("recording", e);
   send(e);
 };
 (window as any).__mockRecordingId = () => live?.id;
+(window as any).__mockNotes = () => meetings.map((m) => m.raw_notes);
 (window as any).__mockEnhanceEvent = (e: unknown) => void emit("enhance", e);
 (window as any).__mockConsentEvent = (post: unknown) => void emit("consent", post);
 function startScript(id: string) {
@@ -316,7 +319,7 @@ export function install() {
     setTimeout(() => startScript(id), 0);
     live = { id, paused: false, timers: [] };
   }
-  mockIPC((cmd: string, args?: Args) => {
+  mockIPC(async (cmd: string, args?: Args) => {
     const a = args ?? {};
     switch (cmd) {
       case "plugin:app|version":
@@ -403,8 +406,10 @@ export function install() {
               : "Zoom's chat box didn't appear.",
             needs_permission: kind === "permission",
           };
-          consentPosts[a.id] = post;
-          setTimeout(() => void emit("consent", post), 200);
+          setTimeout(() => {
+            consentPosts[a.id] = post;
+            void emit("consent", post);
+          }, 200);
         }
         return null;
       }
@@ -451,6 +456,28 @@ export function install() {
         return enhance(a.id);
       case "get_chat":
         return chats[a.id] ?? [];
+      case "ask_library": {
+        const said = meetings.filter((m) => !m.deleted_at && transcripts[m.id]?.length);
+        if (!said.length) throw "There are no notes to look through yet";
+        const m = said[said.length - 1];
+        const lines = transcripts[m.id];
+        const places: Place[] = lines.map((l) => ({ meeting_id: m.id, title: m.title, span: [l.start_ms, l.start_ms + 300] }));
+        const n = Math.min(6, lines.length);
+        const content = location.search === "?demo"
+          ? `You owe two things:\n- Write up the two missing screens, so Luis can start [T6]\n- Get back to Maya about search with real customer data [T8]`
+          : `${a.recipeCommand ?? "They"} asked about pricing [T${n}].`;
+        void emit("library-chat", { type: "started", run: a.run, places });
+        for (const text of content.match(/.{1,16}/gs) ?? []) {
+          await new Promise((r) => setTimeout(r, 25));
+          void emit("library-chat", { type: "delta", run: a.run, text });
+        }
+        const answer: LibraryAnswer = {
+          content,
+          cites: Object.fromEntries(places.map((p, i) => [String(i + 1), p])),
+          meetings: said.slice(-3).reverse().map((x) => ({ id: x.id, title: x.title })),
+        };
+        return answer;
+      }
       case "ask_meeting":
         return ask(a.id, a.question, a.recipeCommand);
       case "list_recipes":
