@@ -9,6 +9,7 @@ mod google_sign_in;
 mod overlay;
 mod panel;
 mod recording;
+mod recordings;
 mod reminder;
 mod secrets;
 mod settings;
@@ -58,6 +59,8 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::stop_recording,
         commands::discard_recording,
         commands::recording_status,
+        recordings::list_recordings,
+        recordings::reveal_recording,
         commands::enhance_notes,
         commands::save_enhanced_notes,
         commands::list_templates,
@@ -90,6 +93,16 @@ pub fn run() {
                     Store::open(dir.join("porridge.db")).map_err(|e| e.to_string())
                 });
             app.manage(commands::Db::new(store));
+            let recordings = app.path().app_data_dir().ok().map(|d| d.join("recordings"));
+            if let Some(root) = &recordings {
+                // Takes cut off by a quit or crash: listed now, before anything
+                // can record, and finished in the background.
+                let left = recordings::left_over(root);
+                if !left.is_empty() {
+                    std::thread::spawn(move || recordings::finish_all(&left));
+                }
+            }
+            app.manage(recordings::Recordings(recordings));
             app.manage(secret_store());
             app.manage(calendar_secret_store());
             app.manage(calendar::Calendar::default());

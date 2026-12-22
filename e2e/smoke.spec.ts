@@ -403,7 +403,7 @@ test("settings: toggles and model changes persist across visits", async ({ page 
   const nav = page.getByRole("navigation", { name: "Main" });
   await nav.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("switch", { name: /Stop transcribing by itself/ }).uncheck({ force: true });
-  const keep = page.getByRole("switch", { name: /Keep recordings/ });
+  const keep = page.getByRole("switch", { name: /Save meeting audio/ });
   await expect(keep).not.toBeChecked();
   await keep.check({ force: true });
   const chat = page.getByLabel("Chat", { exact: true });
@@ -415,7 +415,7 @@ test("settings: toggles and model changes persist across visits", async ({ page 
   await nav.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByLabel("Chat", { exact: true })).toHaveValue("openai/gpt-6.2-sol");
   await expect(page.getByRole("switch", { name: /Stop transcribing by itself/ })).not.toBeChecked();
-  await expect(page.getByRole("switch", { name: /Keep recordings/ })).toBeChecked();
+  await expect(page.getByRole("switch", { name: /Save meeting audio/ })).toBeChecked();
 });
 
 test("detection: the Meeting detected popup takes notes or dismisses", async ({ page }) => {
@@ -541,6 +541,52 @@ test("overlay: can be turned off in Settings", async ({ page }) => {
   await nav.getByRole("button", { name: "Home" }).click();
   await nav.getByRole("button", { name: "Settings" }).click();
   await expect(toggle).not.toBeChecked();
+});
+
+test("audio: not saved by default; with the switch on, each recording adds a playable part", async ({ page }) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const audio = page.getByRole("region", { name: "Meeting audio" });
+
+  await page.getByRole("button", { name: "New note" }).click();
+  await page.getByRole("textbox", { name: "Note title" }).fill("Default: no audio");
+  await page.getByRole("textbox", { name: "Note title" }).blur();
+  await heard(page);
+  await stop(page);
+  await expect(page.getByLabel("Enhanced notes")).toContainText("Reviewed the renewal");
+  await transcriptView(page);
+  await page.waitForTimeout(300);
+  await expect(audio).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Back to Home" }).click();
+  await nav.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("switch", { name: /Save meeting audio/ }).check({ force: true });
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await nav.getByRole("button", { name: "Home", exact: true }).click();
+
+  await page.getByRole("button", { name: "New note" }).click();
+  await heard(page);
+  await stop(page);
+  await expect(page.getByLabel("Enhanced notes")).toContainText("Reviewed the renewal");
+  await transcriptView(page);
+  await expect(audio.locator("audio")).toHaveCount(1);
+  await expect(audio.getByText("Part 1")).toHaveCount(0);
+  // The player can load what was saved.
+  await expect
+    .poll(() => audio.locator("audio").evaluate((a: HTMLAudioElement) => a.readyState))
+    .toBeGreaterThanOrEqual(1);
+  await expect.poll(() => audio.locator("audio").evaluate((a: HTMLAudioElement) => a.duration)).toBeCloseTo(1, 1);
+
+  await page.getByRole("button", { name: "Resume" }).click();
+  await expect(page.getByRole("group", { name: "Transcribing" })).toBeVisible();
+  await stop(page);
+  await expect(page.getByLabel("Enhanced notes")).toHaveAttribute("aria-busy", "false");
+  await transcriptView(page);
+  await expect(audio.locator("audio")).toHaveCount(2);
+  await expect(audio.getByText("Part 2")).toBeVisible();
+
+  await audio.getByRole("button", { name: "Show in Finder" }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__revealed?.length ?? 0)).toBe(1);
 });
 
 test("calendar: connect in Settings, start the next meeting's note from Home", async ({ page }) => {

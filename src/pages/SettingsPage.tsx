@@ -119,7 +119,7 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
           </select>
         </Field>
         <Toggle
-          label="Keep recordings after transcription"
+          label="Save meeting audio on this Mac"
           checked={s.transcription.keep_recordings}
           onChange={(v) => update((d) => (d.transcription.keep_recordings = v))}
         />

@@ -42,6 +42,15 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). U
 - [ ] Stop, Open note and close work in the opened overlay. After Stop it closes.
 - [ ] Settings › Transcription › "Hide Porridge and show a small overlay while recording" turns it off, also during a recording. With it off, starting a note leaves the window open.
 
+**Saved audio** (Settings › Save meeting audio on this Mac)
+- [ ] Off: record and stop; nothing appears in `~/Library/Application Support/dev.porridge.app/recordings/`.
+- [ ] On: record a synthetic `say` script, pause for ~10 s in the middle, stop. Within a few seconds the note shows a player; `recordings/<note id>/take-0.m4a` exists, plays, and is about the transcript's length minus the pause (`afinfo` shows 2 ch, 16000 Hz, aac). Left is Me, right is Them.
+- [ ] Seek in the player (WebKit needs range requests for this).
+- [ ] Resume the note and stop again: a second part (`take-<offset>.m4a`) appears.
+- [ ] Show in Finder selects the file.
+- [ ] Move the note to the trash: the folder stays. Empty the trash: the folder is gone.
+- [ ] Quit the app mid-recording, relaunch: the take is finished into an `.m4a` on launch.
+
 **Live note**
 - [ ] New note starts transcribing by itself. While live, only the bars and stop button are in the header.
 - [ ] Transcript swaps with the notes, follows new lines, and stays put when scrolled up.

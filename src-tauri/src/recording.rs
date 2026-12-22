@@ -81,6 +81,9 @@ pub type Saver = Arc<dyn Fn(&TranscriptSegment) + Send + Sync>;
 /// Called once if the session ends on its own (provider gave up, capture
 /// died), so the owner can tear it down as if the user pressed Stop.
 pub type OnFailed = Arc<dyn Fn() + Send + Sync>;
+/// Gets every chunk exactly as it's sent to transcription (paused audio
+/// isn't), to save the audio. Dropped when the session stops.
+pub type Tap = Arc<dyn Fn(Channel, &[i16]) + Send + Sync>;
 
 /// One audio channel: its chunks, plus whatever must stay alive while they
 /// flow (the capture handle; dropping it stops the capture).
@@ -124,6 +127,7 @@ impl Session {
         save: Saver,
         sink: Sink,
         on_failed: OnFailed,
+        tap: Option<Tap>,
     ) -> Result<Self, String> {
         let failed_once = Arc::new(AtomicBool::new(false));
         let on_failed: OnFailed = Arc::new(move || {
@@ -157,6 +161,7 @@ impl Session {
                 started,
                 sink.clone(),
                 on_failed.clone(),
+                tap.clone(),
             )));
             readers.push(tokio::spawn(read(
                 meeting_id,
@@ -261,6 +266,7 @@ async fn pump(
     started: Instant,
     sink: Sink,
     on_failed: OnFailed,
+    tap: Option<Tap>,
 ) {
     loop {
         let chunk = tokio::select! {
@@ -293,7 +299,11 @@ async fn pump(
         });
         // While paused nothing is sent; the provider keeps the connection
         // alive on its own.
-        if !paused.load(Ordering::Relaxed) && audio.send(chunk).await.is_err() {
+        let live = !paused.load(Ordering::Relaxed);
+        if live && let Some(tap) = &tap {
+            tap(source.channel, &chunk);
+        }
+        if live && audio.send(chunk).await.is_err() {
             sink(LiveEvent::Error {
                 message: "Transcription stopped unexpectedly".into(),
             });
@@ -453,6 +463,10 @@ mod tests {
     }
 
     async fn harness_at(provider: FakeProvider, offset_ms: u64) -> Harness {
+        harness_with(provider, offset_ms, None).await
+    }
+
+    async fn harness_with(provider: FakeProvider, offset_ms: u64, tap: Option<Tap>) -> Harness {
         let failed: Arc<Mutex<u32>> = Arc::default();
         let fl = failed.clone();
         let events: Arc<Mutex<Vec<LiveEvent>>> = Arc::default();
@@ -480,6 +494,7 @@ mod tests {
             Arc::new(move |s| sv.lock().unwrap().push(s.clone())),
             Arc::new(move |e| ev.lock().unwrap().push(e)),
             Arc::new(move || *fl.lock().unwrap() += 1),
+            tap,
         )
         .await
         .unwrap();
@@ -646,5 +661,44 @@ mod tests {
         assert_eq!(level(f32::NEG_INFINITY), 0.0);
         assert_eq!(level(0.0), 1.0);
         assert!((level(-30.0) - 0.5).abs() < 1e-6);
+    }
+
+    #[tokio::test]
+    async fn the_tap_gets_exactly_what_is_transcribed_and_is_dropped_on_stop() {
+        struct Taps(Arc<Mutex<Vec<(Channel, i16)>>>);
+        let got: Arc<Mutex<Vec<(Channel, i16)>>> = Arc::default();
+        let taps = Arc::new(Taps(got.clone()));
+        let weak = Arc::downgrade(&taps);
+        let tap: Tap = Arc::new(move |c, s| taps.0.lock().unwrap().push((c, s[0])));
+        let h = harness_with(
+            FakeProvider {
+                mic_text: "me",
+                system_text: "them",
+            },
+            0,
+            Some(tap),
+        )
+        .await;
+        h.mic.send(vec![1; 1_600]).await.unwrap();
+        settle().await;
+        h.session.set_paused(true);
+        settle().await;
+        h.mic.send(vec![2; 1_600]).await.unwrap(); // paused: not sent, not saved
+        settle().await;
+        h.session.set_paused(false);
+        settle().await;
+        h.mic.send(vec![3; 1_600]).await.unwrap();
+        h.system.send(vec![4; 1_600]).await.unwrap();
+        settle().await;
+        h.session.stop().await;
+
+        let mut got = got.lock().unwrap().clone();
+        got.sort_by_key(|(_, v)| *v);
+        assert_eq!(
+            got,
+            [(Channel::Mic, 1), (Channel::Mic, 3), (Channel::System, 4)]
+        );
+        assert_eq!(h.saved.lock().unwrap().len(), 3, "same chunks transcribed");
+        assert!(weak.upgrade().is_none(), "tap dropped, so files get closed");
     }
 }

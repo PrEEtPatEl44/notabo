@@ -5,6 +5,7 @@ import { notes as notesApi, onEnhance, stripTags } from "../lib/notes";
 import { MeetingChat } from "../components/MeetingChat";
 import { ConsentNotice } from "../components/ConsentNotice";
 import { Bars } from "../components/Bars";
+import { NoteAudio } from "../components/NoteAudio";
 import { Transcript, type Line, type Span } from "../components/Transcript";
 import {
   CheckIcon,
@@ -351,7 +352,10 @@ export function NotePage({ meetingId, startNow = false }: { meetingId: string; s
       )}
 
       {view === "transcript" ? (
-        <TranscriptView lines={lines} interim={interim} live={live} highlight={highlight} />
+        <>
+          {!live && <NoteAudio meetingId={meetingId} />}
+          <TranscriptView lines={lines} interim={interim} live={live} highlight={highlight} />
+        </>
       ) : view === "enhanced" && hasEnhanced ? (
         <div className="enhanced" aria-label="Enhanced notes" aria-busy={writing !== null}>
           {writing !== null ? (

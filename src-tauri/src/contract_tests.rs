@@ -23,6 +23,7 @@ const WRAPPERS: &[&str] = &[
     include_str!("../../src/lib/recipes.ts"),
     include_str!("../../src/lib/detect.ts"),
     include_str!("../../src/lib/overlay.ts"),
+    include_str!("../../src/lib/recordings.ts"),
     include_str!("../../src/lib/calendar.ts"),
 ];
 
@@ -63,6 +64,9 @@ fn app() -> (tauri::App<MockRuntime>, WebviewWindow<MockRuntime>) {
         .manage(super::commands::Recorder::default())
         .manage(super::detect::Detected::default())
         .manage(super::detect::Ending::default())
+        .manage(super::recordings::Recordings(Some(
+            std::env::temp_dir().join("porridge-contract-recordings"),
+        )))
         .manage(super::consent::Posts::default())
         .manage(super::overlay::Overlay::default())
         .build(mock_context(noop_assets()))
@@ -140,6 +144,7 @@ fn store_ts_matches_the_rust_commands() {
             "pause_recording" | "stop_recording" | "discard_recording" | "open_recording_note" => {
                 Some("Nothing is recording")
             }
+            "reveal_recording" => Some("no saved audio"),
             _ => None,
         } {
             let body = Value::Object(args.iter().map(|a| (a.clone(), sample(a))).collect());
