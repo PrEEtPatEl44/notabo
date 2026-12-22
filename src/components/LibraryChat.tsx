@@ -81,6 +81,7 @@ export function AskAll({ chat, onAsk, autoFocus }: { chat: LibraryChat; onAsk?: 
   const [question, setQuestion] = useState("");
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [active, setActive] = useState(0);
+  const [focused, setFocused] = useState(false);
   const [next, setNext] = useState<{ title: string; people: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const busy = chat.answer !== null;
@@ -136,17 +137,18 @@ export function AskAll({ chat, onAsk, autoFocus }: { chat: LibraryChat; onAsk?: 
           ))}
         </ul>
       )}
-      <div className="starters">
+      {/* Clicking one must not take focus from the box: Home hides these without it. */}
+      <div className="starters" onMouseDown={(e) => e.preventDefault()}>
         {chat.turns.length === 0 &&
           starters.map(([name, q]) => (
-            <button key={name} className="btn" title={name} onClick={() => ask(q)}>
+            <button key={name} className="starter" title={name} onClick={() => ask(q)}>
               <span>{name}</span>
             </button>
           ))}
         <span className="spacer" />
         {chat.turns.length === 0 && recipes.length > 0 && (
           <button
-            className="btn"
+            className="starter"
             onClick={() => {
               setQuestion(question === "/" ? "" : "/");
               setActive(0);
@@ -169,7 +171,9 @@ export function AskAll({ chat, onAsk, autoFocus }: { chat: LibraryChat; onAsk?: 
           ref={inputRef}
           autoFocus={autoFocus}
           aria-label="Ask about your meetings"
-          placeholder={chat.turns.length ? "Ask a follow-up" : "Ask about your meetings, or type / for recipes"}
+          placeholder={chat.turns.length ? "Ask a follow-up" : focused ? "Ask about your meetings, or / for recipes" : "Ask about your meetings"}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           value={question}
           onChange={(e) => {
             setQuestion(e.target.value);

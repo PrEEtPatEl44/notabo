@@ -104,7 +104,7 @@ kbd { padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 4px
 .hometop, .home { width: 100%; max-width: 820px; margin: 0 auto; }
 .hometop { display: flex; align-items: center; gap: 8px; flex: none; padding: 32px 24px 16px; }
 .hometop h1 { flex: 1; color: var(--fg-strong); font-size: 28px; line-height: 36px; font-weight: 600; letter-spacing: -0.01em; }
-.home { padding: 4px 16px 184px; }
+.home { padding: 4px 16px 120px; }
 .btn--lg { height: 34px; padding: 0 14px; font-size: var(--text-sm); }
 .recnow { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; padding: 10px 10px 10px 16px; border-radius: var(--r-lg); background: color-mix(in srgb, var(--rec) 12%, var(--bg-panel)); }
 .recnow__when { color: var(--rec); font-weight: 600; }
@@ -275,18 +275,25 @@ kbd { padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 4px
 
 /* Ask about all meetings: floats over Home, or has a page to itself */
 .dock { position: absolute; z-index: 2; inset: auto 0 16px; padding: 0 16px; pointer-events: none; }
-.dock::before { content: ""; position: absolute; inset: -28px 0 -16px; background: linear-gradient(transparent, var(--bg-panel) 45%); }
+.dock::before { content: ""; position: absolute; inset: auto 0 -16px; height: 104px; background: linear-gradient(transparent, var(--bg-panel) 60%); }
 .dock__in { position: relative; display: flex; flex-direction: column; max-width: 800px; max-height: calc(100vh - 120px); margin: 0 auto; padding: 12px; border: 1px solid var(--border-strong); border-radius: 24px; background: var(--bg-dock); box-shadow: var(--shadow-pop); pointer-events: auto; }
+/* At rest only the box shows; the frame and what's in it come with focus or an open chat. */
+.dock__in { transition: background-color 160ms var(--ease), border-color 160ms var(--ease), box-shadow 160ms var(--ease); }
+.dock__in > * { transition: opacity 160ms var(--ease), visibility 160ms; }
+.dock__in:not(:focus-within, :has(.talk)) { border-color: transparent; background: none; box-shadow: none; pointer-events: none; }
+.dock__in:not(:focus-within, :has(.talk)) > :not(.askall) { opacity: 0; visibility: hidden; }
+.dock__in:not(:focus-within, :has(.talk)) > .askall { background: var(--bg-raised); pointer-events: auto; }
 .dock__head { display: flex; align-items: center; gap: 4px; flex: none; padding: 0 0 4px 12px; }
 .dock__back { align-self: flex-start; padding: 0 12px 8px; }
 .dock .talk { max-height: 46vh; padding: 4px 12px 16px; overflow-y: auto; }
 .talk { display: flex; flex-direction: column; gap: 16px; }
 .talk .chat__a { font-size: 14px; }
 .starters { display: flex; gap: 6px; flex: none; margin-bottom: 10px; }
-.starters:not(:has(.btn)) { display: none; }
-.starters .btn { min-width: 0; }
-.starters .btn > span { overflow: hidden; text-overflow: ellipsis; }
-.starters .btn:last-child { flex: none; }
+.starters:not(:has(.starter)) { display: none; }
+.starter { display: flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 10px; border-radius: var(--r-pill); color: var(--fg-muted); white-space: nowrap; transition: background-color 120ms var(--ease), color 120ms var(--ease); }
+.starter:hover { background: var(--bg-hover); color: var(--fg-strong); }
+.starter > span { overflow: hidden; text-overflow: ellipsis; }
+.starter:last-child { flex: none; }
 .askall { display: flex; align-items: center; flex: none; height: 48px; padding: 0 9px 0 20px; border: 1px solid var(--border-strong); border-radius: var(--r-pill); background: var(--bg-panel); }
 .askall input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--fg-strong); font-size: var(--text-md); }
 .slashmenu--all { position: static; margin-bottom: 8px; box-shadow: none; background: none; }

@@ -65,6 +65,15 @@ test("chat bar on Home: answers from all meetings, links to the moment, and has 
   await stop(page);
   await page.getByRole("button", { name: "Back to Home" }).click();
 
+  // Just the box, until it's in use.
+  const starter = page.getByRole("button", { name: "What do I owe people?" });
+  await expect(ask).toBeVisible();
+  await expect(starter).toBeHidden();
+  await ask.click();
+  await expect(starter).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(starter).toBeHidden();
+
   await ask.fill("What did they ask about?");
   await ask.press("Enter");
   const talk = page.getByRole("log", { name: "Chat about all meetings" });
