@@ -1,4 +1,4 @@
-# Porridge
+# Notabo
 
 A private, Granola-style AI meeting notepad for macOS. Rust core, Tauri v2 shell, React UI.
 
@@ -23,16 +23,16 @@ recipes, and expose everything to agents like Claude through MCP.
 | People | Participant names from Zoom / Meet, matched to speakers; people and company pages |
 | Customer calls | Auto-detects external sales / customer calls and applies the sales template |
 | MCP | Local MCP server so Claude and other agents can read your meetings |
-| Backend | Self-hostable `porridge-server` (Docker or AWS Lambda) holds the provider keys; see `docs/SELF-HOSTING.md` |
+| Backend | Self-hostable `notabo-server` (Docker or AWS Lambda) holds the provider keys; see `docs/SELF-HOSTING.md` |
 | Enterprise | SSO (OIDC, later SAML) on the server |
 
 ## Layout
 
 ```
 crates/
-  porridge-core    domain types
-  porridge-store   SQLite + FTS5 store
-  porridge-stt     speech-to-text provider trait + providers
+  notabo-core    domain types
+  notabo-store   SQLite + FTS5 store
+  notabo-stt     speech-to-text provider trait + providers
 src-tauri/         Tauri v2 app shell (Rust)
 src/               React + TypeScript UI
 docs/              architecture, testing, self-hosting, MCP, backlog
@@ -45,7 +45,7 @@ More crates (audio, detect, llm, mcp) are added by their stories. See
 
 ```sh
 pnpm install
-cargo test --workspace --exclude porridge   # core crates, fast
+cargo test --workspace --exclude notabo   # core crates, fast
 pnpm tauri dev                              # full app; first build takes several minutes
 ```
 

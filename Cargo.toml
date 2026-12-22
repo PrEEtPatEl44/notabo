@@ -9,13 +9,13 @@ license = "UNLICENSED"
 publish = false
 
 [workspace.dependencies]
-porridge-audio = { path = "crates/porridge-audio" }
-porridge-detect = { path = "crates/porridge-detect" }
-porridge-ax = { path = "crates/porridge-ax" }
-porridge-core = { path = "crates/porridge-core" }
-porridge-llm = { path = "crates/porridge-llm" }
-porridge-store = { path = "crates/porridge-store" }
-porridge-stt = { path = "crates/porridge-stt" }
+notabo-audio = { path = "crates/notabo-audio" }
+notabo-detect = { path = "crates/notabo-detect" }
+notabo-ax = { path = "crates/notabo-ax" }
+notabo-core = { path = "crates/notabo-core" }
+notabo-llm = { path = "crates/notabo-llm" }
+notabo-store = { path = "crates/notabo-store" }
+notabo-stt = { path = "crates/notabo-stt" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

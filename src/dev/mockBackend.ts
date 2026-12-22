@@ -17,7 +17,7 @@ const meetings: (Meeting & {
   enhanced?: NoteBlock[] | null;
   enhanced_edited?: boolean;
 })[] = [];
-// Mirrors porridge_core::templates::built_in (names only matter here).
+// Mirrors notabo_core::templates::built_in (names only matter here).
 const BUILT_IN = [
   ["general", "General"], ["one-on-one", "1:1"], ["standup", "Standup"],
   ["customer-call", "Customer / sales call"], ["interview", "Interview"], ["kickoff", "Project kickoff"],
@@ -33,7 +33,7 @@ const labelsOf = (id: string) => [
 
 const chats: Record<string, ChatMessage[]> = {};
 const spansOf = (id: string): [number, number][] => (transcripts[id] ?? []).map((l) => [l.start_ms, l.start_ms + 300]);
-// Mirrors porridge_core::recipes::built_in (commands and scopes matter here).
+// Mirrors notabo_core::recipes::built_in (commands and scopes matter here).
 const BUILT_IN_RECIPES: Recipe[] = [
   ["follow-up-email", "Follow-up email", "single_meeting"],
   ["action-items", "Action items", "single_meeting"],
@@ -202,7 +202,7 @@ let settings: Settings = {
   appearance: "system",
   transcription: { provider: "deepgram", model: "nova-3", language: "multi", keep_recordings: false, show_overlay: true },
   ai: { notes_model: "openai/gpt-6-sol", chat_model: "openai/gpt-6-sol" },
-  consent: { post_in_chat: false, message: "I'm using Porridge to transcribe this meeting and take notes." },
+  consent: { post_in_chat: false, message: "I'm using Notabo to transcribe this meeting and take notes." },
   detection: { detect_meetings: true, zoom: true, meet: true, auto_stop: true, remind: true },
 };
 let deviceToken: string | null = null;
@@ -219,7 +219,7 @@ const summary = (m: (typeof meetings)[number]): MeetingSummary => ({
 function testConnection(): ConnectionReport {
   const no = (message: string) => ({ ok: false, message });
   if (!settings.server_url)
-    return { server: no("No server set. Add your Porridge server URL above."), deepgram: no("Needs a server connection"), openrouter: no("Needs a server connection") };
+    return { server: no("No server set. Add your Notabo server URL above."), deepgram: no("Needs a server connection"), openrouter: no("Needs a server connection") };
   if (!deviceToken)
     return { server: { ok: true, message: "Server reachable. Sign in to use it." }, deepgram: no("Needs sign-in"), openrouter: no("Needs sign-in") };
   return {
@@ -325,7 +325,7 @@ export function install() {
             meeting_id: a.id, app: "Zoom", message: settings.consent.message,
             posted: kind === "posted",
             reason: kind === "posted" ? null : kind === "permission"
-              ? "Porridge needs Accessibility permission to post in the chat."
+              ? "Notabo needs Accessibility permission to post in the chat."
               : "Zoom's chat box didn't appear.",
             needs_permission: kind === "permission",
           };
@@ -498,7 +498,7 @@ export function install() {
           upcoming: calendarAccount ? calendarEvents : [],
         };
       case "connect_calendar":
-        if (!deviceToken) throw "Sign in to your Porridge server first";
+        if (!deviceToken) throw "Sign in to your Notabo server first";
         calendarAccount = "you@example.com";
         void emit("calendar");
         return null;
@@ -519,7 +519,7 @@ export function install() {
       }
       case "sign_in_with_google":
         // The real command opens Google in the browser; here it succeeds at once.
-        if (!settings.server_url) throw "Add your Porridge server URL first";
+        if (!settings.server_url) throw "Add your Notabo server URL first";
         deviceToken = "pss_mock_session";
         signedInEmail = "you@example.com";
         return signedInEmail;

@@ -1,7 +1,7 @@
 # Backlog
 
 Linear is the source of truth: project
-[Porridge — Granola-style notetaker](https://linear.app/preet4/project/porridge-granola-style-notetaker-09f02628225d)
+[Notabo — Granola-style notetaker](https://linear.app/preet4/project/porridge-granola-style-notetaker-09f02628225d)
 (team PRE). Branch names use the Linear key, e.g. `pre-53-design-tokens`.
 
 | Milestone | Stories |

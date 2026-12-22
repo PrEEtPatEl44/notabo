@@ -1,5 +1,5 @@
 //! Where a note's saved audio lives, and its commands. The files themselves
-//! are written and finished by `porridge_audio::archive`; this module picks
+//! are written and finished by `notabo_audio::archive`; this module picks
 //! the folder (`<app data>/recordings/<note id>/`), hooks the writer into a
 //! recording, and deletes the folder when a note is deleted for good.
 //!
@@ -8,8 +8,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use porridge_audio::archive::{self, Side, TakeWriter};
-use porridge_core::{Channel, MeetingId};
+use notabo_audio::archive::{self, Side, TakeWriter};
+use notabo_core::{Channel, MeetingId};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
@@ -150,7 +150,7 @@ pub fn finish_all(takes: &[(PathBuf, u64)]) -> bool {
         match archive::finish_take(dir, *offset) {
             Ok(Some(_)) => saved = true,
             Ok(None) => {}
-            Err(e) => eprintln!("porridge: couldn't finish a recording: {e}"),
+            Err(e) => eprintln!("notabo: couldn't finish a recording: {e}"),
         }
     }
     saved
@@ -163,7 +163,7 @@ pub fn delete(rec: &Recordings, id: MeetingId) {
         && dir.exists()
         && let Err(e) = std::fs::remove_dir_all(&dir)
     {
-        eprintln!("porridge: couldn't delete a note's audio: {e}");
+        eprintln!("notabo: couldn't delete a note's audio: {e}");
     }
 }
 

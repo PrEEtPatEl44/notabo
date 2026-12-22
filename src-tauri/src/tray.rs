@@ -1,21 +1,21 @@
-//! Menu-bar icon shown while a recording is live, so it's clear Porridge is
+//! Menu-bar icon shown while a recording is live, so it's clear Notabo is
 //! still listening after the window is closed.
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Runtime};
 
-const TRAY_ID: &str = "porridge-recording";
+const TRAY_ID: &str = "notabo-recording";
 
-/// Creates the (hidden) icon and its menu: Show Porridge, Stop recording.
+/// Creates the (hidden) icon and its menu: Show Notabo, Stop recording.
 pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, "show", "Show Porridge", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "show", "Show Notabo", true, None::<&str>)?;
     let stop = MenuItem::with_id(app, "stop", "Stop recording", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &stop])?;
     let builder = TrayIconBuilder::with_id(TRAY_ID)
         // One colour: macOS paints it to suit a light or dark menu bar.
         .icon_templated(tauri::include_image!("icons/tray.png"))
-        .tooltip("Porridge is recording")
+        .tooltip("Notabo is recording")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => show_main(app),

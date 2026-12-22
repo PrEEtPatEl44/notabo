@@ -1,4 +1,4 @@
-# Deploy porridge-server to AWS
+# Deploy notabo-server to AWS
 
 What this creates in the `personal` profile's account (us-east-1 by default):
 
@@ -82,7 +82,7 @@ Removing an email also ends that person's current session. Overwriting
 `/porridge/session-secret` signs everyone out.
 
 Static device tokens (tests, headless clients) are optional: put
-`name:hash` entries from `porridge-server new-device-token <name>` in
+`name:hash` entries from `notabo-server new-device-token <name>` in
 `/porridge/device-tokens`.
 
 ## Removing everything

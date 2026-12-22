@@ -1,13 +1,13 @@
 # Third-party notices
 
-Porridge includes code adapted from the projects below. Each keeps its
+Notabo includes code adapted from the projects below. Each keeps its
 original license.
 
 ## anarlog
 
 Source: https://github.com/fastrepl/anarlog
 
-Used in: `crates/porridge-audio/src/system.rs` (Core Audio process tap
+Used in: `crates/notabo-audio/src/system.rs` (Core Audio process tap
 for system audio), adapted from `crates/audio-actual/src/speaker/macos.rs`.
 
 ```

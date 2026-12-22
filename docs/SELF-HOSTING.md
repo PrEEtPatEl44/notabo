@@ -1,6 +1,6 @@
-# Self-hosting porridge-server
+# Self-hosting notabo-server
 
-Porridge's provider keys (Deepgram, OpenRouter) live only on porridge-server.
+Notabo's provider keys (Deepgram, OpenRouter) live only on notabo-server.
 You **sign in with Google** from the app; the server checks your email against
 its allowlist and gives the app a session token (kept in the Keychain). With
 it, the app:
@@ -34,7 +34,7 @@ Signing in only requests the `openid` and `email` scopes, so Google doesn't need
 verify the app. **`PORRIDGE_ALLOWED_EMAILS` is what keeps others out.** Google
 does not enforce the test-user list for these basic scopes: in a test on
 2026-12-18 another Google account got as far as the server, which refused it
-("… isn't allowed to use this Porridge server") without issuing a session.
+("… isn't allowed to use this Notabo server") without issuing a session.
 
 ### Google Calendar (optional)
 
@@ -67,7 +67,7 @@ PORRIDGE_MEET_MARKERS={"tile":"…","own_tile":"…","talking":"…"}
 
 On AWS it's the SSM parameter `/porridge/meet-markers`. Leave out what hasn't
 changed. To find them, join a call from two accounts and run
-`cargo run -p porridge-ax --example meet_watch -- <browser pid>`.
+`cargo run -p notabo-ax --example meet_watch -- <browser pid>`.
 
 ## Run with Docker Compose
 
@@ -109,7 +109,7 @@ Tokens are sent as `Authorization: Bearer …`. A 401 answers
   sessions. To revoke one person, remove their email from
   `PORRIDGE_ALLOWED_EMAILS`; to sign everyone out, change the secret.
 - **Device tokens** (`pdt_…`) are for tests and headless clients. Make one with
-  `porridge-server new-device-token <name>`; the server stores only SHA-256
+  `notabo-server new-device-token <name>`; the server stores only SHA-256
   hashes (`PORRIDGE_DEVICE_TOKENS=name:hash,...`). Remove an entry to revoke it.
 
 Sign-in doesn't cap spending: anyone signed in can use the provider keys.

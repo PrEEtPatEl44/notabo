@@ -37,7 +37,7 @@ dist-ssr
 test-results/
 playwright-report/
 
-# porridge-server / infra
+# notabo-server / infra
 server.env
 .terraform/
 *.tfstate

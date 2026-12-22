@@ -1,4 +1,4 @@
-# Only the Rust workspace is needed to build porridge-server.
+# Only the Rust workspace is needed to build notabo-server.
 .git
 target
 node_modules

@@ -147,7 +147,7 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
           onChange={(v) => update((d) => (d.transcription.keep_recordings = v))}
         />
         <Toggle
-          label="Hide Porridge and show a small overlay while recording"
+          label="Hide Notabo and show a small overlay while recording"
           checked={s.transcription.show_overlay}
           onChange={(v) => update((d) => (d.transcription.show_overlay = v))}
         />
@@ -206,8 +206,8 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
               onChange={(v) => update((d) => (d.detection.meet = v))}
             />
             <p className="settings__hint">
-              To spot a Meet call, Porridge asks your browser whether a meet.google.com call is open. macOS asks
-              once per browser for permission. Porridge only learns yes or no, never your other tabs.
+              To spot a Meet call, Notabo asks your browser whether a meet.google.com call is open. macOS asks
+              once per browser for permission. Notabo only learns yes or no, never your other tabs.
             </p>
           </div>
         )}
@@ -220,7 +220,7 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
 
       <section className="settings__section">
         <h2 className="section-label">About</h2>
-        <p className="muted">Porridge {version && `version ${version}`}</p>
+        <p className="muted">Notabo {version && `version ${version}`}</p>
         <p className="muted settings__hint">
           Your notes and transcripts are stored on this Mac. Provider keys stay on your server; this Mac only holds your
           sign-in, in the Keychain.
@@ -318,12 +318,12 @@ function ServerSection({
     <section className="settings__section">
       <h2 className="section-label">Server</h2>
       <p className="muted settings__hint">
-        Your Porridge server holds the Deepgram and OpenRouter keys. See docs/SELF-HOSTING.md to run one.
+        Your Notabo server holds the Deepgram and OpenRouter keys. See docs/SELF-HOSTING.md to run one.
       </p>
       <Field label="Server URL">
         <TextInput
           value={view.settings.server_url ?? ""}
-          placeholder={view.dev_server_url ?? "https://porridge.example.com"}
+          placeholder={view.dev_server_url ?? "https://notabo.example.com"}
           onCommit={onUrl}
         />
       </Field>
@@ -383,7 +383,7 @@ function CalendarSection({ remind, onRemind }: { remind: boolean; onRemind: (on:
     <section className="settings__section">
       <h2 className="section-label">Calendar</h2>
       <p className="muted settings__hint">
-        Shows your next meetings on Home and names notes after them. Porridge can only read your main calendar, and
+        Shows your next meetings on Home and names notes after them. Notabo can only read your main calendar, and
         your events stay on this Mac.
       </p>
       <div className="settings__row">

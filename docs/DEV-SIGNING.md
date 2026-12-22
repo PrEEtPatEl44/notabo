@@ -1,12 +1,12 @@
 # Signing dev builds (macOS)
 
-Porridge keeps its server sign-in token in the macOS Keychain. macOS ties a
+Notabo keeps its server sign-in token in the macOS Keychain. macOS ties a
 Keychain item's "Always Allow" to the app's code signature, and every rebuild
 of an unsigned (ad-hoc) dev binary looks like a new app, so you'd be asked for
 your login password again and again.
 
 `.cargo/config.toml` runs the app through `scripts/dev-run.sh`, which signs
-the `porridge` binary with a stable local identity named **Porridge Dev**
+the `notabo` binary with a stable local identity named **Porridge Dev**
 before starting it (`pnpm tauri dev` and `cargo run`). Answer the Keychain
 prompt once with **Always Allow** and it stays allowed across rebuilds.
 Without the identity the script does nothing; tests and other binaries are

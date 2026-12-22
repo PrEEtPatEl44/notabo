@@ -1,6 +1,6 @@
 //! Sign in with Google, desktop side (OAuth 2.0 for native apps, RFC 8252).
 //!
-//! 1. Ask the Porridge server which Google client to use (`/v1/auth/config`).
+//! 1. Ask the Notabo server which Google client to use (`/v1/auth/config`).
 //! 2. Listen on a random 127.0.0.1 port and open Google's consent page in the
 //!    system browser with a PKCE challenge (Google refuses embedded webviews).
 //! 3. Google redirects the browser back to the listener with a code.
@@ -121,7 +121,7 @@ pub async fn authorize(
                 .google_client_id
         }
         404 => {
-            return Err("The server is too old for Google sign-in. Update porridge-server.".into());
+            return Err("The server is too old for Google sign-in. Update notabo-server.".into());
         }
         _ => return Err(server_error(resp).await),
     };
@@ -187,7 +187,7 @@ async fn wait_for_code(listener: &TcpListener, state: &str) -> Result<String, St
             respond(
                 &mut stream,
                 400,
-                "This sign-in link doesn't match. Start again from Porridge.",
+                "This sign-in link doesn't match. Start again from Notabo.",
             )
             .await;
             return Err("Sign-in was interrupted (state mismatch). Try again.".into());
@@ -208,7 +208,7 @@ async fn wait_for_code(listener: &TcpListener, state: &str) -> Result<String, St
         respond(
             &mut stream,
             200,
-            "All set. You can close this tab and return to Porridge.",
+            "All set. You can close this tab and return to Notabo.",
         )
         .await;
         return Ok(code.unwrap_or_default());
@@ -241,7 +241,7 @@ async fn respond(stream: &mut TcpStream, status: u16, message: &str) {
         _ => "Bad Request",
     };
     let body = format!(
-        "<!doctype html><meta charset=utf-8><title>Porridge</title>\
+        "<!doctype html><meta charset=utf-8><title>Notabo</title>\
          <body style=\"font:16px system-ui;margin:20vh auto;max-width:28em;text-align:center\">\
          <p>{message}</p></body>"
     );
@@ -261,7 +261,7 @@ mod tests {
     use serde_json::{Value, json};
     use std::sync::{Arc, Mutex};
 
-    /// A stand-in porridge-server: client ID `cid`, and `/v1/auth/google`
+    /// A stand-in notabo-server: client ID `cid`, and `/v1/auth/google`
     /// accepts code `good` when the verifier matches the challenge the
     /// "browser" saw.
     async fn mock_server(seen: Arc<Mutex<Option<Value>>>) -> String {
@@ -285,7 +285,7 @@ mod tests {
                         } else {
                             Err((
                                 StatusCode::FORBIDDEN,
-                                Json(json!({ "error": "x@example.com isn't allowed to use this Porridge server" })),
+                                Json(json!({ "error": "x@example.com isn't allowed to use this Notabo server" })),
                             ))
                         }
                     }
@@ -338,7 +338,7 @@ mod tests {
                     .text()
                     .await
                     .unwrap();
-                assert!(page.contains("Porridge"));
+                assert!(page.contains("Notabo"));
             });
             Ok(())
         }

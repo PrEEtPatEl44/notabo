@@ -40,7 +40,7 @@ export function ConsentNotice({ meetingId }: { meetingId: string }) {
       <span>
         Couldn’t post the transcription message in {post.app} chat. {post.reason}
         {post.needs_permission &&
-          " Allow Porridge in System Settings › Privacy & Security › Accessibility."}
+          " Allow Notabo in System Settings › Privacy & Security › Accessibility."}
       </span>
       <button
         className="btn btn--soft"

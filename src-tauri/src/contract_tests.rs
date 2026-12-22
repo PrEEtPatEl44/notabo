@@ -4,7 +4,7 @@
 //! store). A renamed command or argument on either side fails here instead of
 //! only in the built app.
 
-use porridge_store::Store;
+use notabo_store::Store;
 use serde_json::{Value, json};
 use tauri::ipc::{CallbackFn, InvokeBody};
 use tauri::test::{
@@ -66,7 +66,7 @@ fn app() -> (tauri::App<MockRuntime>, WebviewWindow<MockRuntime>) {
         .manage(super::detect::Detected::default())
         .manage(super::detect::Ending::default())
         .manage(super::recordings::Recordings(Some(
-            std::env::temp_dir().join("porridge-contract-recordings"),
+            std::env::temp_dir().join("notabo-contract-recordings"),
         )))
         .manage(super::consent::Posts::default())
         .manage(super::overlay::Overlay::default())

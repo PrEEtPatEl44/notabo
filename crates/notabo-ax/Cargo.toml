@@ -1,0 +1,16 @@
+[package]
+name = "notabo-ax"
+description = "Posts the consent message in a meeting's chat, and reads who's talking, through macOS Accessibility"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+cidre = { version = "0.30.1", default-features = false, features = ["ax", "macos_14_2"] }
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -1,5 +1,5 @@
 //! Who's talking, as Google Meet shows it: puts names on the other people's
-//! lines. The call's page is read through Accessibility (`porridge-ax`) a few
+//! lines. The call's page is read through Accessibility (`notabo-ax`) a few
 //! times a second. When Meet doesn't show who it is (its tab isn't in front,
 //! or its page changed), a line keeps the voice number it came with.
 
@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use porridge_ax::meet::Markers;
+use notabo_ax::meet::Markers;
 
 /// Meet marks a tile a moment after the person starts talking.
 const LAG_MS: i64 = 300;
@@ -52,7 +52,7 @@ impl Talking {
     }
 
     fn now(&self) -> u64 {
-        self.sent_samples.load(Ordering::Relaxed) * 1_000 / u64::from(porridge_audio::SAMPLE_RATE)
+        self.sent_samples.load(Ordering::Relaxed) * 1_000 / u64::from(notabo_audio::SAMPLE_RATE)
     }
 
     /// These people are talking now (none: nobody else, or Meet can't be seen).
@@ -151,7 +151,7 @@ const SEARCH_EVERY: Duration = Duration::from_secs(5);
 /// (until the recording stops). Does nothing without Accessibility permission.
 #[cfg(target_os = "macos")]
 pub fn watch(talking: &Arc<Talking>, markers: Markers) {
-    use porridge_ax::{
+    use notabo_ax::{
         macos::{AxNode, WholePages},
         meet,
     };
@@ -162,7 +162,7 @@ pub fn watch(talking: &Arc<Talking>, markers: Markers) {
         let mut tiles = Vec::new();
         let mut read: Option<Instant> = None;
         while let Some(t) = talking.upgrade() {
-            if browser.is_none() && porridge_ax::macos::trusted() {
+            if browser.is_none() && notabo_ax::macos::trusted() {
                 browser = browsers_in_a_call().into_iter().find_map(|pid| {
                     let app = AxNode::app(pid, 1.5);
                     meet::in_front(&app).then(|| (WholePages::of(&app), app))
@@ -197,7 +197,7 @@ pub fn watch(talking: &Arc<Talking>, markers: Markers) {
         }
     };
     let _ = std::thread::Builder::new()
-        .name("porridge-talking".into())
+        .name("notabo-talking".into())
         .spawn(work);
 }
 
@@ -205,12 +205,12 @@ pub fn watch(talking: &Arc<Talking>, markers: Markers) {
 /// browser's pages makes it do extra work.
 #[cfg(target_os = "macos")]
 fn browsers_in_a_call() -> Vec<i32> {
-    let users = porridge_detect::mic_users().unwrap_or_default();
-    porridge_detect::sources(&users, std::process::id() as i32)
+    let users = notabo_detect::mic_users().unwrap_or_default();
+    notabo_detect::sources(&users, std::process::id() as i32)
         .into_iter()
         .filter_map(|s| match s {
-            porridge_detect::Source::Browser(b) => crate::consent::browser_pid(b),
-            porridge_detect::Source::Zoom => None,
+            notabo_detect::Source::Browser(b) => crate::consent::browser_pid(b),
+            notabo_detect::Source::Zoom => None,
         })
         .collect()
 }

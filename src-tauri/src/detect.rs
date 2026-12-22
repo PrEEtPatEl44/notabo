@@ -1,4 +1,4 @@
-//! Notices Zoom and Google Meet calls (porridge-detect) and offers to take
+//! Notices Zoom and Google Meet calls (notabo-detect) and offers to take
 //! notes in a small always-on-top window. Needs no
 //! notification permission. Each call prompts once; dismissing lasts until
 //! the app lets go of the mic.
@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use porridge_detect::Source;
+use notabo_detect::Source;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
@@ -70,7 +70,7 @@ enum DetectEvent {
 
 pub fn spawn<R: Runtime>(app: AppHandle<R>) {
     std::thread::Builder::new()
-        .name("porridge-detect".into())
+        .name("notabo-detect".into())
         .spawn(move || watch(app))
         .ok();
 }
@@ -80,22 +80,22 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
     let own = std::process::id() as i32;
     let mut brain = Brain::default();
     let launched = Instant::now();
-    let mut asleep = porridge_detect::time_asleep();
+    let mut asleep = notabo_detect::time_asleep();
     loop {
         std::thread::sleep(POLL);
-        let now_asleep = porridge_detect::time_asleep();
+        let now_asleep = notabo_detect::time_asleep();
         let slept = brain::slept(asleep, now_asleep);
         asleep = now_asleep;
         let settings = app
             .state::<Db>()
             .run(|s| Ok(Settings::load(s).unwrap_or_default()))
             .unwrap_or_default();
-        let users = porridge_detect::mic_users().unwrap_or_default();
-        let mut present: HashSet<Source> = porridge_detect::sources(&users, own);
+        let users = notabo_detect::mic_users().unwrap_or_default();
+        let mut present: HashSet<Source> = notabo_detect::sources(&users, own);
         // The consent message is posted in this process's windows.
         let zoom_pid = users
             .iter()
-            .find(|u| u.pid != own && porridge_detect::classify(u) == Some(Source::Zoom))
+            .find(|u| u.pid != own && notabo_detect::classify(u) == Some(Source::Zoom))
             .map(|u| u.pid);
         if cfg!(debug_assertions) {
             let var = std::env::var("PORRIDGE_FAKE_CALL").ok();
@@ -126,7 +126,7 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
             // the next seconds meanwhile.
             let app = app.clone();
             std::thread::spawn(move || {
-                let label = brain::label(s, porridge_detect::meet::has_meet_call);
+                let label = brain::label(s, notabo_detect::meet::has_meet_call);
                 // Already taking notes: nothing to offer.
                 if app.state::<Recorder>().active.load(Ordering::Relaxed) {
                     return;

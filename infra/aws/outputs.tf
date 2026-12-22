@@ -1,5 +1,5 @@
 output "server_url" {
-  description = "Set this as the Porridge server URL in the app."
+  description = "Set this as the Notabo server URL in the app."
   value       = trimsuffix(aws_lambda_function_url.server.function_url, "/")
 }
 

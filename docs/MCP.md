@@ -1,14 +1,14 @@
-# Porridge as an MCP server
+# Notabo as an MCP server
 
-`porridge-mcp` lets Claude (and any other MCP client) search and read your
-Porridge meetings. It runs on your Mac over stdio and reads the app's local
+`notabo-mcp` lets Claude (and any other MCP client) search and read your
+Notabo meetings. It runs on your Mac over stdio and reads the app's local
 database **read-only**. Nothing leaves your machine except what the agent you
 connect it to sends to its own model.
 
 ## Install
 
 ```sh
-cargo install --path crates/porridge-mcp   # puts porridge-mcp in ~/.cargo/bin
+cargo install --path crates/notabo-mcp   # puts notabo-mcp in ~/.cargo/bin
 ```
 
 Reinstall it whenever you update the app: it reads the app's database
@@ -19,13 +19,13 @@ directly, so it has to understand the same database version.
 Claude Code:
 
 ```sh
-claude mcp add porridge -- ~/.cargo/bin/porridge-mcp
+claude mcp add notabo -- ~/.cargo/bin/notabo-mcp
 ```
 
 Claude Desktop (`~/Library/Application Support/Claude/claude_desktop_config.json`):
 
 ```json
-{ "mcpServers": { "porridge": { "command": "/Users/<you>/.cargo/bin/porridge-mcp" } } }
+{ "mcpServers": { "notabo": { "command": "/Users/<you>/.cargo/bin/notabo-mcp" } } }
 ```
 
 By default it reads `~/Library/Application Support/dev.porridge.app/porridge.db`
@@ -41,7 +41,7 @@ By default it reads `~/Library/Application Support/dev.porridge.app/porridge.db`
 | `get_meeting_transcript` | One meeting's transcript with timestamps and Me / Them |
 | `list_people` | People from your meetings, with how many meetings each was in |
 
-Every result carries the meeting ID and a `porridge://meeting/<id>` link.
+Every result carries the meeting ID and a `notabo://meeting/<id>` link.
 
 ## How it behaves
 
@@ -54,6 +54,6 @@ Every result carries the meeting ID and a `porridge://meeting/<id>` link.
 ## Try it without your own meetings
 
 ```sh
-cargo run -p porridge-mcp --example seed -- /tmp/demo.db
-claude mcp add porridge-demo -- "$PWD/target/debug/porridge-mcp" --db /tmp/demo.db
+cargo run -p notabo-mcp --example seed -- /tmp/demo.db
+claude mcp add notabo-demo -- "$PWD/target/debug/notabo-mcp" --db /tmp/demo.db
 ```

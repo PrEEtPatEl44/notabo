@@ -6,8 +6,8 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use porridge_core::MeetingId;
-use porridge_detect::Source;
+use notabo_core::MeetingId;
+use notabo_detect::Source;
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -211,7 +211,7 @@ impl AutoStop {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use porridge_detect::Browser;
+    use notabo_detect::Browser;
 
     const ZOOM: Source = Source::Zoom;
 

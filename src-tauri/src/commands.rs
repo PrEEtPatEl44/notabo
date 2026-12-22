@@ -1,11 +1,11 @@
 //! Commands the UI calls through `invoke`. They are thin wrappers over
-//! `porridge_store::Store`, settings and the Keychain; errors reach the UI as
+//! `notabo_store::Store`, settings and the Keychain; errors reach the UI as
 //! their message.
 
 use std::sync::Mutex;
 
-use porridge_core::{Meeting, MeetingId, TranscriptSegment};
-use porridge_store::{MeetingRecord, MeetingSummary, SearchHit, Store};
+use notabo_core::{Meeting, MeetingId, TranscriptSegment};
+use notabo_store::{MeetingRecord, MeetingSummary, SearchHit, Store};
 use serde::Serialize;
 use tauri::{Manager, State};
 
@@ -31,7 +31,7 @@ impl Db {
     }
 
     /// Runs `f` on the store (for code outside a command, e.g. the recorder).
-    pub fn run<T>(&self, f: impl FnOnce(&Store) -> porridge_store::Result<T>) -> Result<T> {
+    pub fn run<T>(&self, f: impl FnOnce(&Store) -> notabo_store::Result<T>) -> Result<T> {
         let store = match &self.store {
             Ok(store) => store,
             Err(e) => return Err(format!("The local database couldn't be opened: {e}")),
@@ -53,7 +53,7 @@ pub struct DevEnv {
 
 pub type Result<T> = std::result::Result<T, String>;
 
-fn with<T>(db: &State<'_, Db>, f: impl FnOnce(&Store) -> porridge_store::Result<T>) -> Result<T> {
+fn with<T>(db: &State<'_, Db>, f: impl FnOnce(&Store) -> notabo_store::Result<T>) -> Result<T> {
     db.run(f)
 }
 
@@ -93,14 +93,14 @@ pub fn get_transcript(db: State<'_, Db>, id: MeetingId) -> Result<Vec<Transcript
 
 /// The other voices in a meeting, named where we can tell.
 #[tauri::command]
-pub fn get_speakers(db: State<'_, Db>, id: MeetingId) -> Result<Vec<porridge_store::Speaker>> {
+pub fn get_speakers(db: State<'_, Db>, id: MeetingId) -> Result<Vec<notabo_store::Speaker>> {
     with(&db, |s| s.speakers(id))
 }
 
 /// Someone a speaker could be.
 #[derive(serde::Serialize)]
 pub struct Candidate {
-    id: porridge_core::PersonId,
+    id: notabo_core::PersonId,
     name: String,
     /// In this meeting: invited, or already named.
     here: bool,
@@ -133,7 +133,7 @@ pub fn name_speaker<R: tauri::Runtime>(
     db: State<'_, Db>,
     id: MeetingId,
     label: String,
-    person: Option<porridge_core::PersonId>,
+    person: Option<notabo_core::PersonId>,
     name: Option<String>,
 ) -> Result<()> {
     use tauri::Emitter;
@@ -249,9 +249,9 @@ fn effective_url(settings: &Settings, dev: &DevEnv) -> Option<String> {
 pub fn server<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(String, String)> {
     let dev = app.state::<DevEnv>();
     let url = effective_url(&load_settings(&app.state()), &dev)
-        .ok_or("Add your Porridge server URL first")?;
+        .ok_or("Add your Notabo server URL first")?;
     let token = effective_token(&app.state::<Secrets>(), &dev)?
-        .ok_or("Sign in to your Porridge server first")?;
+        .ok_or("Sign in to your Notabo server first")?;
     Ok((url.trim_end_matches('/').to_string(), token))
 }
 
@@ -324,7 +324,7 @@ pub async fn sign_in_with_google<R: tauri::Runtime>(
     use tauri_plugin_opener::OpenerExt;
     let settings = load_settings(&db);
     let Some(url) = effective_url(&settings, &dev) else {
-        return Err("Add your Porridge server URL first".into());
+        return Err("Add your Notabo server URL first".into());
     };
     let signed_in = crate::google_sign_in::sign_in(&url, |auth_url| {
         app.opener()
@@ -410,7 +410,7 @@ pub(crate) fn emit_live<R: tauri::Runtime>(
 }
 
 /// Starts recording `id`: the mic as "Me" and system audio as "Them",
-/// transcribed through the user's Porridge server.
+/// transcribed through the user's Notabo server.
 #[tauri::command]
 pub async fn start_recording<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -421,8 +421,8 @@ pub async fn start_recording<R: tauri::Runtime>(
     id: MeetingId,
 ) -> Result<()> {
     use crate::recording::{Session, Source};
-    use porridge_stt::deepgram::{DeepgramConfig, DeepgramProvider};
-    use porridge_stt::token::ServerTokenSource;
+    use notabo_stt::deepgram::{DeepgramConfig, DeepgramProvider};
+    use notabo_stt::token::ServerTokenSource;
     use std::sync::Arc;
     use std::sync::atomic::Ordering;
 
@@ -439,10 +439,10 @@ pub async fn start_recording<R: tauri::Runtime>(
     }
     let settings = load_settings(&db);
     let Some(url) = effective_url(&settings, &dev) else {
-        return Err("Connect your Porridge server in Settings first".into());
+        return Err("Connect your Notabo server in Settings first".into());
     };
     let Some(token) = effective_token(&secrets, &dev)? else {
-        return Err("Sign in to your Porridge server in Settings first".into());
+        return Err("Sign in to your Notabo server in Settings first".into());
     };
     if settings.transcription.provider != crate::settings::TranscriptionProvider::Deepgram {
         return Err("Only Deepgram transcription is available so far".into());
@@ -455,21 +455,21 @@ pub async fn start_recording<R: tauri::Runtime>(
     config.language = Some(settings.transcription.language.clone()).filter(|l| !l.is_empty());
     let provider = Arc::new(DeepgramProvider::new(config));
 
-    let mut mic = porridge_audio::mic::start().map_err(|e| format!("Microphone: {e}"))?;
+    let mut mic = notabo_audio::mic::start().map_err(|e| format!("Microphone: {e}"))?;
     // The capture handle stays alive as the source's guard; its chunks are
     // moved out to be read.
     let chunks = std::mem::replace(&mut mic.chunks, tokio::sync::mpsc::channel(1).1);
     let mut sources = vec![Source {
-        channel: porridge_core::Channel::Mic,
+        channel: notabo_core::Channel::Mic,
         chunks,
         guard: Box::new(mic),
     }];
     #[cfg(target_os = "macos")]
-    match porridge_audio::system::start() {
+    match notabo_audio::system::start() {
         Ok(mut sys) => {
             let chunks = std::mem::replace(&mut sys.chunks, tokio::sync::mpsc::channel(1).1);
             sources.push(Source {
-                channel: porridge_core::Channel::System,
+                channel: notabo_core::Channel::System,
                 chunks,
                 guard: Box::new(sys),
             });
@@ -559,7 +559,7 @@ pub async fn take_notes<R: tauri::Runtime>(app: &tauri::AppHandle<R>, id: Meetin
 }
 
 fn tracing_error(e: &str) {
-    eprintln!("porridge: couldn't save a transcript segment: {e}");
+    eprintln!("notabo: couldn't save a transcript segment: {e}");
 }
 
 #[tauri::command]
@@ -634,7 +634,7 @@ pub enum EnhanceEvent {
     },
     Done {
         meeting_id: MeetingId,
-        blocks: Vec<porridge_core::NoteBlock>,
+        blocks: Vec<notabo_core::NoteBlock>,
     },
     Error {
         meeting_id: MeetingId,
@@ -647,7 +647,7 @@ pub enum EnhanceEvent {
 pub async fn enhance<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     id: MeetingId,
-) -> Result<Vec<porridge_core::NoteBlock>> {
+) -> Result<Vec<notabo_core::NoteBlock>> {
     use tauri::Emitter;
     let emit = |e: EnhanceEvent| {
         let _ = app.emit("enhance", e);
@@ -670,8 +670,8 @@ async fn write_notes<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     id: MeetingId,
     emit: &impl Fn(EnhanceEvent),
-) -> Result<Vec<porridge_core::NoteBlock>> {
-    use porridge_llm::enhance::{Input, parse, prompt};
+) -> Result<Vec<notabo_core::NoteBlock>> {
+    use notabo_llm::enhance::{Input, parse, prompt};
     let db = app.state::<Db>();
     let record = db
         .run(|s| s.get_meeting(id))?
@@ -683,9 +683,9 @@ async fn write_notes<R: tauri::Runtime>(
     let settings = load_settings(&db);
     let dev = app.state::<DevEnv>();
     let url =
-        effective_url(&settings, &dev).ok_or("Connect your Porridge server in Settings first")?;
+        effective_url(&settings, &dev).ok_or("Connect your Notabo server in Settings first")?;
     let token = effective_token(&app.state::<Secrets>(), &dev)?
-        .ok_or("Sign in to your Porridge server in Settings first")?;
+        .ok_or("Sign in to your Notabo server in Settings first")?;
     let template = match record.meeting.template_id.as_deref() {
         Some(tid) => all_templates(&db)?.into_iter().find(|t| t.id == tid),
         None => None,
@@ -697,7 +697,7 @@ async fn write_notes<R: tauri::Runtime>(
         template: template.as_ref(),
     });
     emit(EnhanceEvent::Started { meeting_id: id });
-    let client = porridge_llm::Client::new(&url, token);
+    let client = notabo_llm::Client::new(&url, token);
     let mut rx = client
         .stream_chat(&settings.ai.notes_model, &messages)
         .await
@@ -724,7 +724,7 @@ async fn write_notes<R: tauri::Runtime>(
 pub async fn enhance_notes<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     id: MeetingId,
-) -> Result<Vec<porridge_core::NoteBlock>> {
+) -> Result<Vec<notabo_core::NoteBlock>> {
     enhance(&app, id).await
 }
 
@@ -733,7 +733,7 @@ pub async fn enhance_notes<R: tauri::Runtime>(
 pub fn save_enhanced_notes(
     db: State<'_, Db>,
     id: MeetingId,
-    blocks: Vec<porridge_core::NoteBlock>,
+    blocks: Vec<notabo_core::NoteBlock>,
 ) -> Result<()> {
     with(&db, |s| s.set_enhanced_notes(id, &blocks, true))
 }
@@ -762,14 +762,14 @@ pub async fn recording_status(recorder: State<'_, Recorder>) -> Result<Option<Re
 // ---------- templates ----------
 
 /// Built-in templates first (General leading), then custom ones by name.
-fn all_templates(db: &Db) -> Result<Vec<porridge_core::Template>> {
-    let mut all = porridge_core::templates::built_in();
+fn all_templates(db: &Db) -> Result<Vec<notabo_core::Template>> {
+    let mut all = notabo_core::templates::built_in();
     all.extend(db.run(|s| s.templates())?);
     Ok(all)
 }
 
 #[tauri::command]
-pub fn list_templates(db: State<'_, Db>) -> Result<Vec<porridge_core::Template>> {
+pub fn list_templates(db: State<'_, Db>) -> Result<Vec<notabo_core::Template>> {
     all_templates(&db)
 }
 
@@ -777,17 +777,17 @@ pub fn list_templates(db: State<'_, Db>) -> Result<Vec<porridge_core::Template>>
 #[tauri::command]
 pub fn save_template(
     db: State<'_, Db>,
-    template: porridge_core::Template,
-) -> Result<porridge_core::Template> {
+    template: notabo_core::Template,
+) -> Result<notabo_core::Template> {
     let name = template.name.trim();
     let instructions = template.instructions.trim();
     if name.is_empty() || instructions.is_empty() {
         return Err("A template needs a name and instructions".into());
     }
-    if porridge_core::templates::is_built_in(&template.id) {
+    if notabo_core::templates::is_built_in(&template.id) {
         return Err("Built-in templates can't be changed; duplicate one instead".into());
     }
-    let t = porridge_core::Template {
+    let t = notabo_core::Template {
         id: if template.id.is_empty() {
             MeetingId::now_v7().to_string()
         } else {
@@ -803,7 +803,7 @@ pub fn save_template(
 
 #[tauri::command]
 pub fn delete_template(db: State<'_, Db>, id: String) -> Result<()> {
-    if porridge_core::templates::is_built_in(&id) {
+    if notabo_core::templates::is_built_in(&id) {
         return Err("Built-in templates can't be deleted".into());
     }
     with(&db, |s| s.delete_template(&id))
@@ -841,7 +841,7 @@ pub enum ChatEvent {
     },
     Done {
         meeting_id: MeetingId,
-        message: porridge_store::ChatMessage,
+        message: notabo_store::ChatMessage,
     },
     Error {
         meeting_id: MeetingId,
@@ -851,7 +851,7 @@ pub enum ChatEvent {
 
 /// The meeting's chat so far; each answer carries its own pinned citations.
 #[tauri::command]
-pub fn get_chat(db: State<'_, Db>, id: MeetingId) -> Result<Vec<porridge_store::ChatMessage>> {
+pub fn get_chat(db: State<'_, Db>, id: MeetingId) -> Result<Vec<notabo_store::ChatMessage>> {
     with(&db, |s| s.chat(id))
 }
 
@@ -863,7 +863,7 @@ pub async fn ask_meeting<R: tauri::Runtime>(
     id: MeetingId,
     question: String,
     recipe_command: Option<String>,
-) -> Result<porridge_store::ChatMessage> {
+) -> Result<notabo_store::ChatMessage> {
     use tauri::Emitter;
     let question = question.trim().to_string();
     // A recipe run: the model gets the recipe's prompt (plus anything typed
@@ -874,13 +874,13 @@ pub async fn ask_meeting<R: tauri::Runtime>(
         .filter(|r| !r.is_empty())
     {
         Some(cmd) => {
-            let cmd = porridge_core::recipes::normalize_command(cmd).unwrap_or_default();
+            let cmd = notabo_core::recipes::normalize_command(cmd).unwrap_or_default();
             let db = app.state::<Db>();
             let r = all_recipes(&db)?
                 .into_iter()
                 .find(|r| r.slash_command == cmd)
                 .ok_or_else(|| format!("There's no /{cmd} recipe"))?;
-            if r.scope != porridge_core::RecipeScope::SingleMeeting {
+            if r.scope != notabo_core::RecipeScope::SingleMeeting {
                 return Err(format!(
                     "/{cmd} runs across meetings; it isn't available in a note yet"
                 ));
@@ -923,8 +923,8 @@ async fn answer<R: tauri::Runtime>(
     question: &str,
     label: Option<&str>,
     emit: &impl Fn(ChatEvent),
-) -> Result<porridge_store::ChatMessage> {
-    use porridge_llm::chat::{Input, prompt};
+) -> Result<notabo_store::ChatMessage> {
+    use notabo_llm::chat::{Input, prompt};
     let db = app.state::<Db>();
     let record = db
         .run(|s| s.get_meeting(id))?
@@ -938,9 +938,9 @@ async fn answer<R: tauri::Runtime>(
     let settings = load_settings(&db);
     let dev = app.state::<DevEnv>();
     let url =
-        effective_url(&settings, &dev).ok_or("Connect your Porridge server in Settings first")?;
+        effective_url(&settings, &dev).ok_or("Connect your Notabo server in Settings first")?;
     let token = effective_token(&app.state::<Secrets>(), &dev)?
-        .ok_or("Sign in to your Porridge server in Settings first")?;
+        .ok_or("Sign in to your Notabo server in Settings first")?;
     let live = app
         .state::<Recorder>()
         .session
@@ -961,7 +961,7 @@ async fn answer<R: tauri::Runtime>(
         meeting_id: id,
         spans: spans.clone(),
     });
-    let mut rx = porridge_llm::Client::new(&url, token)
+    let mut rx = notabo_llm::Client::new(&url, token)
         .stream_chat(&settings.ai.chat_model, &messages)
         .await
         .map_err(|e| e.to_string())?;
@@ -978,31 +978,28 @@ async fn answer<R: tauri::Runtime>(
         return Err("The AI model returned an empty answer; try again".into());
     }
     let answer = text.trim();
-    let cites = porridge_llm::chat::cited(answer, &spans);
+    let cites = notabo_llm::chat::cited(answer, &spans);
     db.run(|s| s.append_chat_exchange(id, question, label, answer, &cites))
 }
 
 // ---------- recipes ----------
 
 /// Built-in recipes first (in menu order), then custom ones by command.
-fn all_recipes(db: &Db) -> Result<Vec<porridge_core::Recipe>> {
-    let mut all = porridge_core::recipes::built_in();
+fn all_recipes(db: &Db) -> Result<Vec<notabo_core::Recipe>> {
+    let mut all = notabo_core::recipes::built_in();
     all.extend(db.run(|s| s.recipes())?);
     Ok(all)
 }
 
 #[tauri::command]
-pub fn list_recipes(db: State<'_, Db>) -> Result<Vec<porridge_core::Recipe>> {
+pub fn list_recipes(db: State<'_, Db>) -> Result<Vec<notabo_core::Recipe>> {
     all_recipes(&db)
 }
 
 /// Creates (empty `id`) or updates a custom recipe. Built-ins can't be changed.
 #[tauri::command]
-pub fn save_recipe(
-    db: State<'_, Db>,
-    recipe: porridge_core::Recipe,
-) -> Result<porridge_core::Recipe> {
-    use porridge_core::recipes::{is_built_in_command, is_built_in_id, normalize_command};
+pub fn save_recipe(db: State<'_, Db>, recipe: notabo_core::Recipe) -> Result<notabo_core::Recipe> {
+    use notabo_core::recipes::{is_built_in_command, is_built_in_id, normalize_command};
     if is_built_in_id(&recipe.id) {
         return Err("Built-in recipes can't be changed; duplicate one instead".into());
     }
@@ -1023,7 +1020,7 @@ pub fn save_recipe(
     {
         return Err(format!("You already have a /{cmd} recipe"));
     }
-    let r = porridge_core::Recipe {
+    let r = notabo_core::Recipe {
         id: if recipe.id.is_empty() {
             MeetingId::now_v7().to_string()
         } else {
@@ -1041,7 +1038,7 @@ pub fn save_recipe(
 
 #[tauri::command]
 pub fn delete_recipe(db: State<'_, Db>, id: String) -> Result<()> {
-    if porridge_core::recipes::is_built_in_id(&id) {
+    if notabo_core::recipes::is_built_in_id(&id) {
         return Err("Built-in recipes can't be deleted".into());
     }
     with(&db, |s| s.delete_recipe(&id))

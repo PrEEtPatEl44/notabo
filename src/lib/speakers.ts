@@ -1,4 +1,4 @@
-// Who the other voices in a meeting are (crates/porridge-store, `speakers`).
+// Who the other voices in a meeting are (crates/notabo-store, `speakers`).
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";

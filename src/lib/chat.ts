@@ -37,7 +37,7 @@ export type Piece = { text: string } | { cite: number[] };
 
 /**
  * Splits an answer into text and citations (1-based line numbers). Accepts
- * `[T3]`, `[T3,T5]` and ranges like `[T3-T5]`; matches crates/porridge-llm/src/chat.rs `cited`.
+ * `[T3]`, `[T3,T5]` and ranges like `[T3-T5]`; matches crates/notabo-llm/src/chat.rs `cited`.
  */
 export function pieces(text: string): Piece[] {
   const out: Piece[] = [];

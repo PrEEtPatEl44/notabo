@@ -189,7 +189,7 @@ mod tests {
     use super::*;
 
     /// Touches the real login Keychain (a test-only service name, removed at
-    /// the end), so it's opt-in: `cargo test -p porridge -- --ignored keychain`.
+    /// the end), so it's opt-in: `cargo test -p notabo -- --ignored keychain`.
     #[test]
     #[ignore]
     fn keychain_round_trip() {
