@@ -6,8 +6,8 @@ It records meetings without a bot (mic + system audio), transcribes them live, a
 your rough notes into clean meeting notes. You can chat with your meetings, run saved
 recipes, and expose everything to agents like Claude through MCP.
 
-> Private personal project. Not affiliated with Granola. The UI follows Granola's layout
-> and interaction model as a reference; it ships no Granola code, fonts, icons or sounds.
+> Private personal project. Not affiliated with Granola. It ships no Granola code,
+> fonts, icons or sounds.
 
 ## Features (planned)
 

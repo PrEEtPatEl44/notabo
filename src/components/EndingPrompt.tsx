@@ -30,7 +30,7 @@ export function EndingPrompt() {
   return (
     <div className="detected" role="dialog" aria-label="Stopping soon" {...dragHandle}>
       <div className="detected__text">
-        <span className="detected__kicker">{message}</span>
+        <span className="detected__when">{message}</span>
         <strong>{secs === null ? "Stopping soon" : `Stopping in ${secs} s`}</strong>
       </div>
       <button className="btn btn--primary" onClick={() => void autoStop.keep()}>

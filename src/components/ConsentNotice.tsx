@@ -23,27 +23,27 @@ export function ConsentNotice({ meetingId }: { meetingId: string }) {
 
   if (!post || hidden) return null;
   const dismiss = (
-    <button className="linkbtn" onClick={() => setHidden(true)}>
+    <button className="btn" onClick={() => setHidden(true)}>
       Dismiss
     </button>
   );
   if (post.posted) {
     return (
-      <div className="note__alert note__consent" role="status">
+      <div className="alert alert--row" role="status">
         <span>Posted in {post.app} chat: “{post.message}”</span>
         {dismiss}
       </div>
     );
   }
   return (
-    <div className="note__alert note__consent" role="alert">
+    <div className="alert alert--row" role="alert">
       <span>
         Couldn’t post the transcription message in {post.app} chat. {post.reason}
         {post.needs_permission &&
           " Allow Notabo in System Settings › Privacy & Security › Accessibility."}
       </span>
       <button
-        className="btn btn--soft"
+        className="btn"
         onClick={() =>
           navigator.clipboard.writeText(post.message).then(() => setCopied(true), () => {})
         }

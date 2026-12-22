@@ -77,6 +77,11 @@ pub fn list_meetings(
 }
 
 #[tauri::command]
+pub fn who_spoke(db: State<'_, Db>) -> Result<std::collections::HashMap<MeetingId, Vec<String>>> {
+    with(&db, |s| s.who_spoke())
+}
+
+#[tauri::command]
 pub fn rename_meeting(db: State<'_, Db>, id: MeetingId, title: String) -> Result<()> {
     with(&db, |s| s.rename_meeting(id, &title))
 }
@@ -604,12 +609,15 @@ pub async fn stop_recording<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Resu
 pub async fn stop_and_enhance<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<()> {
     let id = stop_session(app).await?;
     // Never replace notes the user edited without asking: the note offers
-    // "Regenerate anyway" instead.
-    let edited = app
-        .state::<Db>()
-        .run(|s| s.get_meeting(id))?
-        .is_some_and(|r| r.enhanced_edited && r.enhanced_notes.is_some());
-    if edited {
+    // "Regenerate anyway" instead. And a recording where nobody spoke and
+    // nothing was typed isn't a failure, there's just nothing to write.
+    let db = app.state::<Db>();
+    let Some(record) = db.run(|s| s.get_meeting(id))? else {
+        return Ok(());
+    };
+    let edited = record.enhanced_edited && record.enhanced_notes.is_some();
+    let empty = record.raw_notes.trim().is_empty() && db.run(|s| s.transcript(id))?.is_empty();
+    if edited || empty {
         return Ok(());
     }
     let app = app.clone();

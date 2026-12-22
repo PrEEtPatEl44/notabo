@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { who, type Speaker } from "../lib/speakers";
+import { initial, voice, who, type Speaker } from "../lib/speakers";
 import type { Channel } from "../lib/store";
 import { SpeakerName } from "./SpeakerName";
 
@@ -14,7 +14,7 @@ export interface Line {
 /** A stretch of the transcript, such as a note's source. */
 export type Span = { start_ms: number; end_ms: number };
 
-const stamp = (ms: number) => {
+export const stamp = (ms: number) => {
   const [m, s] = [Math.floor(ms / 60_000), Math.floor(ms / 1000) % 60];
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 };
@@ -60,7 +60,12 @@ export function Transcript({
         return (
           <Fragment key={l.now ? `now-${l.channel}` : i}>
             {first && (
-              <span className="tline__who" data-channel={l.channel}>
+              <span
+                className="tline__who"
+                data-voice={voice(l.who, speakers)}
+                data-initial={initial(l.who)}
+                data-at={l.now ? undefined : stamp(l.start_ms)}
+              >
                 {meetingId && speaker && l.channel === "system" ? (
                   <SpeakerName meetingId={meetingId} speaker={speaker} />
                 ) : (

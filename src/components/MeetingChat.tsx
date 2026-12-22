@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { chat as chatApi, onChat, pieces, plain, type ChatMessage, type Spans } from "../lib/chat";
+import { CloseIcon, SendIcon } from "./icons";
+import { stamp } from "./Transcript";
 import { recipes as recipesApi, type Recipe } from "../lib/recipes";
 
 type Span = { start_ms: number; end_ms: number };
@@ -117,13 +119,13 @@ export function MeetingChat({
       {open && (
         <div className="chat" role="log" aria-label="Chat">
           <div className="chat__head">
-            <span className="section-label">Chat</span>
-            <button className="linkbtn" onClick={() => setOpen(false)} aria-label="Close chat">
-              Close
+            <h2>Chat</h2>
+            <button className="iconbtn" onClick={() => setOpen(false)} aria-label="Close chat" title="Close">
+              <CloseIcon />
             </button>
           </div>
           {messages.length === 0 && !busy && (
-            <p className="muted chat__empty">Ask about this meeting{live ? " — it works while it's still going" : ""}.</p>
+            <p className="muted chat__empty">Ask about this meeting{live ? ", even while it's still going" : ""}.</p>
           )}
           {messages.map((m, i) => (
             <Bubble
@@ -153,7 +155,7 @@ export function MeetingChat({
       {hasContent && (open || (focused && messages.length === 0)) && !busy && !question.startsWith("/") && (
         <div className="chat__suggest" aria-label="Suggested questions">
           {suggestions.map((s) => (
-            <button key={s} className="chip chip--btn" onMouseDown={(e) => e.preventDefault()} onClick={() => ask(s)}>
+            <button key={s} className="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => ask(s)}>
               {s}
             </button>
           ))}
@@ -215,6 +217,9 @@ export function MeetingChat({
           }}
           disabled={busy}
         />
+        <button className="askbar__send" aria-label="Send" title="Send" disabled={busy || !question.trim()}>
+          <SendIcon />
+        </button>
       </form>
     </>
   );
@@ -252,7 +257,7 @@ function Bubble({
             aria-label={`Show transcript lines ${p.cite.join(", ")}`}
             title="Show in transcript"
           >
-            ↗
+            {stamp(hits[0][0])}
           </button>
         );
       })}

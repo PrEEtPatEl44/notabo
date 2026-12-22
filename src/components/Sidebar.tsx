@@ -1,55 +1,80 @@
 import type { ReactNode } from "react";
-import { BriefcaseIcon, HomeIcon, Logo, PeopleIcon, RecipeIcon, SearchIcon, SettingsIcon } from "./icons";
+import type { Meetings } from "../lib/meetings";
+import { HomeIcon, Logo, RecipeIcon, SearchIcon, SettingsIcon, SidebarIcon } from "./icons";
 
-export type Route = "home" | "customer-calls" | "people" | "recipes" | "settings" | "note";
+export type Route = "home" | "recipes" | "settings" | "note";
 
 const NAV: { route: Route; label: string; icon: ReactNode }[] = [
   { route: "home", label: "Home", icon: <HomeIcon /> },
-  { route: "customer-calls", label: "Customer calls", icon: <BriefcaseIcon /> },
-  { route: "people", label: "People", icon: <PeopleIcon /> },
   { route: "recipes", label: "Recipes", icon: <RecipeIcon /> },
+  { route: "settings", label: "Settings", icon: <SettingsIcon /> },
 ];
+const RECENT = 12;
 
 export function Sidebar({
   route,
+  noteId,
+  meetings,
   onNavigate,
+  onOpenNote,
   onSearch,
+  onHide,
 }: {
   route: Route;
+  noteId: string | null;
+  meetings: Meetings;
   onNavigate: (r: Route) => void;
+  onOpenNote: (id: string) => void;
   onSearch: () => void;
+  onHide: () => void;
 }) {
+  const recent = meetings.notes?.slice(0, RECENT) ?? [];
   return (
-    <nav className="sidebar" aria-label="Main" data-tauri-drag-region="deep">
+    <aside className="sidebar" data-tauri-drag-region="deep">
+      <div className="sidebar__top">
+        <span className="spacer" />
+        <button className="iconbtn" aria-label="Search notes" title="Search (⌘K)" onClick={onSearch}>
+          <SearchIcon />
+        </button>
+        <button className="iconbtn" aria-label="Hide sidebar" title="Hide sidebar (⌘\\)" onClick={onHide}>
+          <SidebarIcon />
+        </button>
+      </div>
       <div className="brand">
         <Logo />
         Notabo
       </div>
-      <button className="sidebar__search" aria-label="Search notes" onClick={onSearch}>
-        <SearchIcon />
-        <span>Search</span>
-        <kbd>⌘K</kbd>
-      </button>
-      {NAV.map((item) => (
-        <button
-          key={item.route}
-          className="nav-item"
-          aria-current={route === item.route ? "page" : undefined}
-          onClick={() => onNavigate(item.route)}
-        >
-          {item.icon}
-          {item.label}
-        </button>
-      ))}
-      <div className="sidebar__spacer" />
-      <button
-        className="nav-item"
-        aria-current={route === "settings" ? "page" : undefined}
-        onClick={() => onNavigate("settings")}
-      >
-        <SettingsIcon />
-        Settings
-      </button>
-    </nav>
+      <nav className="navlist" aria-label="Main">
+        {NAV.map((item) => (
+          <button
+            key={item.route}
+            className="nav-item"
+            aria-current={route === item.route ? "page" : undefined}
+            onClick={() => onNavigate(item.route)}
+          >
+            {item.icon}
+            {item.label}
+          </button>
+        ))}
+      </nav>
+      {recent.length > 0 && (
+        <>
+          <h2 className="sidebar__label">Recent</h2>
+          <nav className="navlist navlist--recent" aria-label="Recent notes">
+            {recent.map((n) => (
+              <button
+                key={n.id}
+                className="nav-item"
+                aria-current={route === "note" && noteId === n.id ? "page" : undefined}
+                onClick={() => onOpenNote(n.id)}
+              >
+                {n.id === meetings.recordingId && <span className="rec-dot" role="img" aria-label="Recording" />}
+                <span className="nav-item__text">{n.title || "Untitled"}</span>
+              </button>
+            ))}
+          </nav>
+        </>
+      )}
+    </aside>
   );
 }

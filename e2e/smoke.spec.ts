@@ -9,25 +9,29 @@ function watchErrors(page: Page) {
 }
 
 /** Notes made just before midnight are yesterday's by the time a test looks. */
-const TODAY = /^(Today|Yesterday)$/;
+const TODAY = /^(Earlier today|Yesterday)$/;
 const stop = (page: Page) => page.getByRole("button", { name: "Stop", exact: true }).click();
-const transcriptView = (page: Page) => page.getByRole("button", { name: "Transcript", exact: true }).click();
+/** The note's tabs: "AI notes", "My notes" or "Transcript". */
+const tab = (page: Page, name: string) => page.locator(".tabs").getByRole("button", { name, exact: true }).click();
+/** The sidebar lists recent notes too, so rows are looked up in the page itself. */
+const main = (page: Page) => page.getByRole("main");
+const newNote = (page: Page) => page.locator(".hometop").getByRole("button", { name: "New note" }).click();
 /** Waits for the scripted call's last line, then goes back to the notes. */
 async function heard(page: Page) {
-  await transcriptView(page);
+  await tab(page, "Transcript");
   await expect(page.getByText("pricing is my main question.")).toBeVisible();
-  await page.getByRole("button", { name: "Show notes" }).click();
+  await tab(page, "My notes");
 }
-/** Picks from the menu under the note's title. */
-async function notesMenu(page: Page, item: string, role: "menuitem" | "menuitemradio" = "menuitemradio") {
-  await page.getByRole("button", { name: /^Notes view/ }).click();
-  await page.getByRole("menu", { name: "Notes view" }).getByRole(role, { name: item, exact: true }).click();
+/** Picks from the template menu beside the note. */
+async function templateMenu(page: Page, item: string, role: "menuitem" | "menuitemradio" = "menuitemradio") {
+  await page.getByRole("button", { name: /^Template:/ }).click();
+  await page.getByRole("menu", { name: "Template" }).getByRole(role, { name: item, exact: true }).click();
 }
 
 test("home shows empty states and asks to connect a server", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Meetings", level: 1 })).toBeVisible();
   await expect(page.getByRole("button", { name: "Connect calendar" })).toBeVisible();
   await expect(page.getByText("No notes yet")).toBeVisible();
   await expect(page.getByText("Connect your Notabo server")).toBeVisible();
@@ -38,18 +42,32 @@ test("sidebar navigates between pages", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main" });
-  for (const name of ["Customer calls", "People", "Recipes", "Settings", "Home"]) {
+  for (const [name, title] of [["Recipes", "Recipes"], ["Settings", "Settings"], ["Home", "Meetings"]]) {
     await nav.getByRole("button", { name }).click();
     await expect(nav.getByRole("button", { name })).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
   }
   expect(errors).toEqual([]);
+});
+
+test("sidebar hides and comes back, and stays as it was left", async ({ page }) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await page.getByRole("button", { name: "Hide sidebar" }).click();
+  await expect(nav).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Meetings");
+  await expect(nav).toHaveCount(0);
+  await page.getByRole("button", { name: "Show sidebar" }).click();
+  await expect(nav).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+\\");
+  await expect(nav).toHaveCount(0);
 });
 
 test("new note: starts by itself, one stop button, transcript swaps with the notes", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
-  await page.getByRole("button", { name: "New note" }).click();
+  await newNote(page);
   await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue("New note");
   const live = page.getByRole("group", { name: "Transcribing" });
   await expect(live.getByRole("button")).toHaveCount(1);
@@ -57,9 +75,9 @@ test("new note: starts by itself, one stop button, transcript swaps with the not
   const transcript = page.getByRole("region", { name: "Transcript" });
   await expect(transcript).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "My notes" })).toBeVisible();
-  await expect(page.locator(".page button")).toHaveCount(4); // view, transcript, stop, More
+  await expect(page.locator(".head button, .tabs button, .doc__main button")).toHaveCount(5); // Home, Stop, More and two tabs
 
-  await transcriptView(page);
+  await tab(page, "Transcript");
   await expect(page.getByRole("textbox", { name: "My notes" })).toHaveCount(0);
   await expect(transcript.getByText("let's look at the renewal.")).toBeVisible();
   await expect(transcript.getByText("pricing is my main question.")).toBeVisible();
@@ -69,11 +87,11 @@ test("new note: starts by itself, one stop button, transcript swaps with the not
   // Looking at the transcript while the notes are written: it stays open.
   await stop(page);
   await expect(page.getByLabel("Enhanced notes")).toHaveAttribute("aria-busy", "true");
-  await transcriptView(page);
+  await tab(page, "Transcript");
   await expect(transcript.locator(".tline")).toHaveCount(2);
   await page.waitForTimeout(1000);
   await expect(transcript.locator(".tline")).toHaveCount(2);
-  await page.getByRole("button", { name: "Show notes" }).click();
+  await tab(page, "AI notes");
   await expect(page.getByLabel("Enhanced notes")).toContainText("Reviewed the renewal");
   await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
 
@@ -87,15 +105,20 @@ test("new note: starts by itself, one stop button, transcript swaps with the not
 
 test("home: notes by day, search with highlights, trash and restore", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "New note" }).click();
+  await newNote(page);
   await page.getByRole("textbox", { name: "Note title" }).fill("Acme renewal");
   await page.getByRole("textbox", { name: "Note title" }).blur();
   await heard(page);
   await stop(page);
-  // ⌘K works from the note page too: it goes Home and focuses search.
+  // ⌘K opens over any page; commands can be picked from the keyboard.
   await page.keyboard.press("ControlOrMeta+k");
   await expect(page.getByRole("searchbox", { name: "Search notes and transcripts" })).toBeFocused();
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("home");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Meetings");
 
   const today = page.getByRole("region", { name: TODAY });
   await expect(today.getByRole("button", { name: /^Acme renewal/ })).toBeVisible();
@@ -111,15 +134,26 @@ test("home: notes by day, search with highlights, trash and restore", async ({ p
 
   await page.getByRole("button", { name: "Back to Home" }).click();
   await page.getByRole("button", { name: "Move Acme renewal to trash" }).click();
+  // Asks first; Escape keeps the note.
+  const confirm = page.getByRole("alertdialog");
+  await expect(confirm).toContainText("Acme renewal");
+  await page.keyboard.press("Escape");
+  await expect(confirm).toHaveCount(0);
+  await expect(page.getByRole("region", { name: TODAY })).toHaveCount(1);
+  await page.getByRole("button", { name: "Move Acme renewal to trash" }).click();
+  await confirm.getByRole("button", { name: "Move to trash" }).click();
   await expect(page.getByRole("region", { name: TODAY })).toHaveCount(0);
-  await page.getByRole("button", { name: "Trash (1)" }).click();
-  await page.getByRole("list", { name: "Trash" }).getByRole("button", { name: "Restore" }).click();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Restore Acme renewal" }).click();
+  await expect(page.getByRole("button", { name: "Restore Acme renewal" })).toHaveCount(0);
+  await nav.getByRole("button", { name: "Home", exact: true }).click();
   await expect(page.getByRole("region", { name: TODAY }).getByRole("button", { name: /^Acme renewal/ })).toBeVisible();
 });
 
 test("enhanced notes: written after Stop, sources open the transcript, edits warn before regenerating", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "New note" }).click();
+  await newNote(page);
   await page.getByRole("textbox", { name: "My notes" }).fill("ask about discount");
   await heard(page);
   await stop(page);
@@ -135,17 +169,16 @@ test("enhanced notes: written after Stop, sources open the transcript, edits war
   await notes.getByRole("button", { name: /Source: transcript/ }).last().click();
   await expect(page.locator(".tline--source")).toContainText("pricing is my main question.");
 
-  await page.getByRole("button", { name: "Show notes" }).click();
-  await notesMenu(page, "My notes");
+  await tab(page, "My notes");
   await expect(page.getByRole("textbox", { name: "My notes" })).toHaveText("ask about discount");
-  await notesMenu(page, "Enhanced notes");
+  await tab(page, "AI notes");
 
   const line = notes.locator(".nb__text").filter({ hasText: "Reviewed the renewal" });
   await line.click();
   await page.keyboard.press("End");
   await page.keyboard.type(" (signed)");
   await notes.locator(".nb__text").first().click();
-  await notesMenu(page, "Regenerate notes", "menuitem");
+  await templateMenu(page, "Regenerate notes", "menuitem");
   await expect(page.getByText("This replaces your edits")).toBeVisible();
   await page.getByRole("button", { name: "Regenerate anyway" }).click();
   await expect(notes.getByText("Reviewed the renewal (signed)")).toHaveCount(0);
@@ -164,13 +197,13 @@ test("templates: pick with / in the notepad, switch after the call, manage custo
   await expect(section.getByRole("button", { name: "Edit Board update" })).toBeVisible();
 
   await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Home", exact: true }).click();
-  await page.getByRole("button", { name: "New note" }).click();
+  await newNote(page);
   const pad = page.getByRole("textbox", { name: "My notes" });
   await pad.click();
   await page.keyboard.type("agenda /stand");
   await expect(page.getByRole("listbox", { name: "Templates" }).getByRole("option")).toHaveText(["Standup"]);
   await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: /^Notes view/ }).click();
+  await page.getByRole("button", { name: /^Template:/ }).click();
   await expect(page.getByRole("menuitemradio", { name: "Standup" })).toBeChecked();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
@@ -182,7 +215,7 @@ test("templates: pick with / in the notepad, switch after the call, manage custo
   await expect(notes.getByText("(Standup)")).toBeVisible();
 
   // Switching template after the call rewrites the notes in the new shape.
-  await notesMenu(page, "Board update");
+  await templateMenu(page, "Board update");
   await expect(notes.getByText("(Board update)")).toBeVisible();
 
   await page.getByRole("button", { name: "Back to Home" }).click();
@@ -193,7 +226,7 @@ test("templates: pick with / in the notepad, switch after the call, manage custo
 
 test("chat: ask during the call, citations open the transcript, history is kept", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "New note" }).click();
+  await newNote(page);
   await page.getByRole("textbox", { name: "Note title" }).fill("Chat test");
   await page.getByRole("textbox", { name: "Note title" }).blur();
   await heard(page);
@@ -220,7 +253,7 @@ test("chat: ask during the call, citations open the transcript, history is kept"
   // Saved per meeting: reopening the note shows the conversation.
   await stop(page);
   await page.getByRole("button", { name: "Back to Home" }).click();
-  await page.getByRole("button", { name: /^Chat test/ }).click();
+  await main(page).getByRole("button", { name: /^Chat test/ }).click();
   await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue("Chat test");
   // Suggestions are hidden once a chat exists, so this also waits for the history to load.
   await expect(page.getByRole("button", { name: "Summarize this meeting" })).toHaveCount(0);
@@ -247,7 +280,7 @@ test("recipes: run with / in chat, add the answer to notes, manage my own", asyn
 
   // Run one on a meeting from the chat's / menu.
   await nav.getByRole("button", { name: "Home", exact: true }).click();
-  await page.getByRole("button", { name: "New note" }).click();
+  await newNote(page);
   await page.getByRole("textbox", { name: "Note title" }).fill("Recipe test");
   await page.getByRole("textbox", { name: "Note title" }).blur();
   await heard(page);
@@ -273,7 +306,7 @@ test("recipes: run with / in chat, add the answer to notes, manage my own", asyn
 
   // Reopening shows the recipe label, not the prompt, and the added line.
   await page.getByRole("button", { name: "Back to Home" }).click();
-  await page.getByRole("button", { name: /^Recipe test/ }).click();
+  await main(page).getByRole("button", { name: /^Recipe test/ }).click();
   await expect(page.getByLabel("Enhanced notes").getByText("send the pricing sheet")).toBeVisible();
   await page.getByRole("textbox", { name: "Ask anything" }).click();
   await expect(page.getByRole("log", { name: "Chat" }).locator(".chat__q")).toHaveText("/action-items");
@@ -281,7 +314,7 @@ test("recipes: run with / in chat, add the answer to notes, manage my own", asyn
 
 test("recipes: resuming and stopping doesn't regenerate over notes I added to", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "New note" }).click();
+  await newNote(page);
   await heard(page);
   await stop(page);
   const notes = page.getByLabel("Enhanced notes");
@@ -304,7 +337,7 @@ test("recipes: resuming and stopping doesn't regenerate over notes I added to", 
 
 test("recipes: an answer added during the call survives typing in my notes", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "New note" }).click();
+  await newNote(page);
   await page.getByRole("textbox", { name: "Note title" }).fill("Live add");
   await page.getByRole("textbox", { name: "Note title" }).blur();
   await heard(page);
@@ -328,23 +361,36 @@ test("recipes: an answer added during the call survives typing in my notes", asy
   await pad.blur();
   await stop(page);
   await page.getByRole("button", { name: "Back to Home" }).click();
-  await page.getByRole("button", { name: /^Live add/ }).click();
-  await notesMenu(page, "My notes");
+  await main(page).getByRole("button", { name: /^Live add/ }).click();
+  await tab(page, "My notes");
   const reopened = page.getByRole("textbox", { name: "My notes" });
   await expect(reopened).toContainText("my own line");
   await expect(reopened).toContainText("send the pricing sheet");
   await expect(reopened).toContainText("and more");
 });
 
+test("notes: opened while they're being written, a tab I pick stays put", async ({ page }) => {
+  await page.goto("/");
+  await newNote(page);
+  await heard(page);
+  const id = await page.evaluate(() => (window as any).__mockRecordingId());
+  await tab(page, "My notes");
+  await page.evaluate((id) => (window as any).__mockEnhanceEvent({ type: "delta", meeting_id: id, text: "Renewal" }), id);
+  await expect(page.getByRole("button", { name: "AI notes" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "My notes" })).toBeVisible();
+});
+
 test("More: a note started by mistake goes to the trash and stops", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "New note" }).click();
+  await newNote(page);
   await expect(page.getByRole("group", { name: "Transcribing" })).toBeVisible();
   await page.getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Move to trash" }).click();
+  await page.getByRole("alertdialog", { name: /Move .* to trash/ }).getByRole("button", { name: "Move to trash" }).click();
   await expect(page.getByText("Moved to trash")).toBeVisible();
   await page.getByRole("button", { name: "Back to Home" }).click();
-  await expect(page.getByRole("button", { name: "Trash (1)" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("button", { name: /^Restore / })).toBeVisible();
 });
 
 test("settings: connect a server, sign in with Google, test the connection", async ({ page }) => {
@@ -467,7 +513,7 @@ test("auto-stop: the countdown window shows why and can keep recording", async (
 test("consent: the note says the message was posted in Zoom chat", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => ((window as any).__mockConsent = "posted"));
-  await page.getByRole("button", { name: "New note" }).click();
+  await newNote(page);
   const notice = page.getByRole("status").filter({ hasText: "Posted in Zoom chat" });
   await expect(notice).toContainText("I'm using Notabo");
   await notice.getByRole("button", { name: "Dismiss" }).click();
@@ -480,7 +526,7 @@ test("consent: a failed post offers Copy message and says what to allow", async 
     .then(() => browserName === "chromium", () => false);
   await page.goto("/");
   await page.evaluate(() => ((window as any).__mockConsent = "permission"));
-  await page.getByRole("button", { name: "New note" }).click();
+  await newNote(page);
   const notice = page.getByRole("alert").filter({ hasText: "Couldn’t post" });
   await expect(notice).toContainText("Privacy & Security › Accessibility");
   await notice.getByRole("button", { name: "Copy message" }).click();
@@ -564,13 +610,13 @@ test("audio: not saved by default; with the switch on, each recording adds a pla
   const nav = page.getByRole("navigation", { name: "Main" });
   const audio = page.getByRole("region", { name: "Meeting audio" });
 
-  await page.getByRole("button", { name: "New note" }).click();
+  await newNote(page);
   await page.getByRole("textbox", { name: "Note title" }).fill("Default: no audio");
   await page.getByRole("textbox", { name: "Note title" }).blur();
   await heard(page);
   await stop(page);
   await expect(page.getByLabel("Enhanced notes")).toContainText("Reviewed the renewal");
-  await transcriptView(page);
+  await tab(page, "Transcript");
   await page.waitForTimeout(300);
   await expect(audio).toHaveCount(0);
 
@@ -580,11 +626,11 @@ test("audio: not saved by default; with the switch on, each recording adds a pla
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await nav.getByRole("button", { name: "Home", exact: true }).click();
 
-  await page.getByRole("button", { name: "New note" }).click();
+  await newNote(page);
   await heard(page);
   await stop(page);
   await expect(page.getByLabel("Enhanced notes")).toContainText("Reviewed the renewal");
-  await transcriptView(page);
+  await tab(page, "Transcript");
   await expect(audio.locator("audio")).toHaveCount(1);
   await expect(audio.getByText("Part 1")).toHaveCount(0);
   // The player can load what was saved.
@@ -597,7 +643,7 @@ test("audio: not saved by default; with the switch on, each recording adds a pla
   await expect(page.getByRole("group", { name: "Transcribing" })).toBeVisible();
   await stop(page);
   await expect(page.getByLabel("Enhanced notes")).toHaveAttribute("aria-busy", "false");
-  await transcriptView(page);
+  await tab(page, "Transcript");
   await expect(audio.locator("audio")).toHaveCount(2);
   await expect(audio.getByText("Part 2")).toBeVisible();
 
@@ -626,6 +672,9 @@ test("calendar: connect in Settings, start the next meeting's note from Home", a
   // Today and tomorrow, and nothing later.
   await expect(next.getByRole("region")).toHaveCount(2);
   await expect(next.getByRole("listitem")).toHaveCount(3);
+  // The one about to start offers to take notes; time set aside for myself doesn't.
+  await expect(next.getByRole("button", { name: /Take notes/ })).toHaveCount(1);
+  await expect(next.getByRole("button", { name: /Take notes/ })).toContainText("Renewal check-in");
   await expect(next.getByRole("region", { name: "Tomorrow" })).toContainText("Design review");
   await expect(next.getByText("Planning")).toHaveCount(0);
 
@@ -676,8 +725,8 @@ test("reminder: join and take notes, or dismiss; a problem shows in the window",
 test("speakers: name a voice from the guest list or by typing, for the whole meeting", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
-  await page.getByRole("button", { name: "New note" }).click();
-  await transcriptView(page);
+  await newNote(page);
+  await tab(page, "Transcript");
   const transcript = page.getByRole("region", { name: "Transcript" });
   const names = transcript.locator(".tline__who");
   await expect(names).toHaveText(["Them", "Me"]);

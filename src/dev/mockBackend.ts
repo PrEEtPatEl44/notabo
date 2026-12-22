@@ -96,6 +96,7 @@ const send = (e: LiveEvent) => void emit("recording", e);
   send(e);
 };
 (window as any).__mockRecordingId = () => live?.id;
+(window as any).__mockEnhanceEvent = (e: unknown) => void emit("enhance", e);
 (window as any).__mockConsentEvent = (post: unknown) => void emit("consent", post);
 function startScript(id: string) {
   live = { id, paused: false, timers: [] };
@@ -229,9 +230,82 @@ function testConnection(): ConnectionReport {
   };
 }
 
+const demoPeople: Record<string, string[]> = {};
+
+/** `?demo`: a week of made-up meetings, for looking at the screens. */
+function seedDemo() {
+  const at = (daysAgo: number, h: number, min: number) => new Date(new Date().setHours(h - 24 * daysAgo, min, 0, 0)).toISOString();
+  const add = (id: string, title: string, started_at: string, mins: number | null) =>
+    meetings.push({
+      id, title, started_at, ended_at: mins === null ? null : new Date(Date.parse(started_at) + mins * 60_000).toISOString(),
+      platform: null, kind: null, calendar_event_id: null, template_id: null, raw_notes: "", deleted_at: null,
+    });
+  add("d9", "Interview, backend role", at(5, 16, 0), 45);
+  add("d8", "Support handover", at(5, 10, 0), 31);
+  add("d7", "Budget review", at(4, 14, 30), 52);
+  add("d6", "Call with Priya", at(4, 9, 15), 18);
+  add("d5", "Ideas for the January workshop", at(1, 17, 5), null);
+  add("d4", "Hiring sync", at(1, 11, 30), 25);
+  add("d3", "Acme renewal", at(1, 10, 0), 42);
+  add("d2", "Weekly standup", at(0, 0, 9), 12);
+  add("d1", "Roadmap planning", at(0, 0, 30), 58);
+  const say = (min: number, speaker: string | null, text: string) => ({
+    channel: speaker ? ("system" as const) : ("mic" as const), speaker, text, start_ms: min * 60_000,
+  });
+  transcripts.d1 = [
+    say(20.9, "a", "Can we ship the French version before the renewal, or is that February?"),
+    say(21.6, null, "February is safer. We still have two screens to translate, and nobody has checked the contract wording."),
+    say(22.1, "b", "I can check the wording this week."),
+    say(22.3, "b", "The screens are the slow part."),
+    say(23.0, "a", "Then let's say the first week of February, and I'll tell the customer today."),
+    say(23.8, null, "Good. I'll write up the two screens so Luis can start."),
+    say(36.2, "a", "Search stays in January, but without filters."),
+    say(39.4, "a", "I'd like to see it with real customer data first."),
+    say(57.6, "b", "Works for me."),
+  ];
+  named["d1/a"] = "Maya";
+  named["d1/b"] = "Luis";
+  const line = (text: string, min?: number, mine = false): NoteBlock => ({
+    text, ai_generated: !mine,
+    sources: mine ? [{ kind: "raw_note", line: 0 }] : min === undefined ? [] : [{ kind: "transcript", start_ms: min * 60_000, end_ms: min * 60_000 + 300 }],
+  });
+  meetings.find((m) => m.id === "d1")!.enhanced = [
+    line("### French version"),
+    line("- Ships in the first week of February, after the renewal", 23.0),
+    line("- Two screens still need translating, and the contract wording hasn't been checked", 21.6),
+    line("- ask legal about the Quebec clause", undefined, true),
+    line("### Search"),
+    line("- Stays in the January release, without filters", 36.2),
+    line("- Maya wants to see it with real customer data first", 39.4),
+    line("### Action items"),
+    line("- [ ] Me: write up the two missing screens", 23.8),
+    line("- [ ] Luis: check the French contract wording", 22.1),
+    line("- [ ] Maya: tell the customer about February", 23.0),
+  ];
+  demoPeople["d1"] = ["Maya", "Luis"];
+  demoPeople["d2"] = ["Sam", "Ana"];
+  demoPeople["d3"] = ["Ana", "Luis"];
+  demoPeople["d4"] = ["Dana"];
+  demoPeople["d6"] = ["Priya"];
+  demoPeople["d7"] = ["Dana", "Maya", "Sam"];
+  demoPeople["d8"] = ["Priya"];
+  demoPeople["d9"] = ["Noor"];
+  settings.server_url = "https://notabo.example.com";
+  const later = (id: string, title: string, start: number, mins: number, names: string[]) =>
+    calendarEvents.push({ ...event(id, title, start), end: inMinutes(start + mins),
+      attendees: names.map((name) => ({ name, email: `${name.toLowerCase()}@example.com` })) });
+  later("e5", "Pricing with Acme", 95, 45, ["Maya", "Luis", "Ana"]);
+  later("e6", "1:1 with Sam", 190, 30, ["Sam"]);
+  later("e7", "Sprint planning", tomorrowAt(13), 60, ["Maya", "Luis", "Sam", "Ana", "Dana"]);
+  calendarEvents.sort((a, b) => a.start.localeCompare(b.start));
+  calendarAccount = signedInEmail = "you@example.com";
+  deviceToken = "demo";
+}
+
 type Args = Record<string, any>;
 
 export function install() {
+  if (location.search === "?demo") seedDemo();
   // The overlay's window opens on a call that's already recording.
   if (location.hash === "#overlay") {
     const id = "overlay-note";
@@ -437,6 +511,8 @@ export function install() {
         return null;
       case "recording_status":
         return live ? { meeting_id: live.id, paused: live.paused, elapsed_secs: 1 } : null;
+      case "who_spoke":
+        return demoPeople;
       case "list_meetings":
         return meetings.filter((m) => !m.deleted_at).map(summary).reverse().slice(a.offset, a.offset + a.limit);
       case "list_trash":

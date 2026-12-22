@@ -6,27 +6,38 @@ import { MeetingChat } from "../components/MeetingChat";
 import { ConsentNotice } from "../components/ConsentNotice";
 import { Bars } from "../components/Bars";
 import { NoteAudio } from "../components/NoteAudio";
-import { Transcript, type Line, type Span } from "../components/Transcript";
+import { ConfirmTrash } from "../components/ConfirmTrash";
+import { Panel } from "../components/Panel";
+import { stamp, Transcript, type Line, type Span } from "../components/Transcript";
 import {
-  CheckIcon,
+  CalendarIcon,
   ChevronIcon,
+  ClockIcon,
   CopyIcon,
+  CrumbIcon,
   MoreIcon,
   NotesIcon,
   RedoIcon,
-  SparkIcon,
-  SpeechIcon,
   StopIcon,
 } from "../components/icons";
 import { pieces, plain, type ChatMessage } from "../lib/chat";
 import { onNoteLinked } from "../lib/calendar";
-import { useSpeakers, who, type Speaker } from "../lib/speakers";
+import { initial, useSpeakers, voice, who, type Speaker } from "../lib/speakers";
+import { clockTime, dayLabel } from "../lib/meetings";
 import { useMenu } from "../lib/useMenu";
 import { GENERAL, templates as templatesApi, type Template } from "../lib/templates";
 
 type View = "enhanced" | "mine" | "transcript";
 
-export function NotePage({ meetingId, startNow = false }: { meetingId: string; startNow?: boolean }) {
+export function NotePage({
+  meetingId,
+  startNow = false,
+  onHome,
+}: {
+  meetingId: string;
+  startNow?: boolean;
+  onHome: () => void;
+}) {
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState<string | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
@@ -38,6 +49,7 @@ export function NotePage({ meetingId, startNow = false }: { meetingId: string; s
   const [error, setError] = useState<string | null>(null);
   const [startedAt, setStartedAt] = useState<string | null>(null);
   const [discarded, setDiscarded] = useState(false);
+  const [confirmTrash, setConfirmTrash] = useState(false);
   const [enhanced, setEnhanced] = useState<NoteBlock[] | null>(null);
   const [edited, setEdited] = useState(false);
   const editedRef = useRef(false);
@@ -46,6 +58,8 @@ export function NotePage({ meetingId, startNow = false }: { meetingId: string; s
   const writingRef = useRef<string | null>(null);
   writingRef.current = writing;
   const [view, setView] = useState<View>("mine");
+  // A tab picked while the note loads isn't taken back by the loading.
+  const pickedRef = useRef(false);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [highlight, setHighlight] = useState<Span | null>(null);
   const [templateList, setTemplateList] = useState<Template[]>([]);
@@ -67,7 +81,7 @@ export function NotePage({ meetingId, startNow = false }: { meetingId: string; s
       setEnhanced(r.enhanced_notes);
       setTemplateId(r.meeting.template_id ?? GENERAL);
       setEdited(r.enhanced_edited);
-      if (r.enhanced_notes?.length) setView("enhanced");
+      if (r.enhanced_notes?.length && !pickedRef.current) setView("enhanced");
     });
     store.getTranscript(meetingId).then((segs: TranscriptSegment[]) => {
       if (live)
@@ -154,7 +168,7 @@ export function NotePage({ meetingId, startNow = false }: { meetingId: string; s
           break;
         case "delta":
           // Opened partway through. Otherwise stay where the user went.
-          if (writingRef.current === null) setView("enhanced");
+          if (writingRef.current === null && !pickedRef.current) setView("enhanced");
           setWriting((w) => (w ?? "") + e.text);
           break;
         case "done":
@@ -284,234 +298,263 @@ export function NotePage({ meetingId, startNow = false }: { meetingId: string; s
       setDiscarded(true);
     });
 
+  const crumb = (
+    <>
+      <button className="crumb" onClick={onHome} aria-label="Back to Home">
+        Home
+      </button>
+      <CrumbIcon />
+    </>
+  );
   if (discarded) {
     return (
-      <div className="page">
+      <Panel crumb={crumb} title={<span className="head__title">{title || "New note"}</span>}>
         <div className="empty">
           <strong>Moved to trash</strong>
-          You can restore it from the trash on Home.
+          You can restore it in Settings.
         </div>
-      </div>
+      </Panel>
     );
   }
 
+  const tab = (v: View, name: string) => (
+    <button
+      className="tab"
+      aria-pressed={view === v || (v === "mine" && view === "enhanced" && !hasEnhanced)}
+      onClick={() => {
+        pickedRef.current = true;
+        setView(v);
+        setHighlight(null);
+      }}
+    >
+      {name}
+    </button>
+  );
+
   return (
-    <div className="page">
-      <input
-        className="display note__title"
-        value={title}
-        placeholder="New note"
-        aria-label="Note title"
-        onChange={(e) => setTitle(e.target.value)}
-        onBlur={() => title.trim() && store.renameMeeting(meetingId, title.trim())}
-      />
-      <div className="note__bar">
-        <ViewSwitch
-          view={view}
-          onView={(v) => {
-            setView(v);
-            setHighlight(null);
-          }}
-          hasEnhanced={hasEnhanced}
-          onRegenerate={canGenerate ? () => (edited ? askToRegenerate() : void generate()) : undefined}
-          templates={templateList}
-          templateId={templateId}
-          onTemplate={chooseTemplate}
-        />
-        {!live && startedAt && <span className="note__date">{day(startedAt)}</span>}
-        <span className="note__spacer" />
-        {view === "transcript" && lines.length > 0 && <CopyButton lines={lines} speakers={speakers} />}
-        {state === "recording" ? (
-          <span className="livepill" role="group" aria-label="Transcribing">
-            <Bars levels={levels} paused={false} />
-            <button className="livepill__stop" onClick={() => run(recording.stop)} aria-label="Stop" title="Stop">
-              <StopIcon />
-            </button>
-          </span>
-        ) : (
-          <button className="pill" onClick={() => (state === "paused" ? run(() => recording.pause(false)) : start())}>
-            {live || lines.length ? "Resume" : "Start"}
-          </button>
-        )}
-      </div>
-      <MoreMenu onDiscard={discard} />
-
-      <ConsentNotice meetingId={meetingId} />
-      {(warning || error) && (
-        <div className="note__alert" role="alert">
-          {error ?? warning}
-        </div>
-      )}
-      {confirmRegenerate && canGenerate && view === "enhanced" && (
-        <div className="note__alert note__consent" role="alert">
-          <span>This replaces your edits to these notes.</span>
-          <button className="linkbtn" onClick={generate}>
-            Regenerate anyway
-          </button>
-          <button className="linkbtn" onClick={() => setConfirmRegenerate(false)}>
-            Cancel
-          </button>
-        </div>
-      )}
-
-      {view === "transcript" ? (
+    <Panel
+      crumb={crumb}
+      title={<span className="head__title">{title || "New note"}</span>}
+      actions={
         <>
-          {!live && <NoteAudio meetingId={meetingId} />}
-          <TranscriptView
-            meetingId={meetingId}
-            lines={lines}
-            speakers={speakers}
-            interim={interim}
-            live={live}
-            highlight={highlight}
-          />
-        </>
-      ) : view === "enhanced" && hasEnhanced ? (
-        <div className="enhanced" aria-label="Enhanced notes" aria-busy={writing !== null}>
-          {writing !== null ? (
-            <Streaming text={writing} />
+          {state === "recording" ? (
+            <span className="livepill" role="group" aria-label="Transcribing">
+              <Bars levels={levels} paused={false} />
+              Recording
+              <button className="livepill__stop" onClick={() => run(recording.stop)} aria-label="Stop" title="Stop">
+                <StopIcon />
+              </button>
+            </span>
           ) : (
-            enhanced!.map((b, i) => <Block key={i} block={b} onEdit={(t) => editBlock(i, t)} onSource={openSource} />)
+            <button className="btn" onClick={() => (state === "paused" ? run(() => recording.pause(false)) : start())}>
+              {live || lines.length ? "Resume" : "Start"}
+            </button>
+          )}
+          <MoreMenu onDiscard={() => setConfirmTrash(true)} />
+          {confirmTrash && (
+            <ConfirmTrash
+              title={title}
+              live={live}
+              onCancel={() => setConfirmTrash(false)}
+              onConfirm={() => {
+                setConfirmTrash(false);
+                void discard();
+              }}
+            />
+          )}
+        </>
+      }
+      tabs={
+        <>
+          {hasEnhanced && tab("enhanced", "AI notes")}
+          {tab("mine", "My notes")}
+          {tab("transcript", "Transcript")}
+          <span className="spacer" />
+          {view === "transcript" && lines.length > 0 && <CopyButton lines={lines} speakers={speakers} />}
+        </>
+      }
+      footer={
+        <div className="bottombar">
+          <MeetingChat
+            meetingId={meetingId}
+            live={live}
+            onAddToNotes={writing === null ? addToNotes : undefined}
+            hasContent={live || lines.length > 0 || Boolean(notes?.trim())}
+            onCite={showSpan}
+          />
+        </div>
+      }
+    >
+      <div className="doc">
+        <div className="doc__main">
+          <input
+            className="note__title"
+            value={title}
+            placeholder="New note"
+            aria-label="Note title"
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            onBlur={() => title.trim() && store.renameMeeting(meetingId, title.trim())}
+          />
+
+          <ConsentNotice meetingId={meetingId} />
+          {(warning || error) && (
+            <div className="alert" role="alert">
+              {error ?? warning}
+            </div>
+          )}
+          {confirmRegenerate && canGenerate && view === "enhanced" && (
+            <div className="alert alert--row" role="alert">
+              <span>This replaces your edits to these notes.</span>
+              <button className="btn" onClick={() => setConfirmRegenerate(false)}>
+                Cancel
+              </button>
+              <button className="btn btn--primary" onClick={generate}>
+                Regenerate anyway
+              </button>
+            </div>
+          )}
+
+          {view === "transcript" ? (
+            <>
+              {!live && <NoteAudio meetingId={meetingId} />}
+              <TranscriptView
+                meetingId={meetingId}
+                lines={lines}
+                speakers={speakers}
+                interim={interim}
+                live={live}
+                highlight={highlight}
+              />
+            </>
+          ) : view === "enhanced" && hasEnhanced ? (
+            <div className="enhanced" aria-label="Enhanced notes" aria-busy={writing !== null}>
+              {writing !== null ? (
+                <Streaming text={writing} />
+              ) : (
+                enhanced!.map((b, i) => <Block key={i} block={b} onEdit={(t) => editBlock(i, t)} onSource={openSource} />)
+              )}
+            </div>
+          ) : (
+            notes !== null && (
+              <Notepad
+                key={padKey}
+                initial={notes}
+                templates={templateList}
+                onPickTemplate={chooseTemplate}
+                onSave={(text) => {
+                  notesRef.current = text;
+                  setNotes(text);
+                  store.setRawNotes(meetingId, text);
+                }}
+              />
+            )
+          )}
+          {view !== "transcript" && !hasEnhanced && canGenerate && (
+            <button className="btn note__generate" onClick={generate}>
+              Generate notes
+            </button>
           )}
         </div>
-      ) : (
-        notes !== null && (
-          <Notepad
-            key={padKey}
-            initial={notes}
-            templates={templateList}
-            onPickTemplate={chooseTemplate}
-            onSave={(text) => {
-              notesRef.current = text;
-              setNotes(text);
-              store.setRawNotes(meetingId, text);
-            }}
-          />
-        )
-      )}
-      {view !== "transcript" && !hasEnhanced && canGenerate && (
-        <button className="btn btn--soft note__generate" onClick={generate}>
-          Generate notes
-        </button>
-      )}
 
-      <div className="bottombar">
-        <MeetingChat
-          meetingId={meetingId}
-          live={live}
-          onAddToNotes={writing === null ? addToNotes : undefined}
-          hasContent={live || lines.length > 0 || Boolean(notes?.trim())}
-          onCite={showSpan}
-        />
+        <aside className="props" aria-label="Meeting details">
+          <h2 className="props__label">Details</h2>
+          {startedAt && (
+            <span className="prop">
+              <CalendarIcon />
+              {dayLabel(new Date(startedAt))}, {clockTime(startedAt)}
+            </span>
+          )}
+          {lines.length > 0 && (
+            <span className="prop">
+              <ClockIcon />
+              {length(lines)}
+            </span>
+          )}
+          <TemplateMenu
+            templates={templateList}
+            templateId={templateId}
+            onTemplate={chooseTemplate}
+            onRegenerate={hasEnhanced && canGenerate ? () => (edited ? askToRegenerate() : void generate()) : undefined}
+          />
+          {lines.length > 0 && (
+            <>
+              <h2 className="props__label">People</h2>
+              {people(lines, speakers).map((name) => (
+                <span className="prop" key={name}>
+                  <span className="avatar" data-voice={voice(name, speakers)} aria-hidden>
+                    {initial(name)}
+                  </span>
+                  {name}
+                </span>
+              ))}
+            </>
+          )}
+        </aside>
       </div>
-    </div>
+    </Panel>
   );
 }
 
-/** "Today", or "Dec 17" (with the year when it isn't this one). */
-function day(iso: string): string {
-  const d = new Date(iso);
-  const now = new Date();
-  if (d.toDateString() === now.toDateString()) return "Today";
-  const year = d.getFullYear() === now.getFullYear() ? undefined : "numeric";
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year });
+/** Everyone heard, me first. */
+function people(lines: Line[], speakers: Speaker[]): string[] {
+  const names = [...new Set(lines.map((l) => who(l, speakers)))];
+  return names.sort((a, b) => Number(b === "Me") - Number(a === "Me"));
 }
 
-/** Notes or transcript. The notes side also opens the menu with everything
- *  about how the notes are written. */
-function ViewSwitch({
-  view,
-  onView,
-  hasEnhanced,
-  onRegenerate,
+/** How long the recorded part is. */
+function length(lines: Line[]): string {
+  const mins = Math.round(Math.max(...lines.map((l) => l.end_ms)) / 60_000);
+  if (mins < 1) return "Under a minute";
+  return mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h ${mins % 60} min`;
+}
+
+/** How the notes are written: the template, and writing them again. */
+function TemplateMenu({
   templates,
   templateId,
   onTemplate,
+  onRegenerate,
 }: {
-  view: View;
-  onView: (v: View) => void;
-  hasEnhanced: boolean;
-  onRegenerate?: () => void;
   templates: Template[];
   templateId: string;
   onTemplate: (id: string) => void;
+  onRegenerate?: () => void;
 }) {
   const { open, setOpen, ref } = useMenu();
-  // Where the notes side goes back to from the transcript.
-  const last = useRef<View>("mine");
-  if (view !== "transcript") last.current = view;
-  const notesView = last.current === "enhanced" && hasEnhanced ? "enhanced" : "mine";
-  const onTranscript = view === "transcript";
-  const label = notesView === "enhanced" ? "Enhanced" : "My notes";
+  if (templates.length === 0) return null;
+  const name = templates.find((t) => t.id === templateId)?.name ?? "General";
   const pick = (f: () => void) => () => {
     setOpen(false);
     f();
   };
   return (
-    <div className="switch" ref={ref}>
+    <div className="props__menu" ref={ref}>
       <button
-        className="switch__side"
-        aria-pressed={!onTranscript}
-        aria-label={onTranscript ? "Show notes" : `Notes view: ${label}`}
-        aria-haspopup={onTranscript ? undefined : "menu"}
-        aria-expanded={onTranscript ? undefined : open}
-        title={onTranscript ? label : undefined}
-        onClick={() => (onTranscript ? onView(notesView) : setOpen(!open))}
+        className="prop prop--btn"
+        aria-label={`Template: ${name}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="How the notes are written"
+        onClick={() => setOpen(!open)}
       >
-        {notesView === "enhanced" ? <SparkIcon /> : <NotesIcon />}
-        {!onTranscript && (
-          <>
-            {label} <ChevronIcon />
-          </>
-        )}
-      </button>
-      <button
-        className="switch__side"
-        aria-pressed={onTranscript}
-        aria-label="Transcript"
-        title="Transcript"
-        onClick={pick(() => onView("transcript"))}
-      >
-        <SpeechIcon />
-        {onTranscript && "Transcript"}
+        <NotesIcon />
+        {name}
+        <ChevronIcon />
       </button>
       {open && (
-        <div className="menu" role="menu" aria-label="Notes view">
-          <button role="menuitemradio" aria-checked={view === "mine"} onClick={pick(() => onView("mine"))}>
-            <NotesIcon /> My notes
-          </button>
-          {hasEnhanced && (
-            <div className="menu__row">
-              <button role="menuitemradio" aria-checked={view === "enhanced"} onClick={pick(() => onView("enhanced"))}>
-                <SparkIcon /> Enhanced notes
+        <div className="menu" role="menu" aria-label="Template">
+          {templates.map((t) => (
+            <button key={t.id} role="menuitemradio" aria-checked={t.id === templateId} onClick={pick(() => onTemplate(t.id))}>
+              {t.name}
+            </button>
+          ))}
+          {onRegenerate && (
+            <div className="menu__group">
+              <button role="menuitem" onClick={pick(onRegenerate)}>
+                <RedoIcon />
+                Regenerate notes
               </button>
-              {onRegenerate && (
-                <button
-                  role="menuitem"
-                  className="menu__icon"
-                  aria-label="Regenerate notes"
-                  title="Regenerate"
-                  onClick={pick(onRegenerate)}
-                >
-                  <RedoIcon />
-                </button>
-              )}
-            </div>
-          )}
-          {templates.length > 0 && (
-            <div role="group" aria-label="Templates" className="menu__group">
-              <span className="menu__label">Template</span>
-              {templates.map((t) => (
-                <button
-                  key={t.id}
-                  role="menuitemradio"
-                  aria-checked={t.id === templateId}
-                  onClick={pick(() => onTemplate(t.id))}
-                >
-                  {t.name}
-                  {t.id === templateId && <CheckIcon />}
-                </button>
-              ))}
             </div>
           )}
         </div>
@@ -549,7 +592,7 @@ function CopyButton({ lines, speakers }: { lines: Line[]; speakers: Speaker[] })
   const text = () => lines.map((l) => `${who(l, speakers)}: ${l.text}`).join("\n");
   return (
     <button
-      className="iconbtn iconbtn--ring"
+      className="btn"
       aria-label={copied ? "Copied" : "Copy transcript"}
       title="Copy transcript"
       onClick={() =>
@@ -562,7 +605,8 @@ function CopyButton({ lines, speakers }: { lines: Line[]; speakers: Speaker[] })
         )
       }
     >
-      {copied ? <CheckIcon /> : <CopyIcon />}
+      <CopyIcon />
+      {copied ? "Copied" : "Copy"}
     </button>
   );
 }
@@ -710,14 +754,14 @@ function TranscriptView({
   const ref = useRef<HTMLElement>(null);
   const follow = useRef(true);
   useEffect(() => {
-    const page = ref.current?.closest(".main");
+    const page = ref.current?.closest(".scroll");
     if (!page) return;
     const onScroll = () => (follow.current = page.scrollHeight - page.scrollTop - page.clientHeight < 40);
     page.addEventListener("scroll", onScroll);
     return () => page.removeEventListener("scroll", onScroll);
   }, []);
   useEffect(() => {
-    const page = ref.current?.closest(".main");
+    const page = ref.current?.closest(".scroll");
     if (page && live && follow.current && !highlight) page.scrollTop = page.scrollHeight;
   }, [lines, interim, live, highlight]);
   useEffect(() => {
@@ -744,11 +788,14 @@ function Streaming({ text }: { text: string }) {
   );
 }
 
+/** A bullet. To-dos ("- [ ] ...") read as bullets too. */
+const BULLET = /^[-*•]\s+(\[[ xX]\]\s+)?/;
+
 function kindOf(text: string): { kind: "h" | "li" | "p"; body: string; indent: number } {
   const indent = Math.min(3, Math.floor((text.length - text.trimStart().length) / 2));
   const t = text.trim();
   if (/^#{1,6}\s/.test(t)) return { kind: "h", body: t.replace(/^#{1,6}\s+/, ""), indent: 0 };
-  if (/^[-*•]\s/.test(t)) return { kind: "li", body: t.replace(/^[-*•]\s+/, ""), indent };
+  if (BULLET.test(t)) return { kind: "li", body: t.replace(BULLET, ""), indent };
   return { kind: "p", body: t, indent: 0 };
 }
 
@@ -773,8 +820,10 @@ function Block({
   onSource: (s: SourceRef) => void;
 }) {
   const { kind, body, indent } = kindOf(block.text);
-  const prefix = block.text.slice(0, block.text.length - block.text.trimStart().length) +
-    (kind === "h" ? block.text.trim().match(/^#{1,6}\s+/)![0] : kind === "li" ? block.text.trim().match(/^[-*•]\s+/)![0] : "");
+  // What comes before the words, kept as it is when they're edited.
+  const mark = { h: /^#{1,6}\s+/, li: BULLET, p: /^/ }[kind];
+  const prefix =
+    block.text.slice(0, block.text.length - block.text.trimStart().length) + block.text.trim().match(mark)![0];
   return (
     <div
       className={`nb nb--${kind}${block.ai_generated ? " nb--ai" : ""}`}
@@ -796,7 +845,7 @@ function Block({
           aria-label={`Source: ${sourceLabel(block.sources[0])}`}
           onClick={() => onSource(block.sources[0])}
         >
-          {block.sources[0].kind === "transcript" ? "↗" : "✎"}
+          {block.sources[0].kind === "transcript" ? stamp(block.sources[0].start_ms) : <NotesIcon />}
         </button>
       )}
     </div>

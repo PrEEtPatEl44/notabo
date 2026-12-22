@@ -2,7 +2,7 @@
 // and the "recording" event they emit (src-tauri/src/recording.rs).
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { Channel } from "./store";
+import { changing, type Channel } from "./store";
 
 export type RecordingState = "recording" | "paused" | "stopped";
 
@@ -32,7 +32,7 @@ export const recording = {
   start: (id: string) => invoke<void>("start_recording", { id }),
   pause: (paused: boolean) => invoke<void>("pause_recording", { paused }),
   stop: () => invoke<void>("stop_recording"),
-  discard: () => invoke<void>("discard_recording"),
+  discard: () => changing(invoke<void>("discard_recording")),
   status: () => invoke<RecordingStatus | null>("recording_status"),
 };
 

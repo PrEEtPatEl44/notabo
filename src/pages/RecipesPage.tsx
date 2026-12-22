@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Panel } from "../components/Panel";
 import { recipes as recipesApi, type Recipe } from "../lib/recipes";
 
 const EMPTY: Recipe = { id: "", slash_command: "", name: "", prompt: "", scope: "single_meeting", built_in: false };
@@ -27,19 +28,22 @@ export function RecipesPage() {
 
   const section = (title: string, items: Recipe[]) =>
     items.length > 0 && (
-      <section className="settings__section" aria-label={title}>
-        <h2 className="section-label">{title}</h2>
+      <section aria-label={title}>
+        <h2 className="group">
+          {title}
+          <span className="group__count">{items.length}</span>
+        </h2>
         <ul className="recipes">
           {items.map((r) => (
             <li key={r.id} className="recipe">
               <div className="recipe__head">
-                <code>/{r.slash_command}</code>
                 <strong>{r.name}</strong>
-                {r.scope === "multi_meeting" && <span className="chip">Across meetings · coming with Home chat</span>}
+                <code>/{r.slash_command}</code>
+                {r.scope === "multi_meeting" && <span className="tag">Across meetings, not available yet</span>}
                 <span className="recipe__actions">
                   {r.built_in ? (
                     <button
-                      className="linkbtn"
+                      className="btn"
                       aria-label={`Duplicate ${r.name}`}
                       onClick={() => setDraft({ ...r, id: "", built_in: false, name: `${r.name} (copy)`, slash_command: `${r.slash_command}-copy` })}
                     >
@@ -47,11 +51,11 @@ export function RecipesPage() {
                     </button>
                   ) : (
                     <>
-                      <button className="linkbtn" aria-label={`Edit ${r.name}`} onClick={() => setDraft(r)}>
+                      <button className="btn" aria-label={`Edit ${r.name}`} onClick={() => setDraft(r)}>
                         Edit
                       </button>
                       <button
-                        className="linkbtn"
+                        className="btn"
                         aria-label={`Delete ${r.name}`}
                         onClick={() => recipesApi.remove(r.id).then(refresh, (e) => setError(String(e)))}
                       >
@@ -69,12 +73,24 @@ export function RecipesPage() {
     );
 
   return (
-    <div className="page">
-      <h1 className="display">Recipes</h1>
-      <p className="muted">Saved prompts. Type / in a note's chat to run one on that meeting.</p>
-
-      {draft ? (
-        <section className="settings__section tplform" aria-label="Recipe editor">
+    <Panel
+      title={<h1 className="head__title">Recipes</h1>}
+      actions={
+        !draft && (
+          <button className="btn btn--primary" onClick={() => setDraft({ ...EMPTY })}>
+            New recipe
+          </button>
+        )
+      }
+    >
+      <p className="lede">Saved prompts. Type / in a note's chat to run one on that meeting.</p>
+      {error && (
+        <p className="alert alert--list" role="alert">
+          {error}
+        </p>
+      )}
+      {draft && (
+        <section className="editor" aria-label="Recipe editor">
           <label className="field">
             <span className="field__label">Name</span>
             <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
@@ -107,24 +123,14 @@ export function RecipesPage() {
             <button className="btn btn--primary" onClick={save}>
               Save recipe
             </button>
-            <button className="btn btn--soft" onClick={() => setDraft(null)}>
+            <button className="btn" onClick={() => setDraft(null)}>
               Cancel
             </button>
           </div>
         </section>
-      ) : (
-        <button className="btn btn--soft recipes__new" onClick={() => setDraft({ ...EMPTY })}>
-          New recipe
-        </button>
       )}
-      {error && (
-        <p className="settings__error" role="alert">
-          {error}
-        </p>
-      )}
-
       {list && section("My recipes", list.filter((r) => !r.built_in))}
       {list && section("Built-in", list.filter((r) => r.built_in))}
-    </div>
+    </Panel>
   );
 }

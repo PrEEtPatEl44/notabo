@@ -725,3 +725,27 @@ fn names_from_the_meeting_app_are_used_until_the_user_says_otherwise() {
     store.name_speaker(m.id, &ada, None).unwrap();
     assert_eq!(names(&store, m.id)[0], "Ada Lovelace");
 }
+
+#[test]
+fn who_spoke_lists_each_named_voice_once() {
+    let store = Store::open_in_memory().unwrap();
+    let m = store.create_meeting("Team").unwrap();
+    store
+        .append_segment(&segment(m.id, Channel::Mic, 0, "Hello"))
+        .unwrap();
+    let bo = notabo_core::name_label("Bo");
+    for (label, at) in [("speaker_4", 1_000), (&bo, 2_000), ("speaker_7", 59_000)] {
+        store.append_segment(&said(m.id, label, at)).unwrap();
+    }
+    let who = |id| store.who_spoke().unwrap().remove(&id);
+    assert_eq!(who(m.id).unwrap(), ["Bo"], "the others have no name yet");
+
+    let ada = store.person_named("Ada").unwrap();
+    for label in ["speaker_4", "speaker_7"] {
+        store.name_speaker(m.id, label, Some(ada.id)).unwrap();
+    }
+    assert_eq!(who(m.id).unwrap(), ["Ada", "Bo"]);
+
+    store.trash(m.id).unwrap();
+    assert_eq!(who(m.id), None);
+}

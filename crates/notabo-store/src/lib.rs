@@ -9,7 +9,7 @@
 //! - Deleting a meeting moves it to the trash (`deleted_at`); trashed meetings
 //!   are hidden from lists and search until restored or purged.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
 
@@ -75,7 +75,7 @@ pub struct MeetingSummary {
 }
 
 /// Where each `[T#]` in an answer points: line number to `(start_ms, end_ms)`.
-pub type Cites = std::collections::BTreeMap<u32, (u64, u64)>;
+pub type Cites = BTreeMap<u32, (u64, u64)>;
 
 /// One message in a meeting's chat.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -232,6 +232,39 @@ impl Store {
             limit,
             offset,
         )
+    }
+
+    /// Who spoke in each meeting that isn't in the trash, besides you, in the
+    /// order they were first heard. Only voices with a name.
+    pub fn who_spoke(&self) -> Result<HashMap<MeetingId, Vec<String>>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.meeting_id, COALESCE(s.speaker, '') AS label,
+                    p.id, p.name, p.email, p.company_domain
+             FROM transcript_segments s
+             JOIN meetings m ON m.id = s.meeting_id AND m.deleted_at IS NULL
+             LEFT JOIN meeting_speakers n ON n.meeting_id = s.meeting_id AND n.speaker = label
+             LEFT JOIN people p ON p.id = n.person_id
+             WHERE s.channel = 'system'
+             GROUP BY s.meeting_id, label
+             ORDER BY s.meeting_id, MIN(s.start_ms)",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut all: HashMap<MeetingId, Vec<String>> = HashMap::new();
+        while let Some(r) = rows.next()? {
+            let name = match r.get_ref(2)? {
+                rusqlite::types::ValueRef::Null => {
+                    notabo_core::label_name(&r.get::<_, String>(1)?).map(String::from)
+                }
+                _ => Some(read_person_at(r, 2)?.display_name()),
+            };
+            let Some(name) = name else { continue };
+            let people = all.entry(parse_uuid(&r.get::<_, String>(0)?)?).or_default();
+            // Two labels with one name are one person.
+            if !people.contains(&name) {
+                people.push(name);
+            }
+        }
+        Ok(all)
     }
 
     /// Meetings in the trash, most recently deleted first.
