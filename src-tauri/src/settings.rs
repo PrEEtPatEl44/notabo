@@ -25,9 +25,12 @@ pub struct Transcription {
     pub model: String,
     /// BCP-47 language, or "multi" for automatic.
     pub language: String,
-    /// Keep the meeting audio after it's transcribed. Off by default: audio
-    /// is deleted once the transcript is saved.
+    /// Save the meeting audio on this Mac (`recordings/` next to the
+    /// database), to play back and reuse. Off by default: audio is only
+    /// streamed to transcription, never written to disk.
     pub keep_recordings: bool,
+    /// Show the overlay while recording, when Porridge isn't in front.
+    pub show_overlay: bool,
 }
 
 impl Default for Transcription {
@@ -35,8 +38,9 @@ impl Default for Transcription {
         Self {
             provider: TranscriptionProvider::Deepgram,
             model: DEFAULT_TRANSCRIPTION_MODEL.into(),
-            language: "en".into(),
+            language: "multi".into(),
             keep_recordings: false,
+            show_overlay: true,
         }
     }
 }
@@ -90,6 +94,8 @@ pub struct Detection {
     pub meet: bool,
     /// Stop transcribing when the call ends.
     pub auto_stop: bool,
+    /// Remind a minute before meetings in the calendar.
+    pub remind: bool,
 }
 
 impl Default for Detection {
@@ -99,6 +105,7 @@ impl Default for Detection {
             zoom: true,
             meet: true,
             auto_stop: true,
+            remind: true,
         }
     }
 }
@@ -158,6 +165,7 @@ mod tests {
         let s = Settings::load(&store).unwrap();
         assert_eq!(s.ai.chat_model, "openai/gpt-6-sol");
         assert_eq!(s.transcription.model, "nova-3");
+        assert_eq!(s.transcription.language, "multi");
         assert_eq!(s.server_url, None);
         assert!(
             !s.transcription.keep_recordings,

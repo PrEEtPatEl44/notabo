@@ -59,7 +59,8 @@ impl std::fmt::Debug for DeepgramAuth {
 pub struct DeepgramConfig {
     pub auth: DeepgramAuth,
     pub model: String,
-    /// BCP-47 language, e.g. `en`. `None` lets Deepgram use its default.
+    /// BCP-47 language, e.g. `en`, or `multi` to detect it as people speak.
+    /// `None` means English: that's Deepgram's default.
     pub language: Option<String>,
     /// Words to boost (names, product terms). Sent as repeated `keyterm` params.
     pub keyterms: Vec<String>,
@@ -111,6 +112,10 @@ impl DeepgramConfig {
                 .append_pair("utterance_end_ms", "1000");
             if let Some(lang) = &self.language {
                 q.append_pair("language", lang);
+                if lang == "multi" {
+                    // Cut at shorter pauses, where speakers switch language.
+                    q.append_pair("endpointing", "100");
+                }
             }
             if diarize {
                 q.append_pair("diarize_model", "latest");
@@ -555,6 +560,12 @@ mod tests {
         assert!(has("diarize_model", "latest"));
         assert!(has("keyterm", "Porridge") && has("keyterm", "Acme"));
         assert!(has("language", "en"));
+        assert!(!url.query_pairs().any(|(k, _)| k == "endpointing"));
+        cfg.language = Some("multi".into());
+        let any = cfg.listen_url(true).unwrap();
+        let has_any = |k: &str, v: &str| any.query_pairs().any(|p| p == (k.into(), v.into()));
+        assert!(has_any("language", "multi") && has_any("endpointing", "100"));
+        assert!(has_any("diarize_model", "latest"), "with speaker labels");
         let no_diarize = cfg.listen_url(false).unwrap();
         assert!(!no_diarize.query_pairs().any(|(k, _)| k == "diarize_model"));
     }

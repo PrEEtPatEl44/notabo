@@ -111,10 +111,19 @@ pub fn list_trash(db: State<'_, Db>) -> Result<Vec<MeetingSummary>> {
     with(&db, |s| s.list_trash())
 }
 
-/// Permanently deletes everything in the trash. The UI asks first.
+/// Permanently deletes everything in the trash, saved audio included. The
+/// UI asks first.
 #[tauri::command]
-pub fn empty_trash(db: State<'_, Db>) -> Result<usize> {
-    with(&db, |s| s.empty_trash())
+pub fn empty_trash(
+    db: State<'_, Db>,
+    recordings: State<'_, crate::recordings::Recordings>,
+) -> Result<usize> {
+    let trashed = with(&db, |s| s.list_trash())?;
+    let n = with(&db, |s| s.empty_trash())?;
+    for m in trashed {
+        crate::recordings::delete(&recordings, m.id);
+    }
+    Ok(n)
 }
 
 // ---------- app status and settings ----------
@@ -177,6 +186,16 @@ fn effective_url(settings: &Settings, dev: &DevEnv) -> Option<String> {
         .or_else(|| dev.server_url.clone())
 }
 
+/// The server's URL and this Mac's credential for it.
+pub fn server<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(String, String)> {
+    let dev = app.state::<DevEnv>();
+    let url = effective_url(&load_settings(&app.state()), &dev)
+        .ok_or("Add your Porridge server URL first")?;
+    let token = effective_token(&app.state::<Secrets>(), &dev)?
+        .ok_or("Sign in to your Porridge server first")?;
+    Ok((url.trim_end_matches('/').to_string(), token))
+}
+
 fn effective_token(secrets: &Secrets, dev: &DevEnv) -> Result<Option<String>> {
     Ok(secrets.get()?.or_else(|| dev.device_token.clone()))
 }
@@ -197,14 +216,22 @@ pub async fn get_settings(
 }
 
 #[tauri::command]
-pub fn save_settings(db: State<'_, Db>, settings: Settings) -> Result<()> {
+pub fn save_settings<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    db: State<'_, Db>,
+    settings: Settings,
+) -> Result<()> {
     let store = match &db.store {
         Ok(store) => store
             .lock()
             .map_err(|_| "the database is unavailable".to_string())?,
         Err(e) => return Err(format!("Settings can't be saved: {e}")),
     };
-    settings.save(&store)
+    settings.save(&store)?;
+    drop(store);
+    // The overlay may have been turned on or off.
+    crate::overlay::sync(&app);
+    Ok(())
 }
 
 /// Where the signed-in email is kept (not secret, unlike the session token).
@@ -312,7 +339,10 @@ pub struct RecordingStatus {
     pub elapsed_secs: u64,
 }
 
-fn emit_live<R: tauri::Runtime>(app: &tauri::AppHandle<R>, event: &crate::recording::LiveEvent) {
+pub(crate) fn emit_live<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    event: &crate::recording::LiveEvent,
+) {
     use tauri::Emitter;
     let _ = app.emit("recording", event);
 }
@@ -358,8 +388,7 @@ pub async fn start_recording<R: tauri::Runtime>(
     let mut config =
         DeepgramConfig::with_token_source(Arc::new(ServerTokenSource::deepgram(&url, token)));
     config.model = settings.transcription.model.clone();
-    config.language =
-        Some(settings.transcription.language.clone()).filter(|l| !l.is_empty() && l != "multi");
+    config.language = Some(settings.transcription.language.clone()).filter(|l| !l.is_empty());
     let provider = Arc::new(DeepgramProvider::new(config));
 
     let mut mic = porridge_audio::mic::start().map_err(|e| format!("Microphone: {e}"))?;
@@ -397,6 +426,12 @@ pub async fn start_recording<R: tauri::Runtime>(
         .map(|seg| seg.end_ms)
         .max()
         .map_or(0, |end| end + 1_000);
+    // Saved only on this Mac, and only if Settings says so.
+    let tap = if settings.transcription.keep_recordings {
+        crate::recordings::tap(&app, id, offset_ms)
+    } else {
+        None
+    };
     let save_app = app.clone();
     let sink_app = app.clone();
     let fail_app = app.clone();
@@ -419,11 +454,36 @@ pub async fn start_recording<R: tauri::Runtime>(
                 let _ = stop_session(&app).await;
             });
         }),
+        tap,
     )
     .await?;
     *slot = Some(session);
     recorder.active.store(true, Ordering::Relaxed);
     crate::tray::set_recording(&app, true);
+    if offset_ms == 0 {
+        crate::calendar::link_started(&app, id);
+    }
+    crate::overlay::step_aside(&app);
+    Ok(())
+}
+
+/// Starts recording a note from a popup and opens it in the main window,
+/// which stays out of the way if the overlay is there to show the recording.
+pub async fn take_notes<R: tauri::Runtime>(app: &tauri::AppHandle<R>, id: MeetingId) -> Result<()> {
+    use tauri::Emitter;
+    start_recording(
+        app.clone(),
+        app.state(),
+        app.state(),
+        app.state(),
+        app.state(),
+        id,
+    )
+    .await?;
+    if !crate::overlay::turned_on(app) {
+        crate::tray::show_main(app);
+    }
+    let _ = app.emit("open-note", id);
     Ok(())
 }
 
@@ -453,8 +513,11 @@ pub async fn stop_session<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Resul
         .active
         .store(false, std::sync::atomic::Ordering::Relaxed);
     crate::tray::set_recording(app, false);
+    crate::overlay::sync(app);
     let id = session.meeting_id;
+    // Stopping drops the audio tap, which closes the take's files.
     session.stop().await;
+    crate::recordings::finish(app, id);
     app.state::<Db>()
         .run(|s| s.end_meeting(id, chrono::Utc::now()))?;
     Ok(id)

@@ -15,6 +15,10 @@ pub trait Node: Sized + Clone {
     fn title(&self) -> String;
     fn description(&self) -> String;
     fn value(&self) -> String;
+    /// The address of a web page (`AXWebArea`); empty for anything else.
+    fn url(&self) -> String {
+        String::new()
+    }
     fn enabled(&self) -> bool;
     fn children(&self) -> Vec<Self>;
     /// `AXPress`. False if the app refused.
@@ -302,6 +306,8 @@ pub mod zoom {
         sent
     }
 }
+
+pub mod meet;
 
 #[cfg(test)]
 mod tests {

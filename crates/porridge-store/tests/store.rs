@@ -528,3 +528,50 @@ fn read_only_open_needs_an_up_to_date_database() {
     ));
     assert!(Store::open_read_only(dir.path().join("missing.db")).is_err());
 }
+
+#[test]
+fn notes_link_to_calendar_events_and_reuse_the_series_template() {
+    let store = Store::open_in_memory().unwrap();
+    let last = store.create_meeting("Weekly sync").unwrap().id;
+    store
+        .link_event(last, "abc_20261214T150000Z", Some("abc"))
+        .unwrap();
+    store.set_meeting_template(last, Some("standup")).unwrap();
+    // Same prefix, another series.
+    let other = store.create_meeting("Other").unwrap().id;
+    store
+        .link_event(other, "abcd_20261215T150000Z", Some("abcd"))
+        .unwrap();
+
+    let next = store.create_meeting("Weekly sync").unwrap().id;
+    store
+        .link_event(next, "abc_20261221T150000Z", Some("abc"))
+        .unwrap();
+    let template = |id| store.get_meeting(id).unwrap().unwrap().meeting.template_id;
+    assert_eq!(template(next).as_deref(), Some("standup"));
+    assert_eq!(template(other), None);
+
+    assert_eq!(
+        store.note_for_event("abc_20261221T150000Z").unwrap(),
+        Some(next)
+    );
+    store.trash(next).unwrap();
+    assert_eq!(store.note_for_event("abc_20261221T150000Z").unwrap(), None);
+}
+
+#[test]
+fn an_email_only_attendee_keeps_their_known_name() {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .upsert_person("Ada", Some("ada@example.com"), None)
+        .unwrap();
+    let p = store
+        .upsert_person(
+            "Ada@example.com",
+            Some("ada@example.com"),
+            Some("example.com"),
+        )
+        .unwrap();
+    assert_eq!(p.name, "Ada");
+    assert_eq!(p.company_domain.as_deref(), Some("example.com"));
+}

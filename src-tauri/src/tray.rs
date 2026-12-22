@@ -40,8 +40,11 @@ pub fn set_recording<R: Runtime>(app: &AppHandle<R>, recording: bool) {
 }
 
 pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
+        let _ = w.unminimize();
         let _ = w.set_focus();
     }
 }

@@ -7,7 +7,7 @@ use axum::{Form, Json, Router, http::StatusCode, routing::post};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use porridge_server::auth::{DEFAULT_GOOGLE_TOKEN_URL, GoogleSignIn, now};
-use porridge_server::{Config, Secret, app, hash_token};
+use porridge_server::{CALENDAR_SCOPE, Config, Secret, app, hash_token};
 use serde_json::{Value, json};
 
 const CLIENT_ID: &str = "porridge-test.apps.googleusercontent.com";
@@ -46,6 +46,28 @@ async fn mock_google(seen: Arc<Mutex<Vec<HashMap<String, String>>>>) -> String {
             let seen = seen.clone();
             async move {
                 seen.lock().unwrap().push(form.clone());
+                if form["grant_type"] == "refresh_token" {
+                    return if form["refresh_token"] == "1//good" {
+                        Ok(Json(
+                            json!({ "access_token": "ya29.new", "expires_in": 3599 }),
+                        ))
+                    } else {
+                        Err((
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({ "error": "invalid_grant" })),
+                        ))
+                    };
+                }
+                if let Some(scope) = match form["code"].as_str() {
+                    "calendar" => Some(CALENDAR_SCOPE),
+                    "unticked" => Some("openid"),
+                    _ => None,
+                } {
+                    return Ok(Json(json!({
+                        "access_token": "ya29.x", "expires_in": 3599,
+                        "refresh_token": "1//good", "scope": scope,
+                    })));
+                }
                 let token = match form["code"].as_str() {
                     "good" => id_token(OWNER, true),
                     "stranger" => id_token("stranger@example.com", true),
@@ -208,4 +230,67 @@ async fn sessions_are_revoked_by_the_allowlist_and_secret() {
     assert_eq!(resp.status(), 401);
     let body: Value = resp.json().await.unwrap();
     assert_eq!(body["code"], "signed_out");
+}
+
+/// POST /v1/calendar/google/{route} as the test device, or signed out.
+async fn calendar(url: &str, route: &str, signed_in: bool, body: Value) -> (u16, Value) {
+    let mut req = reqwest::Client::new()
+        .post(format!("{url}/v1/calendar/google/{route}"))
+        .json(&body);
+    if signed_in {
+        req = req.bearer_auth("pdt_ci");
+    }
+    let resp = req.send().await.unwrap();
+    (
+        resp.status().as_u16(),
+        resp.json().await.unwrap_or(Value::Null),
+    )
+}
+
+#[tokio::test]
+async fn calendar_tokens_go_through_the_server() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let g = mock_google(seen.clone()).await;
+    let url = spawn(app(config(Some(google(&format!("{g}/token")))))).await;
+    let grant = |code: &str| json!({ "code": code, "code_verifier": "v".repeat(43), "redirect_uri": REDIRECT });
+
+    // Only for people signed in to this server.
+    let (status, _) = calendar(&url, "connect", false, grant("calendar")).await;
+    assert_eq!(status, 401);
+    let (status, _) = calendar(&url, "token", false, json!({ "refresh_token": "1//good" })).await;
+    assert_eq!(status, 401);
+    assert!(seen.lock().unwrap().is_empty(), "Google wasn't asked");
+
+    let (status, body) = calendar(&url, "connect", true, grant("calendar")).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["refresh_token"], "1//good");
+    let (status, body) = calendar(&url, "token", true, json!({ "refresh_token": "1//good" })).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        body,
+        json!({ "access_token": "ya29.new", "expires_in": 3599 })
+    );
+    for form in seen.lock().unwrap().iter() {
+        assert_eq!(form["client_secret"], "gcs-server-only", "added here");
+    }
+
+    // Removed access, and a consent page with the calendar left unticked.
+    let (status, body) = calendar(&url, "token", true, json!({ "refresh_token": "1//old" })).await;
+    assert_eq!(
+        (status, &body["code"]),
+        (409, &json!("calendar_disconnected"))
+    );
+    let (status, body) = calendar(&url, "connect", true, grant("unticked")).await;
+    assert_eq!(status, 403);
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("tick the calendar")
+    );
+
+    let mut elsewhere = grant("calendar");
+    elsewhere["redirect_uri"] = json!("https://evil.example/cb");
+    let (status, _) = calendar(&url, "connect", true, elsewhere).await;
+    assert_eq!(status, 400);
 }
