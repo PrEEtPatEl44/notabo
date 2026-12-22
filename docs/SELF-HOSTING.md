@@ -12,6 +12,9 @@ it, the app:
 
 So no provider key is ever stored on, or recoverable from, a laptop.
 
+The app asks Deepgram not to keep the audio (`mip_opt_out=true`) on every
+connection. See [Your data at Deepgram](https://developers.deepgram.com/trust-security/your-data).
+
 ## Set up Sign in with Google
 
 Once per server, in the [Google Cloud console](https://console.cloud.google.com/),
