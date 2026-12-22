@@ -61,17 +61,29 @@ export interface SearchHit {
   snippet: string;
 }
 
+const listeners = new Set<() => void>();
+/** Calls back when a note is made, renamed, trashed or restored here. */
+export function onNotesChanged(f: () => void): () => void {
+  listeners.add(f);
+  return () => void listeners.delete(f);
+}
+export async function changing<T>(p: Promise<T>): Promise<T> {
+  const r = await p;
+  listeners.forEach((f) => f());
+  return r;
+}
+
 export const store = {
-  createMeeting: (title: string) => invoke<Meeting>("create_meeting", { title }),
+  createMeeting: (title: string) => changing(invoke<Meeting>("create_meeting", { title })),
   getMeeting: (id: string) => invoke<MeetingRecord | null>("get_meeting", { id }),
   listMeetings: (limit = 50, offset = 0) =>
     invoke<MeetingSummary[]>("list_meetings", { limit, offset }),
-  renameMeeting: (id: string, title: string) => invoke<void>("rename_meeting", { id, title }),
+  renameMeeting: (id: string, title: string) => changing(invoke<void>("rename_meeting", { id, title })),
   setRawNotes: (id: string, notes: string) => invoke<void>("set_raw_notes", { id, notes }),
   getTranscript: (id: string) => invoke<TranscriptSegment[]>("get_transcript", { id }),
   search: (query: string, limit = 20) => invoke<SearchHit[]>("search", { query, limit }),
-  trashMeeting: (id: string) => invoke<void>("trash_meeting", { id }),
-  restoreMeeting: (id: string) => invoke<void>("restore_meeting", { id }),
+  trashMeeting: (id: string) => changing(invoke<void>("trash_meeting", { id })),
+  restoreMeeting: (id: string) => changing(invoke<void>("restore_meeting", { id })),
   listTrash: () => invoke<MeetingSummary[]>("list_trash"),
   emptyTrash: () => invoke<number>("empty_trash"),
 };

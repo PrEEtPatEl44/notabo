@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { detect, onDetected, type DetectedMeeting } from "../lib/detect";
+import { CloseIcon, Logo } from "./icons";
 import { dragHandle } from "../lib/overlay";
 
 /** The small always-on-top window shown when a call starts. */
@@ -30,16 +31,17 @@ export function DetectedPrompt() {
 
   return (
     <div className="detected" role="dialog" aria-label="Meeting detected" {...dragHandle}>
+      <Logo />
       <div className="detected__text">
-        <span className="detected__kicker">Meeting detected</span>
+        <span className="detected__when">Meeting detected</span>
         <strong>{meeting?.label ?? "A call"}</strong>
         {error && <span className="detected__error" role="alert">{error}</span>}
       </div>
       <button className="btn btn--primary" onClick={take} disabled={busy}>
         Take notes
       </button>
-      <button className="detected__close" aria-label="Dismiss" onClick={() => void detect.dismiss()}>
-        ×
+      <button className="iconbtn" title="Dismiss" aria-label="Dismiss" onClick={() => void detect.dismiss()}>
+        <CloseIcon />
       </button>
     </div>
   );

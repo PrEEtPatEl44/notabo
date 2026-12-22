@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { calendar, isOn, onCalendar, type CalendarEvent, type CalendarView } from "../lib/calendar";
+import { CalendarIcon } from "./icons";
+import { StatusIcon } from "./StatusIcon";
 
 /** Today and tomorrow in the calendar. One click opens the event's note. */
 export function ComingUp({
@@ -32,66 +34,77 @@ export function ComingUp({
     );
 
   if (!view) return null;
+  const problem = error ?? view.error;
   return (
     <section aria-label="Coming up">
-      <h2 className="section-label">Coming up</h2>
-      {(error ?? view.error) && (
-        <p className="form-error" role="alert">
-          {error ?? view.error}
+      {problem && (
+        <p className="alert alert--list" role="alert">
+          {problem}
         </p>
       )}
       {!view.account ? (
-        <div className="notice notice--calendar">
+        <div className="notice">
+          <CalendarIcon />
           <span>Connect your calendar to see your meetings here.</span>
-          <button className="btn btn--soft" onClick={onOpenSettings}>
+          <button className="btn" onClick={onOpenSettings}>
             Connect calendar
           </button>
         </div>
       ) : (
-        <div className="agenda">
-          {twoDays(view.upcoming).map(({ date, name, events }) => (
-            <section key={name} className="agenda__day" aria-label={name}>
-              <div className="agenda__date">
-                <span className="agenda__number">{date.getDate()}</span>
-                <span>
-                  {date.toLocaleDateString([], { month: "short" })}
-                  <br />
-                  <span className="agenda__weekday">{date.toLocaleDateString([], { weekday: "short" })}</span>
-                </span>
-              </div>
-              {events.length === 0 ? (
-                <p className="agenda__none">{name === "Today" ? "Nothing else today" : "Nothing tomorrow"}</p>
-              ) : (
-                <ul className="agenda__events">
-                  {events.map((e) => (
-                    <li key={e.id}>
-                      <button className="agenda__event" data-on={isOn(e)} onClick={() => void open(e)}>
-                        <span className="agenda__title">{e.title}</span>
-                        <span className="agenda__time">{timeRange(e)}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          ))}
-        </div>
+        twoDays(view.upcoming).map(({ name, label, events }) => (
+          <section key={name} aria-label={name}>
+            <h2 className="group">
+              {label}
+              {events.length > 0 && <span className="group__count">{events.length}</span>}
+            </h2>
+            {events.length === 0 ? (
+              <p className="group__none">{name === "Today" ? "Nothing else today" : "Nothing tomorrow"}</p>
+            ) : (
+              <ul className="rows">
+                {events.map((e) => (
+                  <li key={e.id} className="rowitem">
+                    <button className="row" onClick={() => void open(e)}>
+                      <StatusIcon status={isOn(e) ? "soon" : "upcoming"} />
+                      <span className="row__title">{e.title}</span>
+                      {isOn(e) ? (
+                        <span className="tag">Take notes</span>
+                      ) : (
+                        <span className="row__who">{guests(e)}</span>
+                      )}
+                      <span className="row__time">{timeRange(e)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ))
       )}
     </section>
   );
 }
 
+/** "Dana, Sam and 3 more". */
+function guests(e: CalendarEvent): string {
+  const names = e.attendees.map((a) => a.name ?? a.email.split("@")[0]);
+  if (names.length <= 2) return names.join(", ");
+  return `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
+}
+
 /** What's left of today, and tomorrow. */
 function twoDays(upcoming: CalendarEvent[]) {
   const now = new Date();
-  const midnight = (days: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
-  return ["Today", "Tomorrow"].map((name, i) => ({
+  const midnight = (days: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days).getTime();
+  return [
+    ["Today", "Upcoming today"],
+    ["Tomorrow", "Tomorrow"],
+  ].map(([name, label], i) => ({
     name,
-    date: midnight(i),
+    label,
     // Something still on since yesterday is part of today.
     events: upcoming.filter((e) => {
       const start = Math.max(Date.parse(e.start), now.getTime());
-      return start >= midnight(i).getTime() && start < midnight(i + 1).getTime();
+      return start >= midnight(i) && start < midnight(i + 1);
     }),
   }));
 }

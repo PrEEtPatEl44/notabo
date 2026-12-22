@@ -1,239 +1,126 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { PlusIcon } from "../components/icons";
+import { useState, type KeyboardEvent } from "react";
 import { ComingUp } from "../components/ComingUp";
-import { store, type MeetingSummary, type SearchHit } from "../lib/store";
+import { ServerIcon, TrashIcon } from "../components/icons";
+import { Panel } from "../components/Panel";
+import { StatusIcon } from "../components/StatusIcon";
+import { byDay, clockTime, dayLabel, type Meetings } from "../lib/meetings";
+import { store } from "../lib/store";
 
 export function HomePage({
+  meetings,
   onNewNote,
   onOpenNote,
-  searchRequest,
   serverConnected,
   onOpenSettings,
 }: {
+  meetings: Meetings;
   onNewNote: () => void;
   /** `start` begins transcribing it. */
   onOpenNote: (id: string, start?: boolean) => void;
-  /** Changes when the app wants the search box focused. */
-  searchRequest: number;
   serverConnected: boolean;
   onOpenSettings: () => void;
 }) {
-  const [notes, setNotes] = useState<MeetingSummary[] | null>(null);
-  const [trash, setTrash] = useState<MeetingSummary[] | null>(null);
-  const [showTrash, setShowTrash] = useState(false);
-  const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<SearchHit[] | null>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
-
-  const refresh = useCallback(() => {
-    store.listMeetings(200).then(setNotes, () => setNotes([]));
-    store.listTrash().then(setTrash, () => setTrash([]));
-  }, []);
-  useEffect(refresh, [refresh]);
-
-  useEffect(() => {
-    if (searchRequest > 0) {
-      searchRef.current?.focus();
-      searchRef.current?.select();
-    }
-  }, [searchRequest]);
-
-  // Search as you type.
-  useEffect(() => {
-    const q = query.trim();
-    if (!q) {
-      setHits(null);
-      return;
-    }
-    let live = true;
-    const t = setTimeout(() => {
-      store.search(q, 30).then((h) => live && setHits(h), () => live && setHits([]));
-    }, 120);
-    return () => {
-      live = false;
-      clearTimeout(t);
-    };
-  }, [query]);
-
-  const titleOf = (id: string) => notes?.find((n) => n.id === id)?.title ?? "Untitled";
+  const { notes, trash, recordingId } = meetings;
+  const [wantTrash, setWantTrash] = useState(false);
+  const showTrash = wantTrash && trash.length > 0;
 
   return (
-    <div className="page">
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <h1 className="display">Home</h1>
-        <button className="btn btn--primary" onClick={onNewNote}>
-          <PlusIcon /> New note
-        </button>
-      </div>
-
-      <div className="search">
-        <input
-          ref={searchRef}
-          type="search"
-          className="search__input"
-          placeholder="Search notes and transcripts"
-          aria-label="Search notes and transcripts"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => e.key === "Escape" && setQuery("")}
-        />
-      </div>
-
-      {!serverConnected && (
-        <div className="notice">
-          <span>Connect your Notabo server to transcribe meetings and write notes.</span>
-          <button className="btn btn--soft" onClick={onOpenSettings}>
-            Open Settings
-          </button>
+    <Panel
+      title={<h1 className="head__title">Home</h1>}
+      tabs={
+        trash.length > 0 && (
+          <>
+            <button className="tab" aria-pressed={!showTrash} onClick={() => setWantTrash(false)}>
+              Meetings
+            </button>
+            <button className="tab" aria-label={`Trash (${trash.length})`} aria-pressed={showTrash} onClick={() => setWantTrash(true)}>
+              Trash <span className="tab__count">{trash.length}</span>
+            </button>
+          </>
+        )
+      }
+    >
+      {showTrash ? (
+        <ul className="rows" aria-label="Trash">
+          {trash.map((n) => (
+            <li key={n.id} className="rowitem">
+              <span className="row row--still">
+                <TrashIcon />
+                <span className="row__title">{n.title || "Untitled"}</span>
+                <span className="row__time">{dayLabel(new Date(n.started_at))}</span>
+              </span>
+              <button className="btn" onClick={() => store.restoreMeeting(n.id)}>
+                Restore
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div onKeyDown={moveBetweenRows}>
+          {!serverConnected && (
+            <div className="notice">
+              <ServerIcon />
+              <span>Connect your Notabo server to transcribe meetings and write notes.</span>
+              <button className="btn" onClick={onOpenSettings}>
+                Open Settings
+              </button>
+            </div>
+          )}
+          <ComingUp onOpenNote={onOpenNote} onOpenSettings={onOpenSettings} />
+          {notes?.length === 0 && (
+            <div className="empty">
+              <strong>No notes yet</strong>
+              Start a note when your next call begins. Notabo transcribes it and writes up your notes.
+              <button className="btn btn--primary" onClick={onNewNote}>
+                Start a note
+              </button>
+            </div>
+          )}
+          {byDay(notes ?? []).map(([label, items]) => {
+            // Coming up has a group for what's left of today.
+            const day = label === "Today" ? "Earlier today" : label;
+            return (
+            <section key={day} aria-label={day}>
+              <h2 className="group">
+                {day}
+                <span className="group__count">{items.length}</span>
+              </h2>
+              <ul className="rows">
+                {items.map((n) => (
+                  <li key={n.id} className="rowitem">
+                    <button className="row" onClick={() => onOpenNote(n.id)}>
+                      <StatusIcon status={n.id === recordingId ? "recording" : n.ended_at ? "done" : "empty"} />
+                      <span className="row__title">{n.title || "Untitled"}</span>
+                      {n.id === recordingId && <span className="tag tag--rec">Recording</span>}
+                      <span className="row__time">{clockTime(n.started_at)}</span>
+                    </button>
+                    <button
+                      className="iconbtn row__action"
+                      aria-label={`Move ${n.title || "Untitled"} to trash`}
+                      title="Move to trash"
+                      onClick={() => store.trashMeeting(n.id)}
+                    >
+                      <TrashIcon />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+            );
+          })}
         </div>
       )}
-
-      {hits ? (
-        <>
-          <h2 className="section-label">Results</h2>
-          {hits.length === 0 ? (
-            <div className="empty">
-              <strong>No matches</strong>
-              Nothing in your titles, notes or transcripts matches “{query.trim()}”.
-            </div>
-          ) : (
-            <ul className="notelist" aria-label="Search results">
-              {dedupe(hits).map((h) => (
-                <li key={`${h.meeting_id}-${h.field}`}>
-                  <button className="noterow" onClick={() => onOpenNote(h.meeting_id)}>
-                    <span className="noterow__title">{titleOf(h.meeting_id)}</span>
-                    <span className="noterow__snippet">
-                      <span className="noterow__field">{FIELD[h.field]}</span>
-                      <Snippet text={h.snippet} />
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      ) : (
-        <>
-          <ComingUp onOpenNote={onOpenNote} onOpenSettings={onOpenSettings} />
-
-          {notes === null ? null : notes.length === 0 ? (
-            <>
-              <h2 className="section-label">Notes</h2>
-              <div className="empty">
-                <strong>No notes yet</strong>
-                Start a note when your next call begins. Notabo transcribes it and writes up your notes.
-              </div>
-            </>
-          ) : (
-            byDay(notes).map(([day, items]) => (
-              <section key={day} aria-label={day}>
-                <h2 className="section-label">{day}</h2>
-                <ul className="notelist">
-                  {items.map((n) => (
-                    <li key={n.id} className="notelist__item">
-                      <button className="noterow" onClick={() => onOpenNote(n.id)}>
-                        <span className="noterow__title">{n.title || "Untitled"}</span>
-                        <span className="noterow__time">{time(n.started_at)}</span>
-                      </button>
-                      <button
-                        className="noterow__action"
-                        aria-label={`Move ${n.title || "Untitled"} to trash`}
-                        title="Move to trash"
-                        onClick={() => store.trashMeeting(n.id).then(refresh)}
-                      >
-                        ✕
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))
-          )}
-
-          {trash && trash.length > 0 && (
-            <div className="trash">
-              <button className="linkbtn" onClick={() => setShowTrash((v) => !v)} aria-expanded={showTrash}>
-                Trash ({trash.length})
-              </button>
-              {showTrash && (
-                <ul className="notelist" aria-label="Trash">
-                  {trash.map((n) => (
-                    <li key={n.id} className="notelist__item">
-                      <span className="noterow noterow--muted">
-                        <span className="noterow__title">{n.title || "Untitled"}</span>
-                        <span className="noterow__time">{dayLabel(new Date(n.started_at))}</span>
-                      </span>
-                      <button className="btn btn--soft" onClick={() => store.restoreMeeting(n.id).then(refresh)}>
-                        Restore
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-        </>
-      )}
-    </div>
+    </Panel>
   );
 }
 
-const FIELD: Record<SearchHit["field"], string> = {
-  title: "Title",
-  notes: "Notes",
-  enhanced: "AI notes",
-  transcript: "Transcript",
-};
-
-/** One row per meeting and field. */
-function dedupe(hits: SearchHit[]): SearchHit[] {
-  const seen = new Set<string>();
-  return hits.filter((h) => {
-    const k = `${h.meeting_id}-${h.field}`;
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-}
-
-/** Renders the store's snippet, where the match is wrapped in [ ]. */
-function Snippet({ text }: { text: string }) {
-  const parts = text.split(/(\[[^\]]*\])/g);
-  return (
-    <>
-      {parts.map((p, i) =>
-        p.startsWith("[") && p.endsWith("]") ? <mark key={i}>{p.slice(1, -1)}</mark> : <span key={i}>{p}</span>,
-      )}
-    </>
-  );
-}
-
-function dayLabel(d: Date): string {
-  const today = new Date();
-  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const diff = Math.round((start(today) - start(d)) / 86_400_000);
-  if (diff === 0) return "Today";
-  if (diff === 1) return "Yesterday";
-  return d.toLocaleDateString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    ...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}),
-  });
-}
-
-function time(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-}
-
-/** Groups newest-first notes by day label, keeping order. */
-function byDay(notes: MeetingSummary[]): [string, MeetingSummary[]][] {
-  const groups: [string, MeetingSummary[]][] = [];
-  for (const n of notes) {
-    const label = dayLabel(new Date(n.started_at));
-    const last = groups[groups.length - 1];
-    if (last && last[0] === label) last[1].push(n);
-    else groups.push([label, [n]]);
-  }
-  return groups;
+/** Up and down move between the rows, and Enter opens one. */
+function moveBetweenRows(e: KeyboardEvent<HTMLElement>) {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const rows = [...e.currentTarget.querySelectorAll<HTMLElement>("button.row")];
+  const at = rows.findIndex((r) => r.parentElement!.contains(document.activeElement));
+  const next = rows[at + (e.key === "ArrowDown" ? 1 : -1)];
+  if (at < 0 || !next) return;
+  e.preventDefault();
+  next.focus();
 }

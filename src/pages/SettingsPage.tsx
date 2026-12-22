@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Panel } from "../components/Panel";
 import { getVersion } from "@tauri-apps/api/app";
 import { calendar, onCalendar, type CalendarView } from "../lib/calendar";
 import { templates as templatesApi, type Template } from "../lib/templates";
@@ -41,10 +42,9 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
 
   if (!view) {
     return (
-      <div className="page">
-        <h1 className="display">Settings</h1>
-        {error && <p className="form-error">{error}</p>}
-      </div>
+      <Panel title={<h1 className="head__title">Settings</h1>}>
+        {error && <p className="alert alert--list">{error}</p>}
+      </Panel>
     );
   }
 
@@ -68,22 +68,25 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
   };
 
   return (
-    <div className="page settings">
-      <div className="settings__head">
-        <h1 className="display">Settings</h1>
-        <span className="muted settings__saved" aria-live="polite">
+    <Panel
+      title={<h1 className="head__title">Settings</h1>}
+      actions={
+        <span className="saved" aria-live="polite">
           {saved ? "Saved" : ""}
         </span>
-      </div>
+      }
+    >
+      <div className="settings">
       {error && (
-        <p className="form-error" role="alert">
+        <p className="alert" role="alert">
           {error}
         </p>
       )}
 
-      <section className="settings__section">
-        <h2 className="section-label">Appearance</h2>
-        <div className="switch" role="group" aria-label="Appearance">
+      <Section title="Appearance">
+        <div className="field">
+          <span className="field__label">Theme</span>
+          <div className="switch" role="group" aria-label="Appearance">
           {APPEARANCES.map(([value, name]) => (
             <button
               key={value}
@@ -94,8 +97,9 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
               {name}
             </button>
           ))}
+          </div>
         </div>
-      </section>
+      </Section>
 
       <ServerSection
         view={view}
@@ -111,8 +115,7 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
         onRemind={(v) => update((d) => (d.detection.remind = v))}
       />
 
-      <section className="settings__section">
-        <h2 className="section-label">Transcription</h2>
+      <Section title="Transcription">
         <Field label="Provider">
           <select
             value={s.transcription.provider}
@@ -151,23 +154,23 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
           checked={s.transcription.show_overlay}
           onChange={(v) => update((d) => (d.transcription.show_overlay = v))}
         />
-      </section>
+      </Section>
 
-      <section className="settings__section">
-        <h2 className="section-label">AI models</h2>
-        <p className="muted settings__hint">OpenRouter model IDs, used through your server.</p>
+      <Section
+        title="AI models"
+        hint="OpenRouter model IDs, used through your server."
+      >
         <Field label="Notes">
           <TextInput value={s.ai.notes_model} onCommit={(v) => update((d) => (d.ai.notes_model = v || "openai/gpt-6-sol"))} />
         </Field>
         <Field label="Chat">
           <TextInput value={s.ai.chat_model} onCommit={(v) => update((d) => (d.ai.chat_model = v || "openai/gpt-6-sol"))} />
         </Field>
-      </section>
+      </Section>
 
       <TemplatesSection />
 
-      <section className="settings__section">
-        <h2 className="section-label">Consent message</h2>
+      <Section title="Consent message">
         <Toggle
           label="Post this message to everyone in the Zoom or Google Meet chat when a note starts recording"
           checked={s.consent.post_in_chat}
@@ -184,10 +187,9 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
             if (v && v !== s.consent.message) update((d) => (d.consent.message = v));
           }}
         />
-      </section>
+      </Section>
 
-      <section className="settings__section">
-        <h2 className="section-label">Detection</h2>
+      <Section title="Detection">
         <Toggle
           label="Notice Zoom and Google Meet calls and offer to take notes"
           checked={s.detection.detect_meetings}
@@ -216,17 +218,17 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
           checked={s.detection.auto_stop}
           onChange={(v) => update((d) => (d.detection.auto_stop = v))}
         />
-      </section>
+      </Section>
 
-      <section className="settings__section">
-        <h2 className="section-label">About</h2>
+      <Section title="About">
         <p className="muted">Notabo {version && `version ${version}`}</p>
         <p className="muted settings__hint">
           Your notes and transcripts are stored on this Mac. Provider keys stay on your server; this Mac only holds your
           sign-in, in the Keychain.
         </p>
-      </section>
-    </div>
+      </Section>
+      </div>
+    </Panel>
   );
 }
 
@@ -288,7 +290,7 @@ function ServerSection({
         <span>
           Signed in as <strong>{view.signed_in_email}</strong>
         </span>
-        <button className="btn btn--soft" onClick={signOut}>
+        <button className="btn" onClick={signOut}>
           Sign out
         </button>
       </div>
@@ -297,7 +299,7 @@ function ServerSection({
     account = (
       <div className="settings__row">
         <span className="muted">Using a device token from the Keychain</span>
-        <button className="btn btn--soft" onClick={signOut}>
+        <button className="btn" onClick={signOut}>
           Remove
         </button>
       </div>
@@ -315,11 +317,10 @@ function ServerSection({
   }
 
   return (
-    <section className="settings__section">
-      <h2 className="section-label">Server</h2>
-      <p className="muted settings__hint">
-        Your Notabo server holds the Deepgram and OpenRouter keys. See docs/SELF-HOSTING.md to run one.
-      </p>
+    <Section
+      title="Server"
+      hint="Your Notabo server holds the Deepgram and OpenRouter keys. See docs/SELF-HOSTING.md to run one."
+    >
       <Field label="Server URL">
         <TextInput
           value={view.settings.server_url ?? ""}
@@ -332,14 +333,17 @@ function ServerSection({
         <span className="field__control">{account}</span>
       </div>
       {accountError && (
-        <p className="form-error" role="alert">
+        <p className="alert" role="alert">
           {accountError}
         </p>
       )}
-      <div className="settings__row" style={{ marginTop: 12 }}>
-        <button className="btn btn--soft" onClick={test} disabled={busy}>
-          {busy ? "Testing…" : "Test connection"}
-        </button>
+      <div className="field">
+        <span className="field__label">Check that everything works</span>
+        <span className="field__control">
+          <button className="btn" onClick={test} disabled={busy}>
+            {busy ? "Testing…" : "Test connection"}
+          </button>
+        </span>
       </div>
       {report && (
         <ul className="checks" aria-label="Connection test results">
@@ -348,7 +352,7 @@ function ServerSection({
           <CheckRow name="OpenRouter" check={report.openrouter} />
         </ul>
       )}
-    </section>
+    </Section>
   );
 }
 
@@ -380,30 +384,31 @@ function CalendarSection({ remind, onRemind }: { remind: boolean; onRemind: (on:
 
   const problem = error ?? view?.error;
   return (
-    <section className="settings__section">
-      <h2 className="section-label">Calendar</h2>
-      <p className="muted settings__hint">
-        Shows your next meetings on Home and names notes after them. Notabo can only read your main calendar, and
-        your events stay on this Mac.
-      </p>
-      <div className="settings__row">
+    <Section
+      title="Calendar"
+      hint="Shows your next meetings on Home and names notes after them. Notabo can only read your main calendar, and your events stay on this Mac."
+    >
+      <div className="field">
+        <span className="field__label">Account</span>
+        <span className="settings__row">
         {view?.account ? (
           <>
             <span>
               Google Calendar: <strong>{view.account}</strong>
             </span>
-            <button className="btn btn--soft" onClick={() => run(calendar.disconnect)} disabled={busy}>
+            <button className="btn" onClick={() => run(calendar.disconnect)} disabled={busy}>
               Disconnect
             </button>
           </>
         ) : (
           <>
-            <button className="btn btn--soft" onClick={() => run(calendar.connect)} disabled={busy}>
+            <button className="btn" onClick={() => run(calendar.connect)} disabled={busy}>
               {busy ? "Waiting for Google…" : "Connect Google Calendar"}
             </button>
             {busy && <span className="muted">Finish in your browser.</span>}
           </>
         )}
+        </span>
       </div>
       {view?.account && (
         <Toggle
@@ -413,10 +418,31 @@ function CalendarSection({ remind, onRemind }: { remind: boolean; onRemind: (on:
         />
       )}
       {problem && (
-        <p className="form-error" role="alert">
+        <p className="alert" role="alert">
           {problem}
         </p>
       )}
+    </Section>
+  );
+}
+
+/** A heading, what it's about, and a card with one row per setting. */
+function Section({
+  title,
+  hint,
+  children,
+  ...rest
+}: {
+  title: string;
+  hint?: React.ReactNode;
+  children: React.ReactNode;
+  "aria-label"?: string;
+}) {
+  return (
+    <section className="settings__section" {...rest}>
+      <h2>{title}</h2>
+      {hint && <p className="settings__hint">{hint}</p>}
+      <div className="card">{children}</div>
     </section>
   );
 }
@@ -479,9 +505,9 @@ function TextInput({
 function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <label className="toggle">
+      <span>{label}</span>
       <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <span className="toggle__track" aria-hidden />
-      <span>{label}</span>
     </label>
   );
 }
@@ -509,31 +535,32 @@ function TemplatesSection() {
     }
   };
   return (
-    <section className="settings__section" aria-label="Templates">
-      <h2 className="section-label">Templates</h2>
-      <p className="muted settings__hint">How enhanced notes are structured. Pick one per note, or type / in your notes.</p>
+    <Section aria-label="Templates"
+      title="Templates"
+      hint="How enhanced notes are structured. Pick one per note, or type / in your notes."
+    >
       <ul className="tpllist">
         {list?.map((t) => (
           <li key={t.id}>
             <span>
               {t.name}
-              {t.built_in && <span className="muted"> · built-in</span>}
+              {t.built_in && <span className="muted"> built-in</span>}
             </span>
             <span className="tpllist__actions">
               {t.built_in ? (
                 <button
-                  className="linkbtn"
+                  className="btn"
                   onClick={() => setDraft({ ...EMPTY, name: `${t.name} (copy)`, instructions: t.instructions })}
                 >
                   Duplicate
                 </button>
               ) : (
                 <>
-                  <button className="linkbtn" onClick={() => setDraft(t)} aria-label={`Edit ${t.name}`}>
+                  <button className="btn" onClick={() => setDraft(t)} aria-label={`Edit ${t.name}`}>
                     Edit
                   </button>
                   <button
-                    className="linkbtn"
+                    className="btn"
                     aria-label={`Delete ${t.name}`}
                     onClick={() => templatesApi.remove(t.id).then(refresh, (e) => setError(String(e)))}
                   >
@@ -564,21 +591,21 @@ function TemplatesSection() {
             <button className="btn btn--primary" onClick={save}>
               Save template
             </button>
-            <button className="btn btn--soft" onClick={() => setDraft(null)}>
+            <button className="btn" onClick={() => setDraft(null)}>
               Cancel
             </button>
           </div>
         </div>
       ) : (
-        <button className="btn btn--soft" onClick={() => setDraft({ ...EMPTY })}>
+        <button className="btn" onClick={() => setDraft({ ...EMPTY })}>
           New template
         </button>
       )}
       {error && (
-        <p className="settings__error" role="alert">
+        <p className="alert" role="alert">
           {error}
         </p>
       )}
-    </section>
+    </Section>
   );
 }

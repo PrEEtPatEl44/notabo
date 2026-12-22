@@ -53,3 +53,12 @@ export function who(line: Said, list: Speaker[]): string {
   if (line.channel === "mic") return "Me";
   return list.find((s) => s.label === (line.speaker ?? ""))?.name ?? "Them";
 }
+
+/** A steady colour number per voice: 0 is me, then the others in order. */
+export function voice(name: string, list: Speaker[]): number {
+  if (name === "Me") return 0;
+  const names = [...new Set(list.map((s) => s.name))];
+  return (Math.max(0, names.indexOf(name)) % 5) + 1;
+}
+
+export const initial = (name: string) => (/^Speaker (\d+)$/.exec(name)?.[1] ?? name.slice(0, 1)).toUpperCase();

@@ -10,20 +10,15 @@ const base: SVGProps<SVGSVGElement> = {
   strokeLinejoin: "round",
 };
 
-/** The app's logo (src-tauri/icons/logo.svg): the same colours in light and dark. */
+/** The app's mark (src-tauri/icons/logo.svg): an "n" that carries like sound. */
 export const Logo = () => (
-  <svg viewBox="100 100 824 824" aria-hidden="true">
-    <rect x="100" y="100" width="824" height="824" rx="186" fill="#f6f2e9" />
-    <rect x="208" y="584" width="608" height="184" rx="30" fill="#f0b02c" transform="rotate(-4 512 676)" />
-    <path d="M376 300V680M376 474A136 136 0 0 1 648 474V680" fill="none" stroke="#2b2a27" strokeWidth="108" strokeLinecap="round" strokeLinejoin="round" />
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
+    <path d="M3 20.5V12a9 9 0 0 1 18 0v8.5M8 20.5V12a4 4 0 0 1 8 0v8.5" />
   </svg>
 );
 
 export const HomeIcon = () => (
   <svg {...base}><path d="M2.5 7 8 2.5 13.5 7v6a.5.5 0 0 1-.5.5H9.5V10h-3v3.5H3a.5.5 0 0 1-.5-.5Z" /></svg>
-);
-export const BriefcaseIcon = () => (
-  <svg {...base}><rect x="2" y="5" width="12" height="8.5" rx="1.5" /><path d="M5.5 5V3.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V5M2 9h12" /></svg>
 );
 export const PeopleIcon = () => (
   <svg {...base}><circle cx="6" cy="5.5" r="2.2" /><path d="M2 13c.4-2.2 2-3.5 4-3.5s3.6 1.3 4 3.5" /><path d="M10.5 3.6a2.2 2.2 0 0 1 0 4M12 9.8c1 .5 1.7 1.6 2 3.2" /></svg>
@@ -42,12 +37,6 @@ export const PlusIcon = () => (
 );
 export const NotesIcon = () => (
   <svg {...base}><rect x="3" y="2.5" width="10" height="11" rx="1.5" /><path d="M5.5 6h5M5.5 8.5h5M5.5 11h2.5" /></svg>
-);
-export const SparkIcon = () => (
-  <svg {...base}><path d="M8 2.5c.5 3.2 2.3 5 5.5 5.5-3.2.5-5 2.3-5.5 5.5-.5-3.2-2.3-5-5.5-5.5 3.2-.5 5-2.3 5.5-5.5Z" /></svg>
-);
-export const SpeechIcon = () => (
-  <svg {...base}><path d="M3.5 3h9a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1H8L5 13v-2.5H3.5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" /><path d="M5.5 5.8h5M5.5 7.9h3" /></svg>
 );
 export const ChevronIcon = () => (
   <svg {...base} width={10} height={10}><path d="m4 6 4 4 4-4" /></svg>
@@ -73,6 +62,21 @@ export const OpenIcon = () => (
 export const CloseIcon = () => (
   <svg {...base}><path d="m4 4 8 8M12 4l-8 8" /></svg>
 );
-export const BowlIcon = () => (
-  <svg {...base}><path d="M2.5 8h11a5.5 5.5 0 0 1-3.5 5.1H6A5.5 5.5 0 0 1 2.5 8Z" /><path d="M6 5.5c0-1 1-1.2 1-2.5M9.5 5.5c0-1 1-1.2 1-2.5" /></svg>
+export const TrashIcon = () => (
+  <svg {...base}><path d="M2.5 4.5h11M6 4.5V3a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 .5.5v1.5M4 4.5l.6 8.1a1 1 0 0 0 1 .9h4.8a1 1 0 0 0 1-.9l.6-8.1" /></svg>
+);
+export const CalendarIcon = () => (
+  <svg {...base}><rect x="2.5" y="3.5" width="11" height="10" rx="2" /><path d="M2.5 6.8h11M5.5 2v2.5M10.5 2v2.5" /></svg>
+);
+export const ClockIcon = () => (
+  <svg {...base}><circle cx="8" cy="8" r="5.8" /><path d="M8 4.8V8l2.2 1.4" /></svg>
+);
+export const ServerIcon = () => (
+  <svg {...base}><rect x="2.5" y="3" width="11" height="4.2" rx="1.2" /><rect x="2.5" y="8.8" width="11" height="4.2" rx="1.2" /><path d="M5 5.1h.01M5 10.9h.01" /></svg>
+);
+export const SendIcon = () => (
+  <svg {...base} strokeWidth={1.7}><path d="M8 12.5v-9M4.2 7.2 8 3.5l3.8 3.7" /></svg>
+);
+export const CrumbIcon = () => (
+  <svg {...base} className="crumb__sep"><path d="m6.5 5 3 3-3 3" /></svg>
 );

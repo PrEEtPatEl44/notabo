@@ -5,7 +5,7 @@ import { onLive, recording } from "../lib/recording";
 import { useSpeakers, type Speaker } from "../lib/speakers";
 import { store, type Channel } from "../lib/store";
 import { Bars } from "./Bars";
-import { BowlIcon, CloseIcon, OpenIcon, StopIcon } from "./icons";
+import { CloseIcon, Logo, OpenIcon, StopIcon } from "./icons";
 import { Transcript, type Line } from "./Transcript";
 
 /** Enough to scroll back a little; the note has everything. */
@@ -107,7 +107,7 @@ export function Overlay() {
   if (!open)
     return (
       <PillButton label={problem ? `Show live transcript. ${problem}` : "Show live transcript"} onClick={() => expand(true)}>
-        <BowlIcon />
+        <Logo />
         {bars}
         <span className="overlay__grip" />
         {problem && <span className="overlay__dot" title={problem} />}

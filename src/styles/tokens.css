@@ -1,104 +1,99 @@
 /*
- * Notabo design tokens.
- * Notabo's own ink, paper and gold, taken from the logo.
- * Semantic colours are simple light and dark themes, not an exact match.
- * Fonts are the open-source fallbacks only: Inter, IBM Plex Serif, JetBrains Mono.
+ * Notabo design tokens. Dark is designed first; light follows the same roles.
+ * One type family (Inter), a near-neutral grey ramp and one indigo accent.
+ * Other colours only mean something: who is speaking, or a meeting's state.
  */
 :root {
   /* Native controls (selects, scrollbars) follow the theme. */
   color-scheme: light dark;
 
-  /* Scales */
-  --neutral-50: #fdfbf7;
-  --neutral-100: #f8f5ee;
-  --neutral-150: #f3efe6;
-  --neutral-200: #eae5da;
-  --neutral-300: #d8d3c7;
-  --neutral-400: #aca79c;
-  --neutral-450: #a19c91;
-  --neutral-500: #77736a;
-  --neutral-600: #6a665e;
-  --neutral-700: #4b4842;
-  --neutral-750: #383631;
-  --neutral-800: #2b2a27;
-  --neutral-900: #24231f;
-  --neutral-950: #1b1a17;
-  --gold-300: #f5c869;
-  --gold-400: #f0b02c;
-  --gold-700: #85570a;
-  --grass-600: #4f9a1a;
+  /* Surfaces, back to front */
+  --bg-window: #f4f4f5;
+  --bg-panel: #ffffff;
+  --bg-group: #f4f4f6;
+  --bg-raised: #ffffff;
+  --bg-field: #ffffff;
+  --bg-hover: #1b1b200a;
+  --bg-selected: #1b1b2014;
+  --border: #e6e6ea;
+  --border-strong: #d6d6dc;
 
-  /* Semantic: light */
-  --bg: #fdfbf6;
-  --bg-window: #f6f2e9; /* the logo's paper */
-  --bg-sidebar: var(--bg-window);
-  --bg-elevated: #fff;
-  --bg-hover: color-mix(in srgb, var(--neutral-900) 5%, transparent);
-  --bg-selected: color-mix(in srgb, var(--neutral-900) 8%, transparent);
-  --bg-accent: color-mix(in srgb, var(--gold-400) 28%, transparent);
-  --fg: var(--neutral-800); /* the logo's ink */
-  --fg-strong: var(--neutral-950);
-  --fg-secondary: var(--neutral-600);
-  --fg-tertiary: var(--neutral-400);
-  --fg-ai: var(--neutral-500); /* AI-written note text is grey; the user's own text uses --fg */
-  --fg-accent: var(--gold-700); /* gold that is dark enough to read as text */
-  --border: color-mix(in srgb, var(--neutral-700) 6%, transparent);
-  --border-strong: color-mix(in srgb, var(--neutral-700) 12%, transparent);
-  --border-stronger: color-mix(in srgb, var(--neutral-700) 20%, transparent);
-  --highlight: var(--gold-400);
-  --action: var(--gold-400); /* main buttons and switched-on toggles */
-  --action-hover: #e3a21c;
-  --on-action: var(--neutral-800);
-  --ok: var(--grass-600);
-  --danger: #c43f20;
-  --shadow-pop: 0 1px 2px color-mix(in srgb, var(--neutral-700) 8%, transparent),
-    0 8px 24px color-mix(in srgb, var(--neutral-700) 8%, transparent);
+  /* Text */
+  --fg-strong: #16161a;
+  --fg: #2b2b31;
+  --fg-muted: #66676e;
+  --icon-faint: #a5a6ad; /* decoration only, never words */
+
+  /* Accent: main actions, links, selection, focus */
+  --accent: #5b66d1;
+  --accent-hover: #4d58c4;
+  --accent-fg: #4f5ac6;
+  --accent-soft: #5b66d11f;
+  --on-accent: #ffffff;
+
+  /* States */
+  --rec: #c4342d;
+  --soon: #a87400;
+  --ok: #1f7a3e;
+  --danger: #c4372f;
+
+  /* Voices: me, then the others in order */
+  --voice-0: #4f5ac6;
+  --voice-1: #b4541a;
+  --voice-2: #1c7f58;
+  --voice-3: #a63f86;
+  --voice-4: #1b7796;
+  --voice-5: #86661a;
+
+  --shadow-pop: 0 0 0 0.5px #0000001a, 0 4px 8px #0000000d, 0 16px 40px #00000024;
 
   /* Type */
-  --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-display: "IBM Plex Serif", ui-serif, Georgia, Cambria, "Times New Roman", serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --weight-book: 430;
-  --weight-medium: 520;
-  --weight-semibold: 600;
-  --text-xs: 11px;
-  --text-sm: 12.5px;
-  --text-md: 14px;
-  --text-lg: 16px;
-  --text-title: 30px;
+  --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, sans-serif;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-title: 24px;
 
-  /* Shape and space */
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-card: 16px;
-  --radius-pill: 999px;
-  --sidebar-width: 200px;
-  --titlebar-height: 44px;
-  --content-width: 620px;
+  /* Shape and motion */
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-pill: 999px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --fast: 120ms;
+  --sidebar: 244px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #2b2a27;
-    --bg-window: #22211e;
-    --bg-sidebar: #22211e;
-    --bg-elevated: #373530;
-    --bg-hover: #ffffff0d;
+    --bg-window: #09080b;
+    --bg-panel: #121213;
+    --bg-group: #1b1b1c;
+    --bg-raised: #1c1c1f;
+    --bg-field: #18181a;
+    --bg-hover: #ffffff0a;
     --bg-selected: #ffffff14;
-    --bg-accent: color-mix(in srgb, var(--gold-400) 20%, transparent);
-    --fg: #f6f2e9;
-    --fg-strong: #fff;
-    --fg-secondary: var(--neutral-450);
-    --fg-tertiary: var(--neutral-600);
-    --fg-ai: #b0aca1;
-    --fg-accent: var(--gold-300);
-    --action-hover: var(--gold-300);
-    --ok: #7cc142;
-    --danger: #f0765a;
-    --border: #ffffff14;
-    --border-strong: #ffffff26;
-    --border-stronger: #fff3;
-    --shadow-pop: 0 1px 2px #0006, 0 8px 24px #0006;
+    --border: #202225;
+    --border-strong: #2e2f34;
+    --fg-strong: #ffffff;
+    --fg: #e3e4e7;
+    --fg-muted: #949597;
+    --icon-faint: #56575b;
+    --accent: #5e69d1;
+    --accent-hover: #6f7adf;
+    --accent-fg: #98a1f2;
+    --accent-soft: #5e69d133;
+    --rec: #f2625a;
+    --soon: #f0bf2b;
+    --ok: #4cb782;
+    --danger: #f2756c;
+    --voice-0: #8f98f0;
+    --voice-1: #f2955c;
+    --voice-2: #54c08a;
+    --voice-3: #e58ac6;
+    --voice-4: #5ab8d8;
+    --voice-5: #d9b44a;
+    --shadow-pop: 0 0 0 0.5px #ffffff1f, 0 4px 12px #00000066, 0 20px 56px #0000008c;
   }
 }
