@@ -79,7 +79,6 @@ export default function App() {
         meetings={meetings}
         onNavigate={setRoute}
         onOpenNote={openNote}
-        onNewNote={() => void newNote()}
         onSearch={() => setSearching(true)}
         onHide={() => setWide(true)}
       />
@@ -94,7 +93,6 @@ export default function App() {
           <HomePage
             meetings={meetings}
             onNewNote={() => void newNote()}
-            onSearch={() => setSearching(true)}
             onOpenNote={openNote}
             serverConnected={status?.server_connected ?? true}
             onOpenSettings={() => setRoute("settings")}
