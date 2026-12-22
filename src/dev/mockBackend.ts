@@ -23,7 +23,13 @@ const BUILT_IN = [
   ["customer-call", "Customer / sales call"], ["interview", "Interview"], ["kickoff", "Project kickoff"],
 ].map(([id, name]) => ({ id, name, instructions: `${name} structure`, built_in: true }));
 let customTemplates: { id: string; name: string; instructions: string; built_in: boolean }[] = [];
-const transcripts: Record<string, { channel: "mic" | "system"; text: string; start_ms: number }[]> = {};
+const transcripts: Record<string, { channel: "mic" | "system"; text: string; start_ms: number; speaker?: string | null }[]> = {};
+// Speaker names: `${meeting}/${label}` to a person's name.
+const people = ["Dana", "Priya Shah"];
+const named: Record<string, string> = {};
+const labelsOf = (id: string) => [
+  ...new Set((transcripts[id] ?? []).filter((t) => t.channel === "system").map((t) => t.speaker ?? "")),
+];
 
 const chats: Record<string, ChatMessage[]> = {};
 const spansOf = (id: string): [number, number][] => (transcripts[id] ?? []).map((l) => [l.start_ms, l.start_ms + 300]);
@@ -83,8 +89,13 @@ const SCRIPT: [number, "mic" | "system", string, boolean][] = [
   [1200, "mic", "Sounds good, pricing is my main question.", true],
 ];
 const send = (e: LiveEvent) => void emit("recording", e);
-// Tests send warnings and errors themselves.
-(window as any).__mockLive = send;
+// Tests send warnings, errors and lines themselves.
+(window as any).__mockLive = (e: LiveEvent) => {
+  if (e.type === "transcript" && e.is_final)
+    (transcripts[e.meeting_id] ??= []).push({ channel: e.channel, text: e.text, start_ms: e.start_ms, speaker: e.speaker });
+  send(e);
+};
+(window as any).__mockRecordingId = () => live?.id;
 (window as any).__mockConsentEvent = (post: unknown) => void emit("consent", post);
 function startScript(id: string) {
   live = { id, paused: false, timers: [] };
@@ -94,8 +105,9 @@ function startScript(id: string) {
       setTimeout(() => {
         if (!live || live.paused) return;
         send({ type: "level", channel, level: 0.7 });
-        send({ type: "transcript", meeting_id: id, channel, speaker: null, start_ms: at, end_ms: at + 300, text, is_final });
-        if (is_final) (transcripts[id] ??= []).push({ channel, text, start_ms: at });
+        const speaker = channel === "system" ? "speaker_0" : null;
+        if (is_final) (transcripts[id] ??= []).push({ channel, text, start_ms: at, speaker });
+        send({ type: "transcript", meeting_id: id, channel, speaker, start_ms: at, end_ms: at + 300, text, is_final });
       }, at),
     );
   }
@@ -276,9 +288,32 @@ export function install() {
       }
       case "get_transcript":
         return (transcripts[a.id] ?? []).map((t) => ({
-          meeting_id: a.id, channel: t.channel, speaker: null, person_id: null,
+          meeting_id: a.id, channel: t.channel, speaker: t.speaker ?? null, person_id: null,
           start_ms: t.start_ms, end_ms: t.start_ms + 300, text: t.text, is_final: true,
         }));
+      case "get_speakers": {
+        const labels = labelsOf(a.id);
+        return labels.map((label, i) => {
+          const name = named[`${a.id}/${label}`];
+          return {
+            label, person_id: name ?? null, named: !!name,
+            name: name ?? (labels.length > 1 ? `Speaker ${i + 1}` : "Them"),
+          };
+        });
+      }
+      case "speaker_candidates":
+        return people.map((name) => ({
+          id: name, name,
+          here: name === "Dana" || labelsOf(a.id).some((l) => named[`${a.id}/${l}`] === name),
+        }));
+      case "name_speaker": {
+        const name = a.person ?? a.name;
+        if (name) named[`${a.id}/${a.label}`] = name;
+        else delete named[`${a.id}/${a.label}`];
+        if (name && !people.includes(name)) people.push(name);
+        void emit("speakers", a.id);
+        return null;
+      }
       case "start_recording": {
         if (live) throw "Another note is recording. Stop it first.";
         startScript(a.id);

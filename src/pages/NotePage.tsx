@@ -20,6 +20,8 @@ import {
 } from "../components/icons";
 import { pieces, plain, type ChatMessage } from "../lib/chat";
 import { onNoteLinked } from "../lib/calendar";
+import { useSpeakers, who, type Speaker } from "../lib/speakers";
+import { useMenu } from "../lib/useMenu";
 import { GENERAL, templates as templatesApi, type Template } from "../lib/templates";
 
 type View = "enhanced" | "mine" | "transcript";
@@ -28,6 +30,7 @@ export function NotePage({ meetingId, startNow = false }: { meetingId: string; s
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState<string | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
+  const speakers = useSpeakers(meetingId, lines);
   const [interim, setInterim] = useState<Partial<Record<Channel, string>>>({});
   const [state, setState] = useState<RecordingState>("stopped");
   const [levels, setLevels] = useState<Record<Channel, number>>({ mic: 0, system: 0 });
@@ -68,7 +71,7 @@ export function NotePage({ meetingId, startNow = false }: { meetingId: string; s
     });
     store.getTranscript(meetingId).then((segs: TranscriptSegment[]) => {
       if (live)
-        setLines(segs.map((s) => ({ channel: s.channel, text: s.text, start_ms: s.start_ms, end_ms: s.end_ms })));
+        setLines(segs);
     });
     templatesApi.list().then((t) => live && setTemplateList(t), () => {});
     recording.status().then((s) => {
@@ -105,7 +108,7 @@ export function NotePage({ meetingId, startNow = false }: { meetingId: string; s
           if (e.is_final) {
             setInterim((i) => ({ ...i, [e.channel]: undefined }));
             if (e.text.trim())
-              setLines((l) => [...l, { channel: e.channel, text: e.text, start_ms: e.start_ms, end_ms: e.end_ms }]);
+              setLines((l) => [...l, e]);
           } else {
             setInterim((i) => ({ ...i, [e.channel]: e.text }));
           }
@@ -317,7 +320,7 @@ export function NotePage({ meetingId, startNow = false }: { meetingId: string; s
         />
         {!live && startedAt && <span className="note__date">{day(startedAt)}</span>}
         <span className="note__spacer" />
-        {view === "transcript" && lines.length > 0 && <CopyButton lines={lines} />}
+        {view === "transcript" && lines.length > 0 && <CopyButton lines={lines} speakers={speakers} />}
         {state === "recording" ? (
           <span className="livepill" role="group" aria-label="Transcribing">
             <Bars levels={levels} paused={false} />
@@ -354,7 +357,14 @@ export function NotePage({ meetingId, startNow = false }: { meetingId: string; s
       {view === "transcript" ? (
         <>
           {!live && <NoteAudio meetingId={meetingId} />}
-          <TranscriptView lines={lines} interim={interim} live={live} highlight={highlight} />
+          <TranscriptView
+            meetingId={meetingId}
+            lines={lines}
+            speakers={speakers}
+            interim={interim}
+            live={live}
+            highlight={highlight}
+          />
         </>
       ) : view === "enhanced" && hasEnhanced ? (
         <div className="enhanced" aria-label="Enhanced notes" aria-busy={writing !== null}>
@@ -405,24 +415,6 @@ function day(iso: string): string {
   if (d.toDateString() === now.toDateString()) return "Today";
   const year = d.getFullYear() === now.getFullYear() ? undefined : "numeric";
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year });
-}
-
-/** Closes a menu on a click elsewhere or Escape. */
-function useMenu() {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("pointerdown", away);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("pointerdown", away);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open]);
-  return { open, setOpen, ref };
 }
 
 /** Notes or transcript. The notes side also opens the menu with everything
@@ -552,9 +544,9 @@ function MoreMenu({ onDiscard }: { onDiscard: () => void }) {
   );
 }
 
-function CopyButton({ lines }: { lines: Line[] }) {
+function CopyButton({ lines, speakers }: { lines: Line[]; speakers: Speaker[] }) {
   const [copied, setCopied] = useState(false);
-  const text = () => lines.map((l) => `${l.channel === "mic" ? "Me" : "Them"}: ${l.text}`).join("\n");
+  const text = () => lines.map((l) => `${who(l, speakers)}: ${l.text}`).join("\n");
   return (
     <button
       className="iconbtn iconbtn--ring"
@@ -701,12 +693,16 @@ function Notepad({
 /** The transcript in place of the notes. Follows new lines while the page is
  *  scrolled to the end. */
 function TranscriptView({
+  meetingId,
   lines,
+  speakers,
   interim,
   live,
   highlight,
 }: {
+  meetingId: string;
   lines: Line[];
+  speakers: Speaker[];
   interim: Partial<Record<Channel, string>>;
   live: boolean;
   highlight: Span | null;
@@ -731,7 +727,7 @@ function TranscriptView({
   return (
     <section ref={ref} className="transcript" aria-label="Transcript">
       {empty && <p className="muted">{live ? "Listening…" : "No transcript yet."}</p>}
-      <Transcript lines={lines} interim={interim} highlight={highlight} />
+      <Transcript lines={lines} speakers={speakers} interim={interim} highlight={highlight} meetingId={meetingId} />
     </section>
   );
 }

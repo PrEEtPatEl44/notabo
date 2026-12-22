@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "
 import { dragHandle, overlay } from "../lib/overlay";
 import { consent, onConsent, type ConsentPost } from "../lib/detect";
 import { onLive, recording } from "../lib/recording";
+import { useSpeakers, type Speaker } from "../lib/speakers";
 import { store, type Channel } from "../lib/store";
 import { Bars } from "./Bars";
 import { BowlIcon, CloseIcon, OpenIcon, StopIcon } from "./icons";
@@ -28,6 +29,7 @@ export function Overlay() {
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
   const [lines, setLines] = useState<Line[]>([]);
+  const speakers = useSpeakers(noteId, lines);
   const [interim, setInterim] = useState<Partial<Record<Channel, string>>>({});
   const [levels, setLevels] = useState<Record<Channel, number>>({ mic: 0, system: 0 });
   const [warning, setWarning] = useState<string | null>(null);
@@ -154,17 +156,19 @@ export function Overlay() {
           {problem}
         </p>
       )}
-      <Lines lines={lines} interim={interim} paused={paused} />
+      <Lines lines={lines} speakers={speakers} interim={interim} paused={paused} />
     </section>
   );
 }
 
 function Lines({
   lines,
+  speakers,
   interim,
   paused,
 }: {
   lines: Line[];
+  speakers: Speaker[];
   interim: Partial<Record<Channel, string>>;
   paused: boolean;
 }) {
@@ -186,7 +190,7 @@ function Lines({
       {lines.length === 0 && !interim.mic && !interim.system && (
         <p className="muted">{paused ? "Paused" : "Listening…"}</p>
       )}
-      <Transcript lines={lines} interim={interim} />
+      <Transcript lines={lines} speakers={speakers} interim={interim} />
     </div>
   );
 }
