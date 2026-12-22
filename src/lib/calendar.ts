@@ -49,16 +49,14 @@ export interface ReminderMeeting {
   start: string;
   /** There's a call to join. */
   can_join: boolean;
+  /** When the reminder goes away by itself. */
+  until: string;
 }
 
 export const reminder = {
-  current: () => invoke<ReminderMeeting | null>("reminder_meeting"),
-  /** Opens the call and starts the meeting's note. */
-  join: () => invoke<void>("join_reminder"),
+  /** Opens the call and, with `takeNotes`, starts the meeting's note. */
+  join: (takeNotes: boolean) => invoke<void>("join_reminder", { takeNotes }),
   dismiss: () => invoke<void>("dismiss_reminder"),
+  /** Asks again in 2 minutes. */
+  snooze: () => invoke<void>("snooze_reminder"),
 };
-
-/** Another meeting is starting while the window is open. */
-export function onReminder(handler: () => void): Promise<UnlistenFn> {
-  return listen("reminder", () => handler());
-}

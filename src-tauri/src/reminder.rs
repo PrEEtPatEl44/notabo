@@ -1,24 +1,27 @@
-//! A minute before a meeting in the calendar with other people in it, a small
-//! window offers to join the call and start its note in one click.
+//! A minute before a meeting in the calendar with other people in it, the
+//! overlay offers to join the call and start its note in one click.
 
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, TimeDelta, Utc};
 use notabo_core::MeetingId;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+use tauri::{AppHandle, Manager, Runtime};
 
 use crate::calendar::{self, Event};
 use crate::commands::{self, Db, Recorder, Result};
+use crate::overlay;
 use crate::settings::Settings;
-use crate::{detect, panel};
 
-pub const WINDOW: &str = "reminder";
 const BEFORE: TimeDelta = TimeDelta::minutes(1);
 /// How long into the meeting it stays (or still shows, if the Mac was asleep).
 const AFTER: TimeDelta = TimeDelta::minutes(5);
+/// "Remind me again".
+const SNOOZE: TimeDelta = TimeDelta::minutes(2);
+/// After joining without notes, how long not to offer them for that call.
+const JOINING: Duration = Duration::from_secs(3 * 60);
 const POLL: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
@@ -26,6 +29,9 @@ struct Inner {
     showing: Option<Event>,
     /// Meetings already reminded about. One that moves counts again.
     done: HashSet<(String, DateTime<Utc>)>,
+    /// One to be reminded about again, and when.
+    snoozed: Option<(Event, DateTime<Utc>)>,
+    joined_without_notes: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -45,6 +51,13 @@ impl Inner {
     /// The meeting to remind about now, once. Of two at the same time, the
     /// one with a call to join.
     fn next(&mut self, events: &[Event], now: DateTime<Utc>) -> Option<Event> {
+        if let Some((event, _)) = self.snoozed.take_if(|(_, at)| now >= *at) {
+            // Unless it was moved, cancelled or joined meanwhile.
+            return events
+                .iter()
+                .find(|e| e.id == event.id && e.start == event.start)
+                .cloned();
+        }
         let event = events
             .iter()
             .filter(|e| is_near(e, now) && !e.attendees.is_empty())
@@ -56,6 +69,10 @@ impl Inner {
             self.done.insert((e.id.clone(), e.start));
         }
         Some(event)
+    }
+
+    fn snooze(&mut self, now: DateTime<Utc>) {
+        self.snoozed = self.showing.take().map(|e| (e, now + SNOOZE));
     }
 }
 
@@ -101,40 +118,42 @@ async fn tick<R: Runtime>(app: &AppHandle<R>) {
     };
     if let Some(event) = due {
         state.lock().showing = Some(event);
-        if app.get_webview_window(WINDOW).is_some() {
-            let _ = app.emit_to(WINDOW, "reminder", ());
-            panel::show(app, WINDOW);
-        } else {
-            // Under "Meeting detected" and "Stopping soon", if they're there.
-            let covered = [detect::WINDOW, detect::ENDING_WINDOW]
-                .iter()
-                .any(|w| app.get_webview_window(w).is_some());
-            let slot = if covered { 2 } else { 0 };
-            detect::popup(app, WINDOW, "reminder", "Meeting starting", slot, 400.0);
-        }
+        overlay::sync(app);
     }
 }
 
 pub fn hide<R: Runtime>(app: &AppHandle<R>) {
     app.state::<Reminder>().lock().showing = None;
-    panel::close(app, WINDOW);
+    overlay::sync(app);
 }
 
-#[derive(Serialize)]
+pub fn joined_without_notes<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let state = app.state::<Reminder>();
+    let at = state.lock().joined_without_notes;
+    at.is_some_and(|t| t.elapsed() < JOINING)
+}
+
+#[derive(Clone, Serialize)]
 pub struct ReminderView {
     title: String,
     start: DateTime<Utc>,
     /// There's a call to join.
     can_join: bool,
+    /// When the reminder goes away by itself.
+    until: DateTime<Utc>,
 }
 
-#[tauri::command]
-pub fn reminder_meeting(reminder: State<'_, Reminder>) -> Option<ReminderView> {
-    reminder.lock().showing.as_ref().map(|e| ReminderView {
-        title: e.title.clone(),
-        start: e.start,
-        can_join: e.link.is_some(),
-    })
+pub fn view<R: Runtime>(app: &AppHandle<R>) -> Option<ReminderView> {
+    app.state::<Reminder>()
+        .lock()
+        .showing
+        .as_ref()
+        .map(|e| ReminderView {
+            title: e.title.clone(),
+            start: e.start,
+            can_join: e.link.is_some(),
+            until: (e.start + AFTER).min(e.end),
+        })
 }
 
 #[tauri::command]
@@ -142,13 +161,25 @@ pub fn dismiss_reminder<R: Runtime>(app: AppHandle<R>) {
     hide(&app);
 }
 
-/// "Join and take notes": opens the call and starts the meeting's note.
 #[tauri::command]
-pub async fn join_reminder<R: Runtime>(app: AppHandle<R>) -> Result<()> {
+pub fn snooze_reminder<R: Runtime>(app: AppHandle<R>) {
+    app.state::<Reminder>().lock().snooze(Utc::now());
+    overlay::sync(&app);
+}
+
+/// "Join and take notes": opens the call and starts the meeting's note.
+/// "Join without notes" only opens it.
+#[tauri::command]
+pub async fn join_reminder<R: Runtime>(app: AppHandle<R>, take_notes: bool) -> Result<()> {
     use tauri_plugin_opener::OpenerExt;
     let event = app.state::<Reminder>().lock().showing.clone();
     let event = event.ok_or("That meeting isn't coming up any more")?;
-    let started = start(&app, &event).await;
+    let started = if take_notes {
+        start(&app, &event).await
+    } else {
+        app.state::<Reminder>().lock().joined_without_notes = Some(Instant::now());
+        Ok(())
+    };
     // Being in the call matters more than the note: join either way.
     if let Some(link) = &event.link {
         app.opener()
@@ -207,6 +238,22 @@ mod tests {
         // Moved to later: that's a new time to be reminded of.
         let moved = [event("a", "15:30:00", 1)];
         assert!(r.next(&moved, at("15:29:10")).is_some());
+    }
+
+    #[test]
+    fn a_snoozed_one_comes_back_once() {
+        let events = [event("a", "15:00:00", 1)];
+        let mut r = Inner::default();
+        r.showing = r.next(&events, at("14:59:00"));
+        r.snooze(at("14:59:10"));
+        assert_eq!(r.showing, None);
+        assert_eq!(r.next(&events, at("15:01:00")), None);
+        assert_eq!(r.next(&events, at("15:01:10")).unwrap().id, "a");
+        assert_eq!(r.next(&events, at("15:01:13")), None);
+
+        r.showing = Some(events[0].clone());
+        r.snooze(at("15:01:20"));
+        assert_eq!(r.next(&[], at("15:03:20")), None, "its note was started");
     }
 
     #[test]

@@ -26,7 +26,7 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Notabo first). Use
 **Detection**
 - [ ] Solo Zoom meeting, unmuted: "Meeting detected · Zoom" appears top right within ~6 s.
 - [ ] Instant Google Meet in Chrome: "Meeting detected · Google Meet" appears (first time: macOS asks to let the app control Chrome).
-- [ ] Take notes opens a recording note; Dismiss closes the prompt.
+- [ ] The card slides in at the side of the screen. Take notes shrinks it into the recording pill; Dismiss slides it out. Left alone for 20 seconds it gets small, and a click brings it back.
 - [ ] Settings › Zoom off: no prompt for Zoom, but auto-stop still works on a note you started yourself.
 
 **Auto-stop**
@@ -37,12 +37,13 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Notabo first). Use
 - [ ] Auto-stop switch off: nothing stops by itself.
 
 **Overlay** (while recording, when Notabo isn't in front)
-- [ ] Start a note: Notabo hides, the call is back in front with the keyboard, and a small upright pill with sound bars appears at the right of the screen. Open note, the Dock icon or the menu-bar icon brings Notabo back, and the pill goes away.
+- [ ] Start a note yourself: Notabo stays where it is. Go to another app: a small upright pill with sound bars appears at the right of the screen. Click it, the Dock icon or the menu-bar icon to bring Notabo back, and the pill goes away. Start one from "Meeting detected" instead: Notabo stays out of the way, and the call keeps the keyboard.
 - [ ] Make the call full screen: the pill is still there. So is the "Meeting detected" popup, if a call starts while another app is full screen.
-- [ ] Click the pill while typing in another app: the live transcript opens, new lines appear as people speak, and what you type still goes to the other app.
+- [ ] Point at the pill while typing in another app: the live transcript opens beside it, new lines appear as people speak, and what you type still goes to the other app. It closes when you move away.
+- [ ] Click right next to the pill and the cards: the click goes to the app behind.
 - [ ] Drag it anywhere and let go: it slides to the nearer side of the screen, and opens inwards from there. The next recording starts on that side, at that height.
-- [ ] Stop, Open note and close work in the opened overlay. After Stop it closes.
-- [ ] Settings › Transcription › "Hide Notabo and show a small overlay while recording" turns it off, also during a recording. With it off, starting a note leaves the window open.
+- [ ] Click the pill: Notabo comes to the front with the note. Stop in the transcript ends the recording, and the pill slides out.
+- [ ] Settings › Transcription › "Show a small overlay while recording, when Notabo isn’t in front" turns it off, also during a recording.
 
 **Saved audio** (Settings › Save meeting audio on this Mac)
 - [ ] Off: record and stop; nothing appears in `~/Library/Application Support/dev.porridge.app/recordings/`.
@@ -82,7 +83,8 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Notabo first). Use
 - [ ] Leaving the calendar box unticked on Google's page says so, and connects nothing.
 - [ ] New note within 15 minutes of a meeting's start: the note takes the meeting's name.
 - [ ] A meeting on Home that's about to start opens its note and transcribes; a later one only opens its note.
-- [ ] A minute before a meeting with someone else in it, "Join and take notes" appears top right. It opens the call and starts the note, and the overlay shows.
+- [ ] A minute before a meeting with someone else in it, a card at the side of the screen counts down to it. "Join and take notes" opens the call and starts the note, and the card turns into the pill.
+- [ ] The arrow next to it: "Join without notes" only opens the call, and "Meeting detected" doesn't ask again. "Remind me in 2 minutes" brings the card back.
 - [ ] Joining the call yourself instead: "Meeting detected" replaces the reminder.
 - [ ] While another note is recording, joining stops that one first and its notes are written.
 - [ ] Disconnect empties Home's list, and Notabo is gone from myaccount.google.com/connections or only has sign-in.

@@ -539,7 +539,7 @@ pub async fn start_recording<R: tauri::Runtime>(
     if offset_ms == 0 {
         crate::calendar::link_started(&app, id);
     }
-    crate::overlay::step_aside(&app);
+    crate::overlay::sync(&app);
     Ok(())
 }
 
@@ -556,7 +556,9 @@ pub async fn take_notes<R: tauri::Runtime>(app: &tauri::AppHandle<R>, id: Meetin
         id,
     )
     .await?;
-    if !crate::overlay::turned_on(app) {
+    if crate::overlay::turned_on(app) {
+        crate::overlay::step_aside(app);
+    } else {
         crate::tray::show_main(app);
     }
     let _ = app.emit("open-note", id);
