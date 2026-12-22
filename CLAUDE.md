@@ -12,9 +12,12 @@ or the live server depend on them; don't rename them: the app identifier `dev.po
 - `main` gets changes through PRs only.
 - Fast checks: `cargo test --workspace --exclude notabo`, `cargo clippy --workspace --exclude notabo -- -D warnings`, `pnpm build`.
 - The full app build (`pnpm tauri dev` / `pnpm tauri build`) takes minutes the first time; the user runs it.
-- UI follows Granola (notes in `docs/granola-reference.md` and `docs/ui-spec.md`, local only and
-  git-ignored: never commit them), but never copy code, fonts, icons, sounds or
-  images from the Granola bundle. Screenshots stay in git-ignored `reference/`.
+- UI looks and works like Linear (dark first, near-neutral greys, one indigo accent, Inter 13px,
+  sidebar plus an inset panel); colours and sizes live in `src/styles/tokens.css`. Look at it with
+  `pnpm dev:mock` and `/?demo`. It must not look like Granola. Never copy code, fonts, icons,
+  logos, sounds or images from Linear or Granola. `docs/granola-reference.md` and `docs/ui-spec.md`
+  describe the old look; they are local only and git-ignored, never commit them. Screenshots stay
+  in git-ignored `reference/`.
 - Code reused from `~/codes/anarlog` (MIT) keeps its license notice.
 - Provider API keys (Deepgram, OpenRouter) live only on `notabo-server`, never on the laptop
   (see `docs/SELF-HOSTING.md`), and so does the Google OAuth client secret. The app signs in

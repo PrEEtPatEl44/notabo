@@ -45,3 +45,6 @@ server.env
 *.tfvars
 !*.tfvars.example
 .terraform.tfstate.lock.info
+
+# Design tool working files
+.impeccable/
