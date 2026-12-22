@@ -424,8 +424,10 @@ export function install() {
               : "Zoom's chat box didn't appear.",
             needs_permission: kind === "permission",
           };
-          consentPosts[a.id] = post;
-          setTimeout(() => void emit("consent", post), 200);
+          setTimeout(() => {
+            consentPosts[a.id] = post;
+            void emit("consent", post);
+          }, 200);
         }
         return null;
       }
