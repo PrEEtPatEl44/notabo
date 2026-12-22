@@ -1,7 +1,7 @@
 import { useState, type KeyboardEvent } from "react";
 import { ConfirmTrash } from "../components/ConfirmTrash";
 import { ComingUp } from "../components/ComingUp";
-import { CloseIcon, ExpandIcon, PlusIcon, SearchIcon, ServerIcon, TrashIcon } from "../components/icons";
+import { CloseIcon, ExpandIcon, PlusIcon, ServerIcon, TrashIcon } from "../components/icons";
 import { AskAll, Conversation } from "../components/LibraryChat";
 import type { Place } from "../lib/chat";
 import type { LibraryChat } from "../lib/libraryChat";
@@ -11,7 +11,6 @@ import { store, type MeetingSummary } from "../lib/store";
 export function HomePage({
   meetings,
   onNewNote,
-  onSearch,
   onOpenNote,
   serverConnected,
   onOpenSettings,
@@ -21,7 +20,6 @@ export function HomePage({
 }: {
   meetings: Meetings;
   onNewNote: () => void;
-  onSearch: () => void;
   /** `start` begins transcribing it. */
   onOpenNote: (id: string, start?: boolean) => void;
   serverConnected: boolean;
@@ -41,10 +39,6 @@ export function HomePage({
     <>
       <header className="hometop" data-tauri-drag-region="deep">
         <h1>Meetings</h1>
-        <button className="btn btn--lg" onClick={onSearch}>
-          <SearchIcon />
-          Search
-        </button>
         <button className="btn btn--lg" onClick={onNewNote}>
           <PlusIcon />
           New note

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Meetings } from "../lib/meetings";
-import { ChatIcon, HomeIcon, Logo, PlusIcon, RecipeIcon, SearchIcon, SettingsIcon, SidebarIcon } from "./icons";
+import { ChatIcon, HomeIcon, Logo, RecipeIcon, SearchIcon, SettingsIcon, SidebarIcon } from "./icons";
 
 export type Route = "home" | "chat" | "recipes" | "settings" | "note";
 
@@ -18,7 +18,6 @@ export function Sidebar({
   meetings,
   onNavigate,
   onOpenNote,
-  onNewNote,
   onSearch,
   onHide,
 }: {
@@ -27,7 +26,6 @@ export function Sidebar({
   meetings: Meetings;
   onNavigate: (r: Route) => void;
   onOpenNote: (id: string) => void;
-  onNewNote: () => void;
   onSearch: () => void;
   onHide: () => void;
 }) {
@@ -35,15 +33,12 @@ export function Sidebar({
   return (
     <aside className="sidebar" data-tauri-drag-region="deep">
       <div className="sidebar__top">
-        <button className="iconbtn sidebar__hide" aria-label="Hide sidebar" title="Hide sidebar (⌘\\)" onClick={onHide}>
-          <SidebarIcon />
-        </button>
         <span className="spacer" />
         <button className="iconbtn" aria-label="Search notes" title="Search (⌘K)" onClick={onSearch}>
           <SearchIcon />
         </button>
-        <button className="iconbtn iconbtn--ring" aria-label="New note" title="New note (⌘N)" onClick={onNewNote}>
-          <PlusIcon />
+        <button className="iconbtn" aria-label="Hide sidebar" title="Hide sidebar (⌘\\)" onClick={onHide}>
+          <SidebarIcon />
         </button>
       </div>
       <div className="brand">

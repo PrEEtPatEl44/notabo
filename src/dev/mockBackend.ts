@@ -97,6 +97,7 @@ const send = (e: LiveEvent) => void emit("recording", e);
 };
 (window as any).__mockRecordingId = () => live?.id;
 (window as any).__mockNotes = () => meetings.map((m) => m.raw_notes);
+(window as any).__mockEnhanceEvent = (e: unknown) => void emit("enhance", e);
 (window as any).__mockConsentEvent = (post: unknown) => void emit("consent", post);
 function startScript(id: string) {
   live = { id, paused: false, timers: [] };

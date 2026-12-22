@@ -15,7 +15,7 @@ const stop = (page: Page) => page.getByRole("button", { name: "Stop", exact: tru
 const tab = (page: Page, name: string) => page.locator(".tabs").getByRole("button", { name, exact: true }).click();
 /** The sidebar lists recent notes too, so rows are looked up in the page itself. */
 const main = (page: Page) => page.getByRole("main");
-const newNote = (page: Page) => page.locator(".sidebar__top").getByRole("button", { name: "New note" }).click();
+const newNote = (page: Page) => page.locator(".hometop").getByRole("button", { name: "New note" }).click();
 /** Waits for the scripted call's last line, then goes back to the notes. */
 async function heard(page: Page) {
   await tab(page, "Transcript");
@@ -431,6 +431,17 @@ test("recipes: an answer added during the call survives typing in my notes", asy
   await expect(reopened).toContainText("my own line");
   await expect(reopened).toContainText("send the pricing sheet");
   await expect(reopened).toContainText("and more");
+});
+
+test("notes: opened while they're being written, a tab I pick stays put", async ({ page }) => {
+  await page.goto("/");
+  await newNote(page);
+  await heard(page);
+  const id = await page.evaluate(() => (window as any).__mockRecordingId());
+  await tab(page, "My notes");
+  await page.evaluate((id) => (window as any).__mockEnhanceEvent({ type: "delta", meeting_id: id, text: "Renewal" }), id);
+  await expect(page.getByRole("button", { name: "AI notes" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "My notes" })).toBeVisible();
 });
 
 test("More: a note started by mistake goes to the trash and stops", async ({ page }) => {
