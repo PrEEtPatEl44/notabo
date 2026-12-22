@@ -28,14 +28,14 @@ pub struct Keychain {
 impl Keychain {
     pub fn device_token() -> Self {
         Self {
-            service: "dev.porridge.app",
+            service: "dev.notabo.app",
             account: "device-token",
         }
     }
 
     pub fn google_calendar() -> Self {
         Self {
-            service: "dev.porridge.app",
+            service: "dev.notabo.app",
             account: "google-calendar",
         }
     }
@@ -194,7 +194,7 @@ mod tests {
     #[ignore]
     fn keychain_round_trip() {
         let k = Keychain {
-            service: "dev.porridge.app.test",
+            service: "dev.notabo.app.test",
             account: "device-token-test",
         };
         k.delete().unwrap();

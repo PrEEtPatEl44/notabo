@@ -17,7 +17,7 @@ use crate::settings::Settings;
 pub const GRACE: Duration = Duration::from_secs(10);
 /// A mic test or a voice search shouldn't prompt.
 pub const HOLD: Duration = Duration::from_secs(5);
-/// How long `PORRIDGE_FAKE_CALL` pretends a call is on.
+/// How long `NOTABO_FAKE_CALL` pretends a call is on.
 pub const FAKE_CALL_FOR: Duration = Duration::from_secs(60);
 
 pub struct Brain {
@@ -147,7 +147,7 @@ fn short(b: Browser) -> &'static str {
     }
 }
 
-/// Dev builds: `PORRIDGE_FAKE_CALL=zoom` pretends Zoom is on a call for the
+/// Dev builds: `NOTABO_FAKE_CALL=zoom` pretends Zoom is on a call for the
 /// first minute after launch, to try the prompt without joining one.
 pub fn fake_call(var: Option<&str>, since_launch: Duration) -> Option<Source> {
     (var == Some("zoom") && since_launch < FAKE_CALL_FOR).then_some(Source::Zoom)

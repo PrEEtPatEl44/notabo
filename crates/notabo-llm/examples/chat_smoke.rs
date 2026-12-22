@@ -1,7 +1,7 @@
 //! Live smoke test: asks questions about a made-up meeting through a
 //! Notabo server. Never point it at real meeting content.
 //!
-//! PORRIDGE_SERVER_URL=http://127.0.0.1:8787 PORRIDGE_TOKEN=… \
+//! NOTABO_SERVER_URL=http://127.0.0.1:8787 NOTABO_TOKEN=… \
 //!   cargo run -p notabo-llm --example chat_smoke [model]
 
 use notabo_core::{Channel, MeetingId, TranscriptSegment};
@@ -9,8 +9,8 @@ use notabo_llm::{Client, chat};
 
 #[tokio::main]
 async fn main() {
-    let url = std::env::var("PORRIDGE_SERVER_URL").expect("PORRIDGE_SERVER_URL");
-    let token = std::env::var("PORRIDGE_TOKEN").expect("PORRIDGE_TOKEN");
+    let url = std::env::var("NOTABO_SERVER_URL").expect("NOTABO_SERVER_URL");
+    let token = std::env::var("NOTABO_TOKEN").expect("NOTABO_TOKEN");
     let model = std::env::args()
         .nth(1)
         .unwrap_or_else(|| notabo_core::DEFAULT_CHAT_MODEL.into());

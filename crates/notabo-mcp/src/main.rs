@@ -1,6 +1,6 @@
 //! `notabo-mcp`: stdio MCP server for Claude and other agents.
 //!
-//!     notabo-mcp [--db <path to porridge.db>]
+//!     notabo-mcp [--db <path to notabo.db>]
 //!
 //! Add to Claude Code: `claude mcp add notabo -- /path/to/notabo-mcp`
 
@@ -9,7 +9,7 @@ use rmcp::{ServiceExt, transport::stdio};
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let mut args = std::env::args().skip(1);
-    let mut db = std::env::var_os("PORRIDGE_DB").map(Into::into);
+    let mut db = std::env::var_os("NOTABO_DB").map(Into::into);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--db" => db = args.next().map(Into::into),

@@ -8,9 +8,9 @@
 //!
 //! Session tokens are `pss_<payload>.<signature>`: a base64url JSON payload
 //! (`email`, `iat`, `exp`) signed with HMAC-SHA256 under
-//! `PORRIDGE_SESSION_SECRET`. The server keeps no session state, which suits
+//! `NOTABO_SESSION_SECRET`. The server keeps no session state, which suits
 //! Lambda. A session ends when it expires, when its email leaves
-//! `PORRIDGE_ALLOWED_EMAILS`, or when the session secret is rotated.
+//! `NOTABO_ALLOWED_EMAILS`, or when the session secret is rotated.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -27,7 +27,7 @@ pub const DEFAULT_GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token"
 /// How long a sign-in lasts before the app asks again.
 pub const SESSION_TTL_SECONDS: u64 = 30 * 24 * 60 * 60;
 pub const SESSION_PREFIX: &str = "pss_";
-/// Shortest accepted `PORRIDGE_SESSION_SECRET` (in characters).
+/// Shortest accepted `NOTABO_SESSION_SECRET` (in characters).
 pub const MIN_SESSION_SECRET_LEN: usize = 32;
 
 const GOOGLE_ISSUERS: [&str; 2] = ["https://accounts.google.com", "accounts.google.com"];
@@ -44,7 +44,7 @@ pub struct GoogleSignIn {
 
 impl GoogleSignIn {
     /// Reads `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
-    /// `PORRIDGE_ALLOWED_EMAILS`, `PORRIDGE_SESSION_SECRET` and the optional
+    /// `NOTABO_ALLOWED_EMAILS`, `NOTABO_SESSION_SECRET` and the optional
     /// `GOOGLE_TOKEN_URL`. Returns `None` when no client ID is set (sign-in
     /// off), and an error when sign-in is half configured.
     pub fn from_lookup(get: &impl Fn(&str) -> Option<String>) -> Result<Option<Self>, ConfigError> {
@@ -63,15 +63,15 @@ impl GoogleSignIn {
         };
         let client_secret = value("GOOGLE_CLIENT_SECRET")
             .ok_or_else(|| missing("GOOGLE_CLIENT_SECRET", "to finish sign-in"))?;
-        let session_secret = value("PORRIDGE_SESSION_SECRET")
-            .ok_or_else(|| missing("PORRIDGE_SESSION_SECRET", "to sign sessions"))?;
+        let session_secret = value("NOTABO_SESSION_SECRET")
+            .ok_or_else(|| missing("NOTABO_SESSION_SECRET", "to sign sessions"))?;
         if session_secret.chars().count() < MIN_SESSION_SECRET_LEN {
             return Err(ConfigError(format!(
-                "PORRIDGE_SESSION_SECRET must be at least {MIN_SESSION_SECRET_LEN} characters \
+                "NOTABO_SESSION_SECRET must be at least {MIN_SESSION_SECRET_LEN} characters \
                  (try `openssl rand -hex 32`)"
             )));
         }
-        let allowed_emails: Vec<String> = value("PORRIDGE_ALLOWED_EMAILS")
+        let allowed_emails: Vec<String> = value("NOTABO_ALLOWED_EMAILS")
             .unwrap_or_default()
             .split(',')
             .map(|e| e.trim().to_ascii_lowercase())
@@ -79,7 +79,7 @@ impl GoogleSignIn {
             .collect();
         if allowed_emails.is_empty() {
             return Err(missing(
-                "PORRIDGE_ALLOWED_EMAILS",
+                "NOTABO_ALLOWED_EMAILS",
                 "(comma-separated); otherwise nobody can sign in",
             ));
         }
@@ -349,29 +349,23 @@ mod tests {
         let short = GoogleSignIn::from_lookup(&env(&[
             ("GOOGLE_CLIENT_ID", "id"),
             ("GOOGLE_CLIENT_SECRET", "s"),
-            ("PORRIDGE_SESSION_SECRET", "short"),
-            ("PORRIDGE_ALLOWED_EMAILS", "a@b.c"),
+            ("NOTABO_SESSION_SECRET", "short"),
+            ("NOTABO_ALLOWED_EMAILS", "a@b.c"),
         ]))
         .unwrap_err();
         assert!(short.0.contains("at least"), "{short}");
         let nobody = GoogleSignIn::from_lookup(&env(&[
             ("GOOGLE_CLIENT_ID", "id"),
             ("GOOGLE_CLIENT_SECRET", "s"),
-            (
-                "PORRIDGE_SESSION_SECRET",
-                "0123456789abcdef0123456789abcdef",
-            ),
+            ("NOTABO_SESSION_SECRET", "0123456789abcdef0123456789abcdef"),
         ]))
         .unwrap_err();
-        assert!(nobody.0.contains("PORRIDGE_ALLOWED_EMAILS"), "{nobody}");
+        assert!(nobody.0.contains("NOTABO_ALLOWED_EMAILS"), "{nobody}");
         let ok = GoogleSignIn::from_lookup(&env(&[
             ("GOOGLE_CLIENT_ID", "id"),
             ("GOOGLE_CLIENT_SECRET", "s"),
-            (
-                "PORRIDGE_SESSION_SECRET",
-                "0123456789abcdef0123456789abcdef",
-            ),
-            ("PORRIDGE_ALLOWED_EMAILS", " A@B.c , d@e.f "),
+            ("NOTABO_SESSION_SECRET", "0123456789abcdef0123456789abcdef"),
+            ("NOTABO_ALLOWED_EMAILS", " A@B.c , d@e.f "),
         ]))
         .unwrap()
         .unwrap();

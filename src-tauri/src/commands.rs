@@ -43,8 +43,8 @@ impl Db {
     }
 }
 
-/// Values from `.env` in dev builds only (`PORRIDGE_SERVER_URL`,
-/// `PORRIDGE_DEVICE_TOKEN`). Settings and the Keychain take precedence.
+/// Values from `.env` in dev builds only (`NOTABO_SERVER_URL`,
+/// `NOTABO_DEVICE_TOKEN`). Settings and the Keychain take precedence.
 #[derive(Default)]
 pub struct DevEnv {
     pub server_url: Option<String>,
