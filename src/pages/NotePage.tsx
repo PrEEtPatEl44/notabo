@@ -168,7 +168,7 @@ export function NotePage({
           break;
         case "delta":
           // Opened partway through. Otherwise stay where the user went.
-          if (writingRef.current === null) setView("enhanced");
+          if (writingRef.current === null && !pickedRef.current) setView("enhanced");
           setWriting((w) => (w ?? "") + e.text);
           break;
         case "done":
