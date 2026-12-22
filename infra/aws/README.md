@@ -4,10 +4,10 @@ What this creates in the `personal` profile's account (us-east-1 by default):
 
 | Resource | Purpose |
 |---|---|
-| ECR repository `porridge-server` | Holds the server image (keeps the 10 newest) |
-| Lambda function `porridge-server` (arm64, 256 MB) | Runs the image through the Lambda Web Adapter |
+| ECR repository `notabo-server` | Holds the server image (keeps the 10 newest) |
+| Lambda function `notabo-server` (arm64, 256 MB) | Runs the image through the Lambda Web Adapter |
 | Function URL (`RESPONSE_STREAM`) | Public HTTPS endpoint; the server checks sign-in itself |
-| IAM role | Logs, plus read-only access to `/porridge/*` in SSM |
+| IAM role | Logs, plus read-only access to `/notabo/*` in SSM |
 | CloudWatch log group | 14-day retention |
 
 **Cost:** well under $1/month for one person. Token requests and short chats
@@ -33,13 +33,13 @@ terraform apply -target=aws_ecr_repository.server
 cd ../..
 
 # 2. Store the secrets (prompts keep them out of shell history)
-read -rs DG && aws ssm put-parameter --profile personal --name /porridge/deepgram-api-key   --type SecureString --value "$DG" && unset DG
-read -rs OR && aws ssm put-parameter --profile personal --name /porridge/openrouter-api-key --type SecureString --value "$OR" && unset OR
+read -rs DG && aws ssm put-parameter --profile personal --name /notabo/deepgram-api-key   --type SecureString --value "$DG" && unset DG
+read -rs OR && aws ssm put-parameter --profile personal --name /notabo/openrouter-api-key --type SecureString --value "$OR" && unset OR
 # Sign in with Google (see docs/SELF-HOSTING.md for the Google Cloud steps)
-read -r  GID && aws ssm put-parameter --profile personal --name /porridge/google-client-id     --type String       --value "$GID" && unset GID
-read -rs GCS && aws ssm put-parameter --profile personal --name /porridge/google-client-secret --type SecureString --value "$GCS" && unset GCS
-aws ssm put-parameter --profile personal --name /porridge/allowed-emails --type String --value "you@example.com"
-aws ssm put-parameter --profile personal --name /porridge/session-secret --type SecureString --value "$(openssl rand -hex 32)"
+read -r  GID && aws ssm put-parameter --profile personal --name /notabo/google-client-id     --type String       --value "$GID" && unset GID
+read -rs GCS && aws ssm put-parameter --profile personal --name /notabo/google-client-secret --type SecureString --value "$GCS" && unset GCS
+aws ssm put-parameter --profile personal --name /notabo/allowed-emails --type String --value "you@example.com"
+aws ssm put-parameter --profile personal --name /notabo/session-secret --type SecureString --value "$(openssl rand -hex 32)"
 
 # 3. Build and push the image (the first build takes several minutes)
 REPO=$(terraform -chdir=infra/aws output -raw ecr_repository_url)
@@ -67,7 +67,7 @@ quota allows reserving it.
 
 ```sh
 docker build --platform linux/arm64 --provenance=false --sbom=false -t "${REPO}:latest" . && docker push "${REPO}:latest"
-aws lambda update-function-code --profile personal --function-name porridge-server --image-uri "${REPO}:latest"
+aws lambda update-function-code --profile personal --function-name notabo-server --image-uri "${REPO}:latest"
 ```
 
 Secrets are read when a new Lambda instance starts. After changing one in
@@ -75,20 +75,20 @@ SSM, force a fresh start by running `update-function-code` as above.
 
 ## Who can sign in
 
-Edit `/porridge/allowed-emails` (comma-separated), then force a fresh start
+Edit `/notabo/allowed-emails` (comma-separated), then force a fresh start
 as above. This allowlist is the gate: Google doesn't enforce its test-user list
 for sign-in-only apps.
 Removing an email also ends that person's current session. Overwriting
-`/porridge/session-secret` signs everyone out.
+`/notabo/session-secret` signs everyone out.
 
 Static device tokens (tests, headless clients) are optional: put
 `name:hash` entries from `notabo-server new-device-token <name>` in
-`/porridge/device-tokens`.
+`/notabo/device-tokens`.
 
 ## Removing everything
 
 ```sh
 terraform -chdir=infra/aws destroy   # the ECR repo must be empty first
-aws ssm delete-parameters --profile personal --names /porridge/deepgram-api-key /porridge/openrouter-api-key \
-  /porridge/google-client-id /porridge/google-client-secret /porridge/allowed-emails /porridge/session-secret /porridge/device-tokens
+aws ssm delete-parameters --profile personal --names /notabo/deepgram-api-key /notabo/openrouter-api-key \
+  /notabo/google-client-id /notabo/google-client-secret /notabo/allowed-emails /notabo/session-secret /notabo/device-tokens
 ```

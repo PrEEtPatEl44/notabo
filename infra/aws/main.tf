@@ -51,7 +51,7 @@ resource "aws_iam_role_policy_attachment" "logs" {
 # needs no KMS statement: the AWS-managed aws/ssm key's policy already lets
 # account principals decrypt through SSM.
 resource "aws_iam_role_policy" "secrets" {
-  name = "read-porridge-secrets"
+  name = "read-notabo-secrets"
   role = aws_iam_role.server.id
   policy = jsonencode({
     Version = "2012-10-17"
@@ -83,7 +83,7 @@ resource "aws_lambda_function" "server" {
   environment {
     variables = {
       # Secrets are read from SSM at startup; only their location is here.
-      PORRIDGE_SSM_PREFIX          = local.ssm_prefix
+      NOTABO_SSM_PREFIX            = local.ssm_prefix
       RUST_LOG                     = "info"
       PORT                         = "8080"
       AWS_LWA_READINESS_CHECK_PATH = "/healthz"
