@@ -3,12 +3,9 @@ import { dragHandle, overlay } from "../lib/overlay";
 import { consent, onConsent, type ConsentPost } from "../lib/detect";
 import { onLive, recording } from "../lib/recording";
 import { store, type Channel } from "../lib/store";
-import { Bars, isHearing } from "./Bars";
-
-interface Line {
-  channel: Channel;
-  text: string;
-}
+import { Bars } from "./Bars";
+import { BowlIcon, CloseIcon, OpenIcon, StopIcon } from "./icons";
+import { Transcript, type Line } from "./Transcript";
 
 /** Enough to scroll back a little; the note has everything. */
 const KEEP_LINES = 40;
@@ -49,7 +46,7 @@ export function Overlay() {
       void store.getMeeting(s.meeting_id).then((r) => mounted && r && setTitle(r.meeting.title));
       void store.getTranscript(s.meeting_id).then((segs) => {
         // Lines that arrived while this loaded are already saved too.
-        if (mounted) setLines(segs.slice(-KEEP_LINES).map((x) => ({ channel: x.channel, text: x.text })));
+        if (mounted) setLines(segs.slice(-KEEP_LINES));
       });
     });
     const unlisten = onLive((e) => {
@@ -57,7 +54,7 @@ export function Overlay() {
         case "transcript":
           setInterim((i) => ({ ...i, [e.channel]: e.is_final ? undefined : e.text }));
           if (e.is_final && e.text.trim()) {
-            setLines((l) => [...l, { channel: e.channel, text: e.text }].slice(-KEEP_LINES));
+            setLines((l) => [...l, e].slice(-KEEP_LINES));
             setError(null);
           }
           break;
@@ -103,26 +100,53 @@ export function Overlay() {
       ? `The transcription message wasn’t posted in ${post.app} chat. Open the note to copy it.`
       : null;
   const problem = error ?? warning ?? notPosted;
-  const bars = <Bars levels={levels} hearing={!paused && isHearing(levels)} paused={paused} />;
+  const bars = <Bars levels={levels} paused={paused} />;
 
   if (!open)
     return (
       <PillButton label={problem ? `Show live transcript. ${problem}` : "Show live transcript"} onClick={() => expand(true)}>
+        <BowlIcon />
         {bars}
-        <span className="overlay__time">{paused ? "Paused" : time}</span>
+        <span className="overlay__grip" />
         {problem && <span className="overlay__dot" title={problem} />}
       </PillButton>
     );
 
-  const pending = (["system", "mic"] as Channel[]).filter((c) => interim[c]);
   return (
     <section className="overlay" aria-label="Live transcript">
       <header className="overlay__head" {...dragHandle}>
         {bars}
         <strong>{title || "Meeting"}</strong>
-        <span className="overlay__time">{time}</span>
-        <button className="overlay__icon" onClick={() => expand(false)} aria-label="Hide live transcript" title="Hide">
-          –
+        <span className="overlay__time">{stopping ? "Stopping…" : paused ? "Paused" : time}</span>
+        {paused ? (
+          <button className="linkbtn" disabled={stopping} onClick={() => run(() => recording.pause(false))}>
+            Resume
+          </button>
+        ) : (
+          <button
+            className="iconbtn"
+            disabled={stopping}
+            aria-label="Stop"
+            title="Stop"
+            onClick={() => {
+              setStopping(true);
+              void run(recording.stop);
+            }}
+          >
+            <StopIcon />
+          </button>
+        )}
+        <button
+          className="iconbtn"
+          disabled={!noteId || stopping}
+          aria-label="Open note"
+          title="Open note"
+          onClick={() => run(overlay.openNote)}
+        >
+          <OpenIcon />
+        </button>
+        <button className="iconbtn" onClick={() => expand(false)} aria-label="Hide live transcript" title="Hide">
+          <CloseIcon />
         </button>
       </header>
       {problem && (
@@ -130,36 +154,26 @@ export function Overlay() {
           {problem}
         </p>
       )}
-      <Lines lines={lines} pending={pending.map((c) => ({ channel: c, text: interim[c]! }))} paused={paused} />
-      <footer className="overlay__foot">
-        <button className="btn" disabled={stopping} onClick={() => run(() => recording.pause(!paused))}>
-          {paused ? "Resume" : "Pause"}
-        </button>
-        <button
-          className="btn"
-          disabled={stopping}
-          onClick={() => {
-            setStopping(true);
-            void run(recording.stop);
-          }}
-        >
-          {stopping ? "Stopping…" : "Stop"}
-        </button>
-        <button className="btn btn--primary" disabled={!noteId || stopping} onClick={() => run(overlay.openNote)}>
-          Open note
-        </button>
-      </footer>
+      <Lines lines={lines} interim={interim} paused={paused} />
     </section>
   );
 }
 
-function Lines({ lines, pending, paused }: { lines: Line[]; pending: Line[]; paused: boolean }) {
+function Lines({
+  lines,
+  interim,
+  paused,
+}: {
+  lines: Line[];
+  interim: Partial<Record<Channel, string>>;
+  paused: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [follow, setFollow] = useState(true);
   // Follow new lines unless scrolled up to read.
   useEffect(() => {
     if (follow && ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-  }, [lines, pending, follow]);
+  }, [lines, interim, follow]);
   return (
     <div
       ref={ref}
@@ -169,13 +183,10 @@ function Lines({ lines, pending, paused }: { lines: Line[]; pending: Line[]; pau
         setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
       }}
     >
-      {lines.length + pending.length === 0 && <p className="muted">{paused ? "Paused" : "Listening…"}</p>}
-      {[...lines, ...pending].map((l, i) => (
-        <p key={i} className={i < lines.length ? "tline" : "tline tline--interim"} data-channel={l.channel}>
-          <span className="tline__who">{l.channel === "mic" ? "Me" : "Them"}</span>
-          {l.text}
-        </p>
-      ))}
+      {lines.length === 0 && !interim.mic && !interim.system && (
+        <p className="muted">{paused ? "Paused" : "Listening…"}</p>
+      )}
+      <Transcript lines={lines} interim={interim} />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 //! Notices Zoom and Google Meet calls (porridge-detect) and offers to take
-//! notes in a small always-on-top window, like Granola's prompt. Needs no
+//! notes in a small always-on-top window. Needs no
 //! notification permission. Each call prompts once; dismissing lasts until
 //! the app lets go of the mic.
 
@@ -21,6 +21,7 @@ use crate::settings::Settings;
 
 pub const WINDOW: &str = "detected";
 pub const ENDING_WINDOW: &str = "autostop";
+const WIDTH: f64 = 340.0;
 /// How long the "Stopping in…" countdown runs.
 const STOP_WAIT: Duration = Duration::from_secs(15);
 /// Stop after this long with nothing heard.
@@ -163,7 +164,7 @@ fn act<R: Runtime>(app: &AppHandle<R>, action: Action) {
                 let _ = w.emit("autostop", ());
                 panel::show(app, ENDING_WINDOW);
             } else {
-                popup(app, ENDING_WINDOW, "ending", "Stopping soon", 1);
+                popup(app, ENDING_WINDOW, "ending", "Stopping soon", 1, WIDTH);
             }
         }
         Action::Hide => panel::close(app, ENDING_WINDOW),
@@ -181,8 +182,15 @@ fn act<R: Runtime>(app: &AppHandle<R>, action: Action) {
 }
 
 /// A small floating panel at the top right; `slot` 1 sits under 0.
-fn popup<R: Runtime>(app: &AppHandle<R>, label: &str, hash: &str, title: &str, slot: u8) {
-    let (w, h) = (340.0, 76.0);
+pub fn popup<R: Runtime>(
+    app: &AppHandle<R>,
+    label: &str,
+    hash: &str,
+    title: &str,
+    slot: u8,
+    w: f64,
+) {
+    let h = 76.0;
     let y = 40.0 + f64::from(slot) * (h + 8.0);
     let x = match app.primary_monitor() {
         Ok(Some(m)) => m.size().to_logical::<f64>(m.scale_factor()).width - w - 16.0,
@@ -200,6 +208,8 @@ fn popup<R: Runtime>(app: &AppHandle<R>, label: &str, hash: &str, title: &str, s
 }
 
 fn show<R: Runtime>(app: &AppHandle<R>, prompt: Prompt) {
+    // Already in the call it reminded about; this note gets its name.
+    crate::reminder::hide(app);
     if let Ok(mut p) = app.state::<Detected>().0.lock() {
         *p = Some(prompt);
     }
@@ -208,7 +218,7 @@ fn show<R: Runtime>(app: &AppHandle<R>, prompt: Prompt) {
         panel::show(app, WINDOW);
         return;
     }
-    popup(app, WINDOW, "detected", "Meeting detected", 0);
+    popup(app, WINDOW, "detected", "Meeting detected", 0, WIDTH);
 }
 
 fn hide<R: Runtime>(app: &AppHandle<R>) {
@@ -286,26 +296,11 @@ pub async fn take_notes_for_detected<R: Runtime>(app: AppHandle<R>) -> Result<()
         format!("{label} call")
     };
     let meeting = app.state::<Db>().run(|s| s.create_meeting(&title))?;
-    let started = commands::start_recording(
-        app.clone(),
-        app.state(),
-        app.state(),
-        app.state(),
-        app.state(),
-        meeting.id,
-    )
-    .await;
-    if let Err(e) = started {
+    if let Err(e) = commands::take_notes(&app, meeting.id).await {
         // Don't leave an empty note behind; the prompt shows the error.
         let _ = app.state::<Db>().run(|s| s.purge(meeting.id));
         return Err(e);
     }
     hide(&app);
-    // Ready in the main window, which stays out of the way if the overlay
-    // is there to show the recording.
-    if !crate::overlay::turned_on(&app) {
-        crate::tray::show_main(&app);
-    }
-    let _ = app.emit("open-note", meeting.id);
     Ok(())
 }

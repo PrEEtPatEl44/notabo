@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
+import { calendar, onCalendar, type CalendarView } from "../lib/calendar";
 import { templates as templatesApi, type Template } from "../lib/templates";
 import {
   settingsApi,
@@ -80,6 +81,11 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
           setView(await settingsApi.get());
           onChanged?.();
         }}
+      />
+
+      <CalendarSection
+        remind={s.detection.remind}
+        onRemind={(v) => update((d) => (d.detection.remind = v))}
       />
 
       <section className="settings__section">
@@ -318,6 +324,75 @@ function ServerSection({
           <CheckRow name="Deepgram" check={report.deepgram} />
           <CheckRow name="OpenRouter" check={report.openrouter} />
         </ul>
+      )}
+    </section>
+  );
+}
+
+function CalendarSection({ remind, onRemind }: { remind: boolean; onRemind: (on: boolean) => void }) {
+  const [view, setView] = useState<CalendarView | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const load = () => calendar.view().then(setView, (e) => setError(String(e)));
+    load();
+    const unlisten = onCalendar(load);
+    return () => {
+      void unlisten.then((f) => f());
+    };
+  }, []);
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const problem = error ?? view?.error;
+  return (
+    <section className="settings__section">
+      <h2 className="section-label">Calendar</h2>
+      <p className="muted settings__hint">
+        Shows your next meetings on Home and names notes after them. Porridge can only read your main calendar, and
+        your events stay on this Mac.
+      </p>
+      <div className="settings__row">
+        {view?.account ? (
+          <>
+            <span>
+              Google Calendar: <strong>{view.account}</strong>
+            </span>
+            <button className="btn btn--soft" onClick={() => run(calendar.disconnect)} disabled={busy}>
+              Disconnect
+            </button>
+          </>
+        ) : (
+          <>
+            <button className="btn btn--soft" onClick={() => run(calendar.connect)} disabled={busy}>
+              {busy ? "Waiting for Google…" : "Connect Google Calendar"}
+            </button>
+            {busy && <span className="muted">Finish in your browser.</span>}
+          </>
+        )}
+      </div>
+      {view?.account && (
+        <Toggle
+          label="Offer to join and take notes a minute before meetings with other people"
+          checked={remind}
+          onChange={onRemind}
+        />
+      )}
+      {problem && (
+        <p className="form-error" role="alert">
+          {problem}
+        </p>
       )}
     </section>
   );
