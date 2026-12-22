@@ -23,6 +23,14 @@ export interface MeetingSummary {
   deleted_at: string | null;
 }
 
+/** How a meeting sounded (crates/notabo-store, `voices`). */
+export interface Voices {
+  /** Oldest first. `voice` 0 is you, then the others as they were heard; `level` is 0 to 1. */
+  bars: { voice: number; level: number }[];
+  /** Who spoke, besides you, as far as their names are known. */
+  people: string[];
+}
+
 export type SourceRef =
   | { kind: "transcript"; start_ms: number; end_ms: number }
   | { kind: "raw_note"; line: number };
@@ -78,6 +86,8 @@ export const store = {
   getMeeting: (id: string) => invoke<MeetingRecord | null>("get_meeting", { id }),
   listMeetings: (limit = 50, offset = 0) =>
     invoke<MeetingSummary[]>("list_meetings", { limit, offset }),
+  /** By meeting id; meetings where nothing was said are left out. */
+  voices: () => invoke<Record<string, Voices>>("meeting_voices"),
   renameMeeting: (id: string, title: string) => changing(invoke<void>("rename_meeting", { id, title })),
   setRawNotes: (id: string, notes: string) => invoke<void>("set_raw_notes", { id, notes }),
   getTranscript: (id: string) => invoke<TranscriptSegment[]>("get_transcript", { id }),

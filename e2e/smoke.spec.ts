@@ -31,7 +31,7 @@ async function templateMenu(page: Page, item: string, role: "menuitem" | "menuit
 test("home shows empty states and asks to connect a server", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Meetings", level: 1 })).toBeVisible();
   await expect(page.getByRole("button", { name: "Connect calendar" })).toBeVisible();
   await expect(page.getByText("No notes yet")).toBeVisible();
   await expect(page.getByText("Connect your Notabo server")).toBeVisible();
@@ -42,10 +42,10 @@ test("sidebar navigates between pages", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main" });
-  for (const name of ["Recipes", "Settings", "Home"]) {
+  for (const [name, title] of [["Recipes", "Recipes"], ["Settings", "Settings"], ["Home", "Meetings"]]) {
     await nav.getByRole("button", { name }).click();
     await expect(nav.getByRole("button", { name })).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
   }
   expect(errors).toEqual([]);
 });
@@ -104,7 +104,7 @@ test("home: notes by day, search with highlights, trash and restore", async ({ p
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("home");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Meetings");
 
   const today = page.getByRole("region", { name: TODAY });
   await expect(today.getByRole("button", { name: /^Acme renewal/ })).toBeVisible();
@@ -633,9 +633,10 @@ test("calendar: connect in Settings, start the next meeting's note from Home", a
   const next = page.getByRole("region", { name: "Coming up" });
   // Today and tomorrow, and nothing later.
   await expect(next.getByRole("region")).toHaveCount(2);
-  await expect(next.getByRole("listitem")).toHaveCount(2);
-  // The next one with people is on top, before time set aside for myself.
-  await expect(next.getByRole("article", { name: "Next meeting" })).toContainText("Renewal check-in");
+  await expect(next.getByRole("listitem")).toHaveCount(3);
+  // The one about to start offers to take notes; time set aside for myself doesn't.
+  await expect(next.getByRole("button", { name: /Take notes/ })).toHaveCount(1);
+  await expect(next.getByRole("button", { name: /Take notes/ })).toContainText("Renewal check-in");
   await expect(next.getByRole("region", { name: "Tomorrow" })).toContainText("Design review");
   await expect(next.getByText("Planning")).toHaveCount(0);
 

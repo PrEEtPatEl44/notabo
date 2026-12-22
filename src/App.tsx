@@ -81,6 +81,7 @@ export default function App() {
           <HomePage
             meetings={meetings}
             onNewNote={() => void newNote()}
+            onSearch={() => setSearching(true)}
             onOpenNote={openNote}
             serverConnected={status?.server_connected ?? true}
             onOpenSettings={() => setRoute("settings")}
