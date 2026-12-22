@@ -104,6 +104,16 @@ test("chat bar on Home: answers from all meetings, links to the moment, and has 
   expect(errors).toEqual([]);
 });
 
+test("my notes: what I typed last is kept when the note closes at once", async ({ page }) => {
+  await page.goto("/");
+  await newNote(page);
+  await page.getByRole("textbox", { name: "My notes" }).click();
+  await page.keyboard.type("call Dana back");
+  await page.keyboard.press("ControlOrMeta+n");
+  await expect(page.getByRole("textbox", { name: "My notes" })).toHaveText("");
+  expect(await page.evaluate(() => (window as any).__mockNotes())).toContain("call Dana back");
+});
+
 test("sidebar hides and comes back, and stays as it was left", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main" });
