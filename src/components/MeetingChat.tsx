@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { chat as chatApi, onChat, pieces, plain, type ChatMessage, type Spans } from "../lib/chat";
-import { CloseIcon, SendIcon } from "./icons";
+import { CloseIcon, ExpandIcon, SendIcon } from "./icons";
 import { stamp } from "./Transcript";
 import { recipes as recipesApi, type Recipe } from "../lib/recipes";
 
@@ -31,6 +31,7 @@ export function MeetingChat({
   // Numbering for the answer that's streaming now (saved answers carry their own).
   const [spans, setSpans] = useState<Spans>([]);
   const [open, setOpen] = useState(false);
+  const [tall, setTall] = useState(false);
   const [focused, setFocused] = useState(false);
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState<string | null>(null);
@@ -117,9 +118,13 @@ export function MeetingChat({
   return (
     <>
       {open && (
-        <div className="chat" role="log" aria-label="Chat">
+        <div className={tall ? "chat chat--tall" : "chat"} role="log" aria-label="Chat">
           <div className="chat__head">
             <h2>Chat</h2>
+            <span className="spacer" />
+            <button className="iconbtn" onClick={() => setTall(!tall)} aria-label={tall ? "Make chat smaller" : "Make chat bigger"} title={tall ? "Make smaller" : "Make bigger"}>
+              <ExpandIcon />
+            </button>
             <button className="iconbtn" onClick={() => setOpen(false)} aria-label="Close chat" title="Close">
               <CloseIcon />
             </button>

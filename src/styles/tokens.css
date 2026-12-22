@@ -9,6 +9,7 @@
 
   /* Surfaces, back to front */
   --bg-window: #f4f4f5;
+  --bg-dock: #ffffff;
   --bg-panel: #ffffff;
   --bg-group: #f4f4f6;
   --bg-raised: #ffffff;
@@ -68,6 +69,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg-window: #09080b;
+  --bg-dock: #09080b;
     --bg-panel: #121213;
     --bg-group: #1b1b1c;
     --bg-raised: #1c1c1f;

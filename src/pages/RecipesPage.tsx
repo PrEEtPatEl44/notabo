@@ -39,7 +39,7 @@ export function RecipesPage() {
               <div className="recipe__head">
                 <strong>{r.name}</strong>
                 <code>/{r.slash_command}</code>
-                {r.scope === "multi_meeting" && <span className="tag">Across meetings, not available yet</span>}
+                {r.scope === "multi_meeting" && <span className="tag">Across meetings</span>}
                 <span className="recipe__actions">
                   {r.built_in ? (
                     <button

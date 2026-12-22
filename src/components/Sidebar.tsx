@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import type { Meetings } from "../lib/meetings";
-import { HomeIcon, Logo, PlusIcon, RecipeIcon, SearchIcon, SettingsIcon, SidebarIcon } from "./icons";
+import { ChatIcon, HomeIcon, Logo, PlusIcon, RecipeIcon, SearchIcon, SettingsIcon, SidebarIcon } from "./icons";
 
-export type Route = "home" | "recipes" | "settings" | "note";
+export type Route = "home" | "chat" | "recipes" | "settings" | "note";
 
 const NAV: { route: Route; label: string; icon: ReactNode }[] = [
   { route: "home", label: "Home", icon: <HomeIcon /> },
+  { route: "chat", label: "Chat", icon: <ChatIcon /> },
   { route: "recipes", label: "Recipes", icon: <RecipeIcon /> },
   { route: "settings", label: "Settings", icon: <SettingsIcon /> },
 ];

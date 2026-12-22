@@ -50,6 +50,51 @@ test("sidebar navigates between pages", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("chat bar on Home: answers from all meetings, links to the moment, and has a full view", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  const ask = page.getByRole("textbox", { name: "Ask about your meetings" });
+  // Nothing to ask about yet.
+  await expect(page.getByText("No notes yet")).toBeVisible();
+  await expect(ask).toHaveCount(0);
+
+  await newNote(page);
+  await page.getByRole("textbox", { name: "Note title" }).fill("Acme renewal");
+  await page.getByRole("textbox", { name: "Note title" }).blur();
+  await heard(page);
+  await stop(page);
+  await page.getByRole("button", { name: "Back to Home" }).click();
+
+  await ask.fill("What did they ask about?");
+  await ask.press("Enter");
+  const talk = page.getByRole("log", { name: "Chat about all meetings" });
+  await expect(talk).toContainText("What did they ask about?");
+  await expect(talk).toContainText("asked about pricing");
+  await expect(talk).toContainText("From Acme renewal");
+
+  // The same conversation, with the page to itself.
+  await page.getByRole("button", { name: "Open full chat" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Chat");
+  await expect(talk).toContainText("asked about pricing");
+  await ask.fill("/week");
+  await page.getByRole("option", { name: /weekly-recap/ }).click();
+  await expect(talk.getByText("/weekly-recap", { exact: true })).toBeVisible();
+  await expect(talk.getByRole("button", { name: "Copy" })).toHaveCount(2);
+
+  // A source opens the note at that line of the transcript.
+  await talk.getByRole("button", { name: "Acme renewal" }).first().click();
+  await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue("Acme renewal");
+  await expect(page.locator(".tline--source")).toBeVisible();
+
+  // Still there on the way back, until I start over.
+  await page.getByRole("button", { name: "Back to Home" }).click();
+  await expect(talk).toBeVisible();
+  await page.keyboard.press("Tab");
+  await page.getByRole("button", { name: "New chat" }).click();
+  await expect(talk).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("sidebar hides and comes back, and stays as it was left", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main" });

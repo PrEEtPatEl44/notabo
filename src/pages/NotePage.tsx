@@ -32,10 +32,13 @@ type View = "enhanced" | "mine" | "transcript";
 export function NotePage({
   meetingId,
   startNow = false,
+  at = null,
   onHome,
 }: {
   meetingId: string;
   startNow?: boolean;
+  /** Opens on this moment of the transcript. */
+  at?: [number, number] | null;
   onHome: () => void;
 }) {
   const [title, setTitle] = useState("");
@@ -57,11 +60,11 @@ export function NotePage({
   const [writing, setWriting] = useState<string | null>(null);
   const writingRef = useRef<string | null>(null);
   writingRef.current = writing;
-  const [view, setView] = useState<View>("mine");
+  const [view, setView] = useState<View>(at ? "transcript" : "mine");
   // A tab picked while the note loads isn't taken back by the loading.
-  const pickedRef = useRef(false);
+  const pickedRef = useRef(!!at);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
-  const [highlight, setHighlight] = useState<Span | null>(null);
+  const [highlight, setHighlight] = useState<Span | null>(at ? { start_ms: at[0], end_ms: at[1] } : null);
   const [templateList, setTemplateList] = useState<Template[]>([]);
   const [templateId, setTemplateId] = useState<string>(GENERAL);
   // Bumped to remount the notepad after text is added from outside it (it
@@ -766,7 +769,7 @@ function TranscriptView({
   }, [lines, interim, live, highlight]);
   useEffect(() => {
     if (highlight) ref.current?.querySelector(".tline--source")?.scrollIntoView({ block: "center" });
-  }, [highlight]);
+  }, [highlight, lines.length > 0]);
   const empty = lines.length === 0 && !interim.mic && !interim.system;
   return (
     <section ref={ref} className="transcript" aria-label="Transcript">

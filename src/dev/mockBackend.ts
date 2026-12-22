@@ -7,7 +7,7 @@ import { emit } from "@tauri-apps/api/event";
 import type { LiveEvent } from "../lib/recording";
 import type { Meeting, MeetingSummary, NoteBlock, Voices } from "../lib/store";
 import type { EnhanceEvent } from "../lib/notes";
-import type { ChatEvent, ChatMessage } from "../lib/chat";
+import type { ChatEvent, ChatMessage, LibraryAnswer, Place } from "../lib/chat";
 import type { Recipe } from "../lib/recipes";
 import type { ConnectionReport, Settings } from "../lib/settings";
 
@@ -317,7 +317,7 @@ export function install() {
     setTimeout(() => startScript(id), 0);
     live = { id, paused: false, timers: [] };
   }
-  mockIPC((cmd: string, args?: Args) => {
+  mockIPC(async (cmd: string, args?: Args) => {
     const a = args ?? {};
     switch (cmd) {
       case "plugin:app|version":
@@ -452,6 +452,28 @@ export function install() {
         return enhance(a.id);
       case "get_chat":
         return chats[a.id] ?? [];
+      case "ask_library": {
+        const said = meetings.filter((m) => !m.deleted_at && transcripts[m.id]?.length);
+        if (!said.length) throw "There are no notes to look through yet";
+        const m = said[said.length - 1];
+        const lines = transcripts[m.id];
+        const places: Place[] = lines.map((l) => ({ meeting_id: m.id, title: m.title, span: [l.start_ms, l.start_ms + 300] }));
+        const n = Math.min(6, lines.length);
+        const content = location.search === "?demo"
+          ? `You owe two things:\n- Write up the two missing screens, so Luis can start [T6]\n- Get back to Maya about search with real customer data [T8]`
+          : `${a.recipeCommand ?? "They"} asked about pricing [T${n}].`;
+        void emit("library-chat", { type: "started", run: a.run, places });
+        for (const text of content.match(/.{1,16}/gs) ?? []) {
+          await new Promise((r) => setTimeout(r, 25));
+          void emit("library-chat", { type: "delta", run: a.run, text });
+        }
+        const answer: LibraryAnswer = {
+          content,
+          cites: Object.fromEntries(places.map((p, i) => [String(i + 1), p])),
+          meetings: said.slice(-3).reverse().map((x) => ({ id: x.id, title: x.title })),
+        };
+        return answer;
+      }
       case "ask_meeting":
         return ask(a.id, a.question, a.recipeCommand);
       case "list_recipes":

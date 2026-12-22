@@ -20,6 +20,12 @@ export const Logo = () => (
 export const SidebarIcon = () => (
   <svg {...base}><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M6.2 3v10" /></svg>
 );
+export const ChatIcon = () => (
+  <svg {...base}><path d="M2.5 7.5a5 4.5 0 0 1 5-4.5h1a5 4.5 0 0 1 0 9H6l-2.6 1.7.4-2.6A4.4 4.4 0 0 1 2.5 7.5Z" /></svg>
+);
+export const ExpandIcon = () => (
+  <svg {...base}><path d="M9.5 3H13v3.5M13 3 9 7M6.5 13H3V9.5M3 13l4-4" /></svg>
+);
 export const HomeIcon = () => (
   <svg {...base}><path d="M2.5 7 8 2.5 13.5 7v6a.5.5 0 0 1-.5.5H9.5V10h-3v3.5H3a.5.5 0 0 1-.5-.5Z" /></svg>
 );
