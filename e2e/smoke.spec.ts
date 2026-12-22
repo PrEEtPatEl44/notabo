@@ -104,6 +104,33 @@ test("chat bar on Home: answers from all meetings, links to the moment, and has 
   expect(errors).toEqual([]);
 });
 
+test("Home, its chat and the chat page keep the same margins", async ({ page }) => {
+  await page.goto("/?demo");
+  const edges = async (selector: string) => {
+    const b = (await page.locator(selector).first().boundingBox())!;
+    return [Math.round(b.x), Math.round(b.x + b.width)];
+  };
+  for (const width of [1400, 1000]) {
+    await page.setViewportSize({ width, height: 800 });
+    const column = await edges(".days");
+    expect(await edges(".askbar")).toEqual(column);
+    expect((await edges(".hometop h1"))[0]).toBe(column[0]);
+    expect((await edges(".pastnote__title"))[0]).toBe(column[0]);
+
+    const ask = page.getByRole("textbox", { name: "Ask about your meetings" });
+    await ask.fill("What do I owe people?");
+    await ask.press("Enter");
+    await expect(page.getByRole("button", { name: "Copy" })).toBeVisible();
+    expect(await edges(".chatbox")).toEqual(column);
+
+    await page.getByRole("button", { name: "Open full chat" }).click();
+    expect(await edges(".askbar")).toEqual(column);
+    expect(await edges(".talk")).toEqual(column);
+    await page.getByRole("button", { name: "New chat" }).click();
+    await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Home", exact: true }).click();
+  }
+});
+
 test("my notes: what I typed last is kept when the note closes at once", async ({ page }) => {
   await page.goto("/");
   await newNote(page);
