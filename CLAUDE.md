@@ -12,7 +12,7 @@ or the live server depend on them; don't rename them: the app identifier `dev.po
 - `main` gets changes through PRs only.
 - Fast checks: `cargo test --workspace --exclude notabo`, `cargo clippy --workspace --exclude notabo -- -D warnings`, `pnpm build`.
 - The full app build (`pnpm tauri dev` / `pnpm tauri build`) takes minutes the first time; the user runs it.
-- UI looks and works like Linear (dark first, near-neutral greys, one indigo accent, Inter 13px,
+- UI looks and works like Linear (dark first, near-neutral greys, one indigo accent, Gantari,
   sidebar plus an inset panel); colours and sizes live in `src/styles/tokens.css`. Look at it with
   `pnpm dev:mock` and `/?demo`. It must not look like Granola. Never copy code, fonts, icons,
   logos, sounds or images from Linear or Granola. `docs/granola-reference.md` and `docs/ui-spec.md`
