@@ -38,6 +38,8 @@ export function NotePage({ meetingId, startNow = false }: { meetingId: string; s
   const editedRef = useRef(false);
   editedRef.current = edited;
   const [writing, setWriting] = useState<string | null>(null);
+  const writingRef = useRef<string | null>(null);
+  writingRef.current = writing;
   const [view, setView] = useState<View>("mine");
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [highlight, setHighlight] = useState<Span | null>(null);
@@ -131,13 +133,14 @@ export function NotePage({ meetingId, startNow = false }: { meetingId: string; s
           setError(null);
           break;
         case "delta":
+          // Opened partway through. Otherwise stay where the user went.
+          if (writingRef.current === null) setView("enhanced");
           setWriting((w) => (w ?? "") + e.text);
           break;
         case "done":
           setWriting(null);
           setEnhanced(e.blocks);
           setEdited(false);
-          setView("enhanced");
           break;
         case "error":
           setWriting(null);

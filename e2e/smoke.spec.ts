@@ -8,6 +8,8 @@ function watchErrors(page: Page) {
   return errors;
 }
 
+/** Notes made just before midnight are yesterday's by the time a test looks. */
+const TODAY = /^(Today|Yesterday)$/;
 const stop = (page: Page) => page.getByRole("button", { name: "Stop", exact: true }).click();
 const transcriptView = (page: Page) => page.getByRole("button", { name: "Transcript", exact: true }).click();
 /** Waits for the scripted call's last line, then goes back to the notes. */
@@ -64,15 +66,20 @@ test("new note: starts by itself, one stop button, transcript swaps with the not
   await expect(transcript.locator(".tline__who")).toHaveText(["Them", "Me"]);
   await expect(transcript.locator(".tline").first()).toHaveAttribute("data-time", /^\d\d:\d\d$/);
 
+  // Looking at the transcript while the notes are written: it stays open.
   await stop(page);
-  await expect(page.getByLabel("Enhanced notes")).toContainText("Reviewed the renewal");
-  await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+  await expect(page.getByLabel("Enhanced notes")).toHaveAttribute("aria-busy", "true");
   await transcriptView(page);
   await expect(transcript.locator(".tline")).toHaveCount(2);
+  await page.waitForTimeout(1000);
+  await expect(transcript.locator(".tline")).toHaveCount(2);
+  await page.getByRole("button", { name: "Show notes" }).click();
+  await expect(page.getByLabel("Enhanced notes")).toContainText("Reviewed the renewal");
+  await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
 
   // Opening it again later doesn't start it.
   await page.getByRole("button", { name: "Back to Home" }).click();
-  await page.getByRole("region", { name: "Today" }).getByRole("button", { name: /^New note/ }).click();
+  await page.getByRole("region", { name: TODAY }).getByRole("button", { name: /^New note/ }).click();
   await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
   await expect(live).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -90,7 +97,7 @@ test("home: notes by day, search with highlights, trash and restore", async ({ p
   await expect(page.getByRole("searchbox", { name: "Search notes and transcripts" })).toBeFocused();
   await page.keyboard.press("Escape");
 
-  const today = page.getByRole("region", { name: "Today" });
+  const today = page.getByRole("region", { name: TODAY });
   await expect(today.getByRole("button", { name: /^Acme renewal/ })).toBeVisible();
 
   await page.getByRole("button", { name: "Search notes", exact: true }).click();
@@ -104,10 +111,10 @@ test("home: notes by day, search with highlights, trash and restore", async ({ p
 
   await page.getByRole("button", { name: "Back to Home" }).click();
   await page.getByRole("button", { name: "Move Acme renewal to trash" }).click();
-  await expect(page.getByRole("region", { name: "Today" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: TODAY })).toHaveCount(0);
   await page.getByRole("button", { name: "Trash (1)" }).click();
   await page.getByRole("list", { name: "Trash" }).getByRole("button", { name: "Restore" }).click();
-  await expect(page.getByRole("region", { name: "Today" }).getByRole("button", { name: /^Acme renewal/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: TODAY }).getByRole("button", { name: /^Acme renewal/ })).toBeVisible();
 });
 
 test("enhanced notes: written after Stop, sources open the transcript, edits warn before regenerating", async ({ page }) => {
