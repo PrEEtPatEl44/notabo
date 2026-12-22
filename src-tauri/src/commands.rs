@@ -77,10 +77,8 @@ pub fn list_meetings(
 }
 
 #[tauri::command]
-pub fn meeting_voices(
-    db: State<'_, Db>,
-) -> Result<std::collections::HashMap<MeetingId, notabo_store::Voices>> {
-    with(&db, |s| s.voices())
+pub fn who_spoke(db: State<'_, Db>) -> Result<std::collections::HashMap<MeetingId, Vec<String>>> {
+    with(&db, |s| s.who_spoke())
 }
 
 #[tauri::command]

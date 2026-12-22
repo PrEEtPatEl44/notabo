@@ -138,8 +138,6 @@ kbd { padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 4px
 .pastnote__title { font-size: var(--text-md); }
 .pastnote__who { max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity var(--fast) var(--ease); }
 .rowitem:hover .pastnote__who, .rowitem:has(.row__action:focus-visible) .pastnote__who { opacity: 0; }
-.tile { display: flex; align-items: center; justify-content: center; gap: 2px; flex: none; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-group); color: var(--fg-muted); }
-.tile i { width: 3px; border-radius: 2px; background: var(--voice); }
 
 .notice { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 8px 8px 8px 16px; min-height: 44px; border: 1px solid var(--border); border-radius: var(--r-md); }
 .notice > svg { color: var(--fg-muted); }
