@@ -105,6 +105,7 @@ fn config(google: Option<GoogleSignIn>) -> Config {
         openrouter_url: "http://unused".into(),
         deepgram_token_ttl: 600,
         google,
+        meet_markers: HashMap::new(),
     }
 }
 
