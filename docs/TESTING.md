@@ -6,8 +6,8 @@ Only one job needs a Mac: GitHub is often short of them and fails a job it can't
 
 | Check | Runs on | Covers |
 |---|---|---|
-| `cargo test` for the crates that don't need macOS | Linux | store, LLM prompts and citations, speech-to-text, `porridge-server`, MCP server over stdio |
-| `cargo test --workspace` | Mac | all of the above, plus `porridge-audio`, `porridge-ax`, `porridge-detect` (classifying apps, the call tracker, the Meet AppleScript and URL check, the sleep clock), settings, the TS ↔ Rust command contract, auto-stop (`autostop.rs`), and the **detection timelines** in `brain.rs`: a call prompts, ends, counts down and stops, second by second |
+| `cargo test` for the crates that don't need macOS | Linux | store, LLM prompts and citations, speech-to-text, `notabo-server`, MCP server over stdio |
+| `cargo test --workspace` | Mac | all of the above, plus `notabo-audio`, `notabo-ax`, `notabo-detect` (classifying apps, the call tracker, the Meet AppleScript and URL check, the sleep clock), settings, the TS ↔ Rust command contract, auto-stop (`autostop.rs`), and the **detection timelines** in `brain.rs`: a call prompts, ends, counts down and stops, second by second |
 | `pnpm test:ui --project=webkit` | Linux | the UI against a mock backend, including the Meeting detected and Stopping soon windows and recipes |
 
 ## What can't run in CI
@@ -21,7 +21,7 @@ scripts/live-check.sh --no-calls # just the parts that need no call
 
 ## Before merging detection, auto-stop or recipe changes
 
-Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). Use calls with only yourself in them.
+Run the app from the branch (`pnpm tauri dev`; quit any other Notabo first). Use calls with only yourself in them.
 
 **Detection**
 - [ ] Solo Zoom meeting, unmuted: "Meeting detected · Zoom" appears top right within ~6 s.
@@ -36,13 +36,13 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). U
 - [ ] Close the lid while recording, reopen: the note has stopped.
 - [ ] Auto-stop switch off: nothing stops by itself.
 
-**Overlay** (while recording, when Porridge isn't in front)
-- [ ] Start a note: Porridge hides, the call is back in front with the keyboard, and a small upright pill with sound bars appears at the right of the screen. Open note, the Dock icon or the menu-bar icon brings Porridge back, and the pill goes away.
+**Overlay** (while recording, when Notabo isn't in front)
+- [ ] Start a note: Notabo hides, the call is back in front with the keyboard, and a small upright pill with sound bars appears at the right of the screen. Open note, the Dock icon or the menu-bar icon brings Notabo back, and the pill goes away.
 - [ ] Make the call full screen: the pill is still there. So is the "Meeting detected" popup, if a call starts while another app is full screen.
 - [ ] Click the pill while typing in another app: the live transcript opens, new lines appear as people speak, and what you type still goes to the other app.
 - [ ] Drag it anywhere and let go: it slides to the nearer side of the screen, and opens inwards from there. The next recording starts on that side, at that height.
 - [ ] Stop, Open note and close work in the opened overlay. After Stop it closes.
-- [ ] Settings › Transcription › "Hide Porridge and show a small overlay while recording" turns it off, also during a recording. With it off, starting a note leaves the window open.
+- [ ] Settings › Transcription › "Hide Notabo and show a small overlay while recording" turns it off, also during a recording. With it off, starting a note leaves the window open.
 
 **Saved audio** (Settings › Save meeting audio on this Mac)
 - [ ] Off: record and stop; nothing appears in `~/Library/Application Support/dev.porridge.app/recordings/`.
@@ -59,11 +59,11 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). U
 - [ ] Stop writes the notes; Resume adds to the same note.
 - [ ] Not signed in to the server: New note stays open, says why it couldn't start, and can still be typed in.
 
-**Consent message** (Porridge needs System Settings › Privacy & Security › Accessibility)
-- [ ] Alone in a Zoom meeting: `cargo run -p porridge-ax --example zoom_post -- "test"` prints PASS. It refuses to send unless you're the only participant.
+**Consent message** (Notabo needs System Settings › Privacy & Security › Accessibility)
+- [ ] Alone in a Zoom meeting: `cargo run -p notabo-ax --example zoom_post -- "test"` prints PASS. It refuses to send unless you're the only participant.
 - [ ] Settings › Consent message is off on a fresh install; turn it on for the next checks.
 - [ ] Take notes in a Zoom call: the chat gets the Settings message once, the panel goes back to how it was, and the note says "Posted in Zoom chat".
-- [ ] Alone in a Google Meet call with the People panel open: `cargo run -p porridge-ax --example meet_post -- "Brave Browser" "test"` prints PASS (use your browser's app name). It refuses to send unless Meet says there's 1 person. Add `open` to check that an open chat stays open.
+- [ ] Alone in a Google Meet call with the People panel open: `cargo run -p notabo-ax --example meet_post -- "Brave Browser" "test"` prints PASS (use your browser's app name). It refuses to send unless Meet says there's 1 person. Add `open` to check that an open chat stays open.
 - [ ] Take notes on Meet's "Ready to join?" page, then join: the message is posted once you're in, and the note says "Posted in Google Meet chat".
 - [ ] Take notes in a Meet call with another tab in front of it for over a minute: the note says why it couldn't post, with Copy message.
 - [ ] A browser call that isn't Meet: no message and no notice.
@@ -74,8 +74,8 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). U
 - [ ] Copy and Add to notes work on the answer.
 - [ ] A custom recipe can be created, used and deleted.
 
-**MCP** (on a build that has `porridge-mcp`)
-- [ ] `claude -p "…" --strict-mcp-config --mcp-config <file>` pointed at `porridge-mcp --db <copy>` answers from a made-up meeting with transcript timestamps. Use a copy of the database holding only made-up meetings.
+**MCP** (on a build that has `notabo-mcp`)
+- [ ] `claude -p "…" --strict-mcp-config --mcp-config <file>` pointed at `notabo-mcp --db <copy>` answers from a made-up meeting with transcript timestamps. Use a copy of the database holding only made-up meetings.
 
 **Google Calendar** (set up as in `docs/SELF-HOSTING.md`; the server must have the calendar routes)
 - [ ] Settings › Calendar › Connect opens Google; after allowing, the account shows and Home shows today and tomorrow.
@@ -85,7 +85,7 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Porridge first). U
 - [ ] A minute before a meeting with someone else in it, "Join and take notes" appears top right. It opens the call and starts the note, and the overlay shows.
 - [ ] Joining the call yourself instead: "Meeting detected" replaces the reminder.
 - [ ] While another note is recording, joining stops that one first and its notes are written.
-- [ ] Disconnect empties Home's list, and Porridge is gone from myaccount.google.com/connections or only has sign-in.
+- [ ] Disconnect empties Home's list, and Notabo is gone from myaccount.google.com/connections or only has sign-in.
 
 ### Last live run: 2026-12-19, macOS 27, Zoom and Meet in Brave
 
