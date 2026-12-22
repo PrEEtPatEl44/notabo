@@ -2,11 +2,13 @@
 
 ## What runs on every PR (CI)
 
-| Check | Covers |
-|---|---|
-| `cargo test --workspace --exclude porridge` | store, LLM prompts and citations, MCP server over stdio, `porridge-detect` (classifying apps, the call tracker, the Meet AppleScript and URL check, the sleep clock) |
-| `cargo test -p porridge` | settings, the TS ↔ Rust command contract, auto-stop (`autostop.rs`), and the **detection timelines** in `brain.rs`: a call prompts, ends, counts down and stops, second by second |
-| `pnpm test:ui --project=webkit` | the UI against a mock backend, including the Meeting detected and Stopping soon windows and recipes |
+Only one job needs a Mac: GitHub is often short of them and fails a job it can't find one for.
+
+| Check | Runs on | Covers |
+|---|---|---|
+| `cargo test` for the crates that don't need macOS | Linux | store, LLM prompts and citations, speech-to-text, `porridge-server`, MCP server over stdio |
+| `cargo test --workspace` | Mac | all of the above, plus `porridge-audio`, `porridge-ax`, `porridge-detect` (classifying apps, the call tracker, the Meet AppleScript and URL check, the sleep clock), settings, the TS ↔ Rust command contract, auto-stop (`autostop.rs`), and the **detection timelines** in `brain.rs`: a call prompts, ends, counts down and stops, second by second |
+| `pnpm test:ui --project=webkit` | Linux | the UI against a mock backend, including the Meeting detected and Stopping soon windows and recipes |
 
 ## What can't run in CI
 
