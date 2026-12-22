@@ -12,7 +12,9 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show Porridge", true, None::<&str>)?;
     let stop = MenuItem::with_id(app, "stop", "Stop recording", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &stop])?;
-    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
+    let builder = TrayIconBuilder::with_id(TRAY_ID)
+        // One colour: macOS paints it to suit a light or dark menu bar.
+        .icon_templated(tauri::include_image!("icons/tray.png"))
         .tooltip("Porridge is recording")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -25,9 +27,6 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             }
             _ => {}
         });
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
-    }
     let tray = builder.build(app)?;
     tray.set_visible(false)?;
     Ok(())
