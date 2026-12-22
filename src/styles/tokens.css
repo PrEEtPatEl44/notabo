@@ -1,6 +1,6 @@
 /*
  * Porridge design tokens.
- * Porridge's own warm-grey and olive scales, stepped by lightness.
+ * Porridge's own ink, paper and gold, taken from the logo.
  * Semantic colours are simple light and dark themes, not an exact match.
  * Fonts are the open-source fallbacks only: Inter, IBM Plex Serif, JetBrains Mono.
  */
@@ -9,51 +9,46 @@
   color-scheme: light dark;
 
   /* Scales */
-  --neutral-50: #fcfbfa;
-  --neutral-100: #f7f7f4;
-  --neutral-150: #f2f1ee;
-  --neutral-200: #eae9e5;
-  --neutral-300: #d6d5d2;
-  --neutral-400: #adaca8;
-  --neutral-450: #9e9d98;
-  --neutral-500: #83817a;
-  --neutral-600: #72716c;
-  --neutral-700: #4e4d4a;
-  --neutral-750: #373636;
-  --neutral-800: #292929;
-  --neutral-900: #212121;
-  --neutral-950: #1e1e1e;
-  --green-50: #f4f7e7;
-  --green-100: #e6eace;
-  --green-200: #ccde44;
-  --green-300: #acbe4a;
-  --green-400: #768c15;
-  --green-500: #5b7200;
-  --green-600: #444626;
-  --grass-500: #69ba00;
-  --red-300: #e85f3d;
-  --yellow-200: #fdbd28;
-  --blue-300: #458de1;
+  --neutral-50: #fdfbf7;
+  --neutral-100: #f8f5ee;
+  --neutral-150: #f3efe6;
+  --neutral-200: #eae5da;
+  --neutral-300: #d8d3c7;
+  --neutral-400: #aca79c;
+  --neutral-450: #a19c91;
+  --neutral-500: #77736a;
+  --neutral-600: #6a665e;
+  --neutral-700: #4b4842;
+  --neutral-750: #383631;
+  --neutral-800: #2b2a27;
+  --neutral-900: #24231f;
+  --neutral-950: #1b1a17;
+  --gold-300: #f5c869;
+  --gold-400: #f0b02c;
+  --gold-700: #85570a;
+  --grass-600: #4f9a1a;
 
   /* Semantic: light */
-  --bg: #f8f7f5;
-  --bg-window: #f0efeb;
+  --bg: #fbf9f4;
+  --bg-window: #f3efe6;
   --bg-sidebar: var(--bg-window);
   --bg-elevated: #fff;
   --bg-hover: color-mix(in srgb, var(--neutral-900) 5%, transparent);
   --bg-selected: color-mix(in srgb, var(--neutral-900) 8%, transparent);
-  --bg-accent: color-mix(in srgb, var(--green-500) 12%, transparent);
+  --bg-accent: color-mix(in srgb, var(--gold-400) 20%, transparent);
   --fg: var(--neutral-900);
   --fg-strong: var(--neutral-950);
   --fg-secondary: var(--neutral-600);
   --fg-tertiary: var(--neutral-400);
   --fg-ai: var(--neutral-500); /* AI-written note text is grey; the user's own text uses --fg */
-  --fg-accent: var(--green-500);
+  --fg-accent: var(--gold-700); /* gold that is dark enough to read as text */
   --border: color-mix(in srgb, var(--neutral-700) 6%, transparent);
   --border-strong: color-mix(in srgb, var(--neutral-700) 12%, transparent);
   --border-stronger: color-mix(in srgb, var(--neutral-700) 20%, transparent);
-  --live: var(--grass-500);
-  --danger: #d94d2e;
+  --highlight: var(--gold-400);
+  --on: var(--neutral-800); /* switched-on toggles */
+  --ok: var(--grass-600);
+  --danger: #c43f20;
   --shadow-pop: 0 1px 2px color-mix(in srgb, var(--neutral-700) 8%, transparent),
     0 8px 24px color-mix(in srgb, var(--neutral-700) 8%, transparent);
 
@@ -83,19 +78,22 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #2a2a2a;
-    --bg-window: #212121;
-    --bg-sidebar: #212121;
-    --bg-elevated: #353535;
+    --bg: #2b2a27;
+    --bg-window: #22211e;
+    --bg-sidebar: #22211e;
+    --bg-elevated: #373530;
     --bg-hover: #ffffff0d;
     --bg-selected: #ffffff14;
-    --bg-accent: color-mix(in srgb, var(--green-400) 12%, transparent);
-    --fg: #ececec;
+    --bg-accent: color-mix(in srgb, var(--gold-400) 14%, transparent);
+    --fg: #f1ede4;
     --fg-strong: #fff;
     --fg-secondary: var(--neutral-450);
     --fg-tertiary: var(--neutral-600);
-    --fg-ai: #aaa9a4;
-    --fg-accent: var(--green-300);
+    --fg-ai: #b0aca1;
+    --fg-accent: var(--gold-300);
+    --on: var(--gold-400);
+    --ok: #7cc142;
+    --danger: #f0765a;
     --border: #ffffff14;
     --border-strong: #ffffff26;
     --border-stronger: #fff3;
