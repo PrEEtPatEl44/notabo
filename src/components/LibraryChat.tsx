@@ -1,20 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { calendar } from "../lib/calendar";
-import { pieces, plain, type Place } from "../lib/chat";
+import { plain, type Place } from "../lib/chat";
 import type { LibraryChat } from "../lib/libraryChat";
 import { someNames } from "../lib/meetings";
 import { recipes as recipesApi, type Recipe } from "../lib/recipes";
+import { Answer, CopyAnswer } from "./ChatBox";
 import { RecipeIcon, SendIcon } from "./icons";
 
 /** What was asked and answered, about all meetings. */
 export function Conversation({ chat, onOpenPlace }: { chat: LibraryChat; onOpenPlace: (p: Place) => void }) {
   const { turns, answer, places, error } = chat;
-  const endRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [turns, answer, error]);
   return (
-    <div className="talk" role="log" aria-label="Chat about all meetings">
+    <>
       {turns.map((t, i) =>
         t.role === "user" ? (
           <div key={i} className="chat__q">
@@ -24,7 +21,7 @@ export function Conversation({ chat, onOpenPlace }: { chat: LibraryChat; onOpenP
           <div key={i} className="chat__a">
             <Text content={t.content} lookup={(n) => t.cites[n]} onOpenPlace={onOpenPlace} />
             <div className="chat__actions">
-              <Copy text={plain(t.content)} />
+              <CopyAnswer text={plain(t.content)} />
               <span className="muted">From {someNames(t.meetings.map((m) => m.title))}</span>
             </div>
           </div>
@@ -40,44 +37,30 @@ export function Conversation({ chat, onOpenPlace }: { chat: LibraryChat; onOpenP
           {error}
         </p>
       )}
-      <div ref={endRef} />
-    </div>
+    </>
   );
 }
 
 function Text({ content, lookup, onOpenPlace }: { content: string; lookup: (n: number) => Place | undefined; onOpenPlace: (p: Place) => void }) {
-  return pieces(content).map((p, i) => {
-    if ("text" in p) return <span key={i}>{p.text}</span>;
-    // One link per meeting, to the first moment cited in it.
-    const hits = p.cite.map(lookup).filter((h): h is Place => !!h);
-    const first = hits.filter((h, at) => hits.findIndex((x) => x.meeting_id === h.meeting_id) === at);
-    return first.map((h) => (
-      <button key={`${i}${h.meeting_id}`} className="cite cite--note" title={`Open ${h.title}`} onClick={() => onOpenPlace(h)}>
-        {h.title}
-      </button>
-    ));
-  });
-}
-
-function Copy({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
   return (
-    <button
-      className="linkbtn"
-      onClick={() =>
-        navigator.clipboard.writeText(text).then(() => {
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
-        })
-      }
-    >
-      {copied ? "Copied" : "Copy"}
-    </button>
+    <Answer
+      content={content}
+      cite={(lines) => {
+        // One link per meeting, to the first moment cited in it.
+        const hits = lines.map(lookup).filter((h): h is Place => !!h);
+        const first = hits.filter((h, at) => hits.findIndex((x) => x.meeting_id === h.meeting_id) === at);
+        return first.map((h) => (
+          <button key={h.meeting_id} className="cite cite--note" title={`Open ${h.title}`} onClick={() => onOpenPlace(h)}>
+            {h.title}
+          </button>
+        ));
+      }}
+    />
   );
 }
 
 /** The box to ask in, with a few questions to start from and the recipes. */
-export function AskAll({ chat, onAsk, autoFocus }: { chat: LibraryChat; onAsk?: () => void; autoFocus?: boolean }) {
+export function AskAll({ chat, onOpen, autoFocus }: { chat: LibraryChat; /** The box is in use, so the conversation belongs on screen. */ onOpen?: () => void; autoFocus?: boolean }) {
   const [question, setQuestion] = useState("");
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [active, setActive] = useState(0);
@@ -101,7 +84,7 @@ export function AskAll({ chat, onAsk, autoFocus }: { chat: LibraryChat; onAsk?: 
     if (busy) return;
     setQuestion("");
     chat.ask(q, recipe);
-    onAsk?.();
+    onOpen?.();
   };
   // "/" lists the recipes; text after "/command " is extra instructions.
   const slash = /^\/([\w-]*)$/.exec(question)?.[1].toLowerCase();
@@ -137,29 +120,30 @@ export function AskAll({ chat, onAsk, autoFocus }: { chat: LibraryChat; onAsk?: 
           ))}
         </ul>
       )}
-      {/* Clicking one must not take focus from the box: Home hides these without it. */}
-      <div className="starters" onMouseDown={(e) => e.preventDefault()}>
-        {chat.turns.length === 0 &&
-          starters.map(([name, q]) => (
+      {chat.turns.length === 0 && (
+        // Clicking one must not take focus from the box: Home hides these without it.
+        <div className="starters" onMouseDown={(e) => e.preventDefault()}>
+          {starters.map(([name, q]) => (
             <button key={name} className="btn" title={name} onClick={() => ask(q)}>
               <span>{name}</span>
             </button>
           ))}
-        <span className="spacer" />
-        {chat.turns.length === 0 && recipes.length > 0 && (
-          <button
-            className="btn"
-            onClick={() => {
-              setQuestion(question === "/" ? "" : "/");
-              setActive(0);
-              inputRef.current?.focus();
-            }}
-          >
-            <RecipeIcon />
-            Recipes
-          </button>
-        )}
-      </div>
+          <span className="spacer" />
+          {recipes.length > 0 && (
+            <button
+              className="btn"
+              onClick={() => {
+                setQuestion(question === "/" ? "" : "/");
+                setActive(0);
+                inputRef.current?.focus();
+              }}
+            >
+              <RecipeIcon />
+              Recipes
+            </button>
+          )}
+        </div>
+      )}
       <form
         className="askbar"
         onSubmit={(e) => {
@@ -172,7 +156,11 @@ export function AskAll({ chat, onAsk, autoFocus }: { chat: LibraryChat; onAsk?: 
           autoFocus={autoFocus}
           aria-label="Ask about your meetings"
           placeholder={chat.turns.length ? "Ask a follow-up" : focused ? "Ask about your meetings, or / for recipes" : "Ask about your meetings"}
-          onFocus={() => setFocused(true)}
+          onFocus={() => {
+            setFocused(true);
+            onOpen?.();
+          }}
+          onClick={onOpen}
           onBlur={() => setFocused(false)}
           value={question}
           onChange={(e) => {
@@ -188,7 +176,7 @@ export function AskAll({ chat, onAsk, autoFocus }: { chat: LibraryChat; onAsk?: 
               e.preventDefault();
               setQuestion(`/${matches[Math.min(active, matches.length - 1)].slash_command} `);
             } else if (e.key === "Escape") {
-              e.stopPropagation();
+              e.preventDefault();
               setQuestion("");
             }
           }}

@@ -1,7 +1,8 @@
 import { useState, type KeyboardEvent } from "react";
 import { ConfirmTrash } from "../components/ConfirmTrash";
 import { ComingUp } from "../components/ComingUp";
-import { CloseIcon, ExpandIcon, PlusIcon, ServerIcon, TrashIcon } from "../components/icons";
+import { ChatBox } from "../components/ChatBox";
+import { ExpandIcon, PlusIcon, ServerIcon, TrashIcon } from "../components/icons";
 import { AskAll, Conversation } from "../components/LibraryChat";
 import type { Place } from "../lib/chat";
 import type { LibraryChat } from "../lib/libraryChat";
@@ -112,37 +113,27 @@ export function HomePage({
       </div>
       {notes !== null && notes.length > 0 && (
         <div className="dock">
-          <div
-            className="dock__in"
-            onKeyDown={(e) => {
-              if (e.key !== "Escape") return;
-              setChatOpen(false);
-              (document.activeElement as HTMLElement | null)?.blur();
-            }}
-          >
-            {chatOpen && chat.turns.length > 0 && (
-              <div className="chat">
-                <div className="chat__head">
-                  <button className="linkbtn" onClick={chat.clear}>
+          <div className="dock__in">
+            <ChatBox
+              open={chatOpen && chat.turns.length > 0}
+              label="Chat about all meetings"
+              sent={chat.turns.filter((t) => t.role === "user").length}
+              watch={`${chat.turns.length} ${chat.answer?.length} ${chat.error}`}
+              onClose={() => setChatOpen(false)}
+              actions={
+                <>
+                  <button className="btn btn--quiet" onClick={chat.clear}>
                     New chat
                   </button>
-                  <span className="spacer" />
                   <button className="iconbtn" aria-label="Open full chat" title="Open full chat" onClick={onOpenChat}>
                     <ExpandIcon />
                   </button>
-                  <button className="iconbtn" aria-label="Close chat" title="Close" onClick={() => setChatOpen(false)}>
-                    <CloseIcon />
-                  </button>
-                </div>
-                <Conversation chat={chat} onOpenPlace={onOpenPlace} />
-              </div>
-            )}
-            {!chatOpen && chat.turns.length > 0 && (
-              <button className="btn dock__back" onMouseDown={(e) => e.preventDefault()} onClick={() => setChatOpen(true)}>
-                Show chat
-              </button>
-            )}
-            <AskAll chat={chat} onAsk={() => setChatOpen(true)} />
+                </>
+              }
+              log={<Conversation chat={chat} onOpenPlace={onOpenPlace} />}
+            >
+              <AskAll chat={chat} onOpen={() => setChatOpen(true)} />
+            </ChatBox>
           </div>
         </div>
       )}

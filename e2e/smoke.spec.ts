@@ -303,6 +303,9 @@ test("chat: ask during the call, citations open the transcript, history is kept"
   await expect(log.getByText("What did I miss?")).toBeVisible();
   await expect(log.getByText(/pricing is your main question/)).toBeVisible();
 
+  // The next question can be typed meanwhile, and sent once this answer is done.
+  await expect(log.getByRole("button", { name: "Copy" })).toBeVisible();
+
   // A citation jumps to that spot in the transcript.
   await log.getByRole("button", { name: "Show transcript lines 2" }).click();
   await expect(page.locator(".tline--source")).toContainText("pricing is my main question.");
@@ -323,6 +326,41 @@ test("chat: ask during the call, citations open the transcript, history is kept"
   await expect(page.getByRole("button", { name: "Summarize this meeting" })).toHaveCount(0);
   await page.getByRole("textbox", { name: "Ask anything" }).click();
   await expect(page.getByRole("log", { name: "Chat" }).locator(".chat__q")).toHaveCount(2);
+});
+
+test("chat: one panel, whose buttons and box stay put while the answers scroll", async ({ page }) => {
+  await page.goto("/?demo");
+  await page.locator(".pastnote").first().click();
+  const ask = page.getByRole("textbox", { name: "Ask anything" });
+  const log = page.getByRole("log", { name: "Chat" });
+  for (const [i, q] of ["What is blocking us?", "Who owns the test?", "And the launch?"].entries()) {
+    await ask.fill(q);
+    await ask.press("Enter");
+    await expect(log.getByRole("button", { name: "Copy" })).toHaveCount(i + 1);
+  }
+  // Lists and bold are drawn, not shown as marks.
+  await expect(log.locator(".chat__a").last().getByRole("listitem")).toHaveCount(2);
+  await expect(log.locator("strong").last()).toHaveText("Two screens are missing");
+  await expect(log).not.toContainText("**");
+
+  // The newest answer is in view; scrolling up offers a way back down to it.
+  const down = page.getByRole("button", { name: "Go to the latest answer" });
+  const close = page.getByRole("button", { name: "Close chat" });
+  await expect(down).toHaveCount(0);
+  const before = await close.boundingBox();
+  await log.evaluate((el) => (el.scrollTop = 0));
+  await expect(log.getByText("What is blocking us?")).toBeInViewport();
+  await expect(down).toBeVisible();
+  expect(await close.boundingBox()).toEqual(before);
+  await expect(ask).toBeInViewport();
+  await down.click();
+  await expect(down).toHaveCount(0);
+
+  // Escape closes it, and going back to the box opens it again.
+  await ask.press("Escape");
+  await expect(log).toHaveCount(0);
+  await ask.click();
+  await expect(log).toBeVisible();
 });
 
 test("recipes: run with / in chat, add the answer to notes, manage my own", async ({ page }) => {

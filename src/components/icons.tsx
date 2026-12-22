@@ -83,6 +83,9 @@ export const ServerIcon = () => (
 export const SendIcon = () => (
   <svg {...base} strokeWidth={1.7}><path d="M8 12.5v-9M4.2 7.2 8 3.5l3.8 3.7" /></svg>
 );
+export const DownIcon = () => (
+  <svg {...base} strokeWidth={1.7}><path d="M8 3.5v9M3.8 8.8 8 12.5l4.2-3.7" /></svg>
+);
 export const CrumbIcon = () => (
   <svg {...base} className="crumb__sep"><path d="m6.5 5 3 3-3 3" /></svg>
 );
