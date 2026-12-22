@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { chat as chatApi, onChat, pieces, plain, type ChatMessage, type Spans } from "../lib/chat";
-import { CloseIcon, ExpandIcon, SendIcon } from "./icons";
+import { chat as chatApi, onChat, plain, type ChatMessage, type Spans } from "../lib/chat";
+import { Answer, ChatBox, CopyAnswer } from "./ChatBox";
+import { ExpandIcon, SendIcon } from "./icons";
 import { stamp } from "./Transcript";
 import { recipes as recipesApi, type Recipe } from "../lib/recipes";
 
@@ -9,7 +10,7 @@ type Span = { start_ms: number; end_ms: number };
 const LIVE_SUGGESTIONS = ["What did I miss?", "What are the action items so far?"];
 const AFTER_SUGGESTIONS = ["Summarize this meeting", "List the action items", "Draft a follow-up email"];
 
-/** The "Ask anything" bar and, once used, the conversation above it. */
+/** The "Ask anything" bar and, once used, the conversation in the same panel. */
 export function MeetingChat({
   meetingId,
   live,
@@ -36,7 +37,6 @@ export function MeetingChat({
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const endRef = useRef<HTMLDivElement>(null);
   // The bar was focused before the history loaded: open it once it arrives.
   const wantOpen = useRef(false);
 
@@ -73,10 +73,6 @@ export function MeetingChat({
   useEffect(() => {
     recipesApi.list().then((r) => setRecipeList(r.filter((x) => x.scope === "single_meeting")), () => {});
   }, []);
-
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages, answer, open]);
 
   const busy = answer !== null;
   const ask = (q: string, recipe: string | null = null) => {
@@ -116,22 +112,20 @@ export function MeetingChat({
 
   const suggestions = live ? LIVE_SUGGESTIONS : AFTER_SUGGESTIONS;
   return (
-    <>
-      {open && (
-        <div className={tall ? "chat chat--tall" : "chat"} role="log" aria-label="Chat">
-          <div className="chat__head">
-            <h2>Chat</h2>
-            <span className="spacer" />
-            <button className="iconbtn" onClick={() => setTall(!tall)} aria-label={tall ? "Make chat smaller" : "Make chat bigger"} title={tall ? "Make smaller" : "Make bigger"}>
-              <ExpandIcon />
-            </button>
-            <button className="iconbtn" onClick={() => setOpen(false)} aria-label="Close chat" title="Close">
-              <CloseIcon />
-            </button>
-          </div>
-          {messages.length === 0 && !busy && (
-            <p className="muted chat__empty">Ask about this meeting{live ? ", even while it's still going" : ""}.</p>
-          )}
+    <ChatBox
+      open={open}
+      tall={tall}
+      label="Chat"
+      sent={messages.filter((m) => m.role === "user").length}
+      watch={`${messages.length} ${answer?.length} ${error}`}
+      onClose={() => setOpen(false)}
+      actions={
+        <button className="iconbtn" onClick={() => setTall(!tall)} aria-label={tall ? "Make chat smaller" : "Make chat bigger"} title={tall ? "Make smaller" : "Make bigger"}>
+          <ExpandIcon />
+        </button>
+      }
+      log={
+        <>
           {messages.map((m, i) => (
             <Bubble
               key={i}
@@ -154,10 +148,10 @@ export function MeetingChat({
               {error}
             </p>
           )}
-          <div ref={endRef} />
-        </div>
-      )}
-      {hasContent && (open || (focused && messages.length === 0)) && !busy && !question.startsWith("/") && (
+        </>
+      }
+    >
+      {hasContent && focused && messages.length === 0 && !busy && !question.startsWith("/") && (
         <div className="chat__suggest" aria-label="Suggested questions">
           {suggestions.map((s) => (
             <button key={s} className="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => ask(s)}>
@@ -192,7 +186,7 @@ export function MeetingChat({
       >
         <input
           aria-label="Ask anything"
-          placeholder={focused ? "Ask anything, or / for recipes" : "Ask anything"}
+          placeholder={messages.length && open ? "Ask a follow-up" : focused ? "Ask anything, or / for recipes" : "Ask anything"}
           value={question}
           onKeyDown={(e) => {
             if (!matches.length) return;
@@ -203,6 +197,7 @@ export function MeetingChat({
               e.preventDefault();
               setQuestion(`/${matches[Math.min(active, matches.length - 1)].slash_command} `);
             } else if (e.key === "Escape") {
+              e.preventDefault();
               setQuestion("");
             }
           }}
@@ -220,13 +215,12 @@ export function MeetingChat({
             setQuestion(e.target.value);
             setActive(0);
           }}
-          disabled={busy}
         />
         <button className="askbar__send" aria-label="Send" title="Send" disabled={busy || !question.trim()}>
           <SendIcon />
         </button>
       </form>
-    </>
+    </ChatBox>
   );
 }
 
@@ -244,46 +238,26 @@ function Bubble({
   onAdd?: () => void;
   streaming?: boolean;
 }) {
-  const [copied, setCopied] = useState(false);
-  if (message.role === "user")
-    return <div className={message.label ? "chat__q chat__q--recipe" : "chat__q"}>{message.label ?? message.content}</div>;
+  if (message.role === "user") return <div className="chat__q">{message.label ?? message.content}</div>;
   return (
     <div className="chat__a" aria-busy={streaming || undefined}>
-      {pieces(message.content).map((p, i) => {
-        if ("text" in p) return <span key={i}>{p.text}</span>;
-        const hits = p.cite.map(lookup).filter((s): s is [number, number] => !!s);
-        // Citations to lines that don't exist are dropped rather than shown dead.
-        if (!hits.length) return null;
-        return (
-          <button
-            key={i}
-            className="cite"
-            onClick={() => onCite(hits)}
-            aria-label={`Show transcript lines ${p.cite.join(", ")}`}
-            title="Show in transcript"
-          >
-            {stamp(hits[0][0])}
-          </button>
-        );
-      })}
+      <Answer
+        content={message.content}
+        cite={(lines) => {
+          const hits = lines.map(lookup).filter((s): s is [number, number] => !!s);
+          // Citations to lines that don't exist are dropped rather than shown dead.
+          if (!hits.length) return null;
+          return (
+            <button className="cite" onClick={() => onCite(hits)} aria-label={`Show transcript lines ${lines.join(", ")}`} title="Show in transcript">
+              {stamp(hits[0][0])}
+            </button>
+          );
+        }}
+      />
       {!streaming && (
         <div className="chat__actions">
-          <button
-            className="linkbtn"
-            onClick={() =>
-              navigator.clipboard.writeText(plain(message.content)).then(() => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              })
-            }
-          >
-            {copied ? "Copied" : "Copy"}
-          </button>
-          {onAdd && (
-            <button className="linkbtn" onClick={onAdd}>
-              Add to notes
-            </button>
-          )}
+          <CopyAnswer text={plain(message.content)} />
+          {onAdd && <button onClick={onAdd}>Add to notes</button>}
         </div>
       )}
     </div>

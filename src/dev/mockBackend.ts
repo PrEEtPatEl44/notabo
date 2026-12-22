@@ -63,6 +63,8 @@ function ask(id: string, question: string, recipe: string | null = null): Promis
   const n = (transcripts[id] ?? []).length;
   const answer = recipe === "action-items"
     ? `- [ ] Me: send the pricing sheet [T${n}]`
+    : location.search === "?demo"
+    ? `Two things came up:\n- **Two screens are missing**, and Luis can't start without them [T2].\n- Search needs a test with real customer data. Maya will set it up this week, and the results decide the launch date [T${n}].\n\nNobody named a new date yet.`
     : n
     ? `They want to look at the renewal [T1] and you said pricing is your main question [T${n}].`
     : "Nothing has been said yet.";
