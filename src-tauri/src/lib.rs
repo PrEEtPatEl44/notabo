@@ -96,7 +96,7 @@ pub fn run() {
                 .app_data_dir()
                 .map_err(|e| e.to_string())
                 .and_then(|dir| {
-                    moved::bring_over(&dir.with_file_name(moved::OLD_APP), &dir)
+                    moved::bring_over_to(&dir)
                         .map_err(|e| format!("Couldn't move your notes: {e}"))?;
                     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
                     Store::open(dir.join(moved::DB)).map_err(|e| e.to_string())
