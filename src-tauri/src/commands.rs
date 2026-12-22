@@ -288,6 +288,9 @@ pub fn save_settings<R: tauri::Runtime>(
     };
     settings.save(&store)?;
     drop(store);
+    // The contract tests' stand-in for a real app can't change its theme.
+    #[cfg(not(test))]
+    app.set_theme(settings.appearance.theme());
     // The overlay may have been turned on or off.
     crate::overlay::sync(&app);
     Ok(())

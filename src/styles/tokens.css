@@ -29,14 +29,14 @@
   --grass-600: #4f9a1a;
 
   /* Semantic: light */
-  --bg: #fbf9f4;
-  --bg-window: #f3efe6;
+  --bg: #fdfbf6;
+  --bg-window: #f6f2e9; /* the logo's paper */
   --bg-sidebar: var(--bg-window);
   --bg-elevated: #fff;
   --bg-hover: color-mix(in srgb, var(--neutral-900) 5%, transparent);
   --bg-selected: color-mix(in srgb, var(--neutral-900) 8%, transparent);
-  --bg-accent: color-mix(in srgb, var(--gold-400) 20%, transparent);
-  --fg: var(--neutral-900);
+  --bg-accent: color-mix(in srgb, var(--gold-400) 28%, transparent);
+  --fg: var(--neutral-800); /* the logo's ink */
   --fg-strong: var(--neutral-950);
   --fg-secondary: var(--neutral-600);
   --fg-tertiary: var(--neutral-400);
@@ -46,7 +46,9 @@
   --border-strong: color-mix(in srgb, var(--neutral-700) 12%, transparent);
   --border-stronger: color-mix(in srgb, var(--neutral-700) 20%, transparent);
   --highlight: var(--gold-400);
-  --on: var(--neutral-800); /* switched-on toggles */
+  --action: var(--gold-400); /* main buttons and switched-on toggles */
+  --action-hover: #e3a21c;
+  --on-action: var(--neutral-800);
   --ok: var(--grass-600);
   --danger: #c43f20;
   --shadow-pop: 0 1px 2px color-mix(in srgb, var(--neutral-700) 8%, transparent),
@@ -84,14 +86,14 @@
     --bg-elevated: #373530;
     --bg-hover: #ffffff0d;
     --bg-selected: #ffffff14;
-    --bg-accent: color-mix(in srgb, var(--gold-400) 14%, transparent);
-    --fg: #f1ede4;
+    --bg-accent: color-mix(in srgb, var(--gold-400) 20%, transparent);
+    --fg: #f6f2e9;
     --fg-strong: #fff;
     --fg-secondary: var(--neutral-450);
     --fg-tertiary: var(--neutral-600);
     --fg-ai: #b0aca1;
     --fg-accent: var(--gold-300);
-    --on: var(--gold-400);
+    --action-hover: var(--gold-300);
     --ok: #7cc142;
     --danger: #f0765a;
     --border: #ffffff14;

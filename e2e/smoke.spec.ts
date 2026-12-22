@@ -419,6 +419,21 @@ test("settings: toggles and model changes persist across visits", async ({ page 
   await expect(page.getByRole("switch", { name: /Save meeting audio/ })).toBeChecked();
 });
 
+test("settings: appearance follows the Mac until I pick light or dark", async ({ page }) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByRole("button", { name: "Settings" }).click();
+  const choice = (name: string) => page.getByRole("group", { name: "Appearance" }).getByRole("button", { name });
+  await expect(choice("System")).toHaveAttribute("aria-pressed", "true");
+  await choice("Light").click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+  await nav.getByRole("button", { name: "Home" }).click();
+  await nav.getByRole("button", { name: "Settings" }).click();
+  await expect(choice("Light")).toHaveAttribute("aria-pressed", "true");
+  await expect(choice("System")).toHaveAttribute("aria-pressed", "false");
+});
+
 test("detection: the Meeting detected popup takes notes or dismisses", async ({ page }) => {
   await page.goto("/#detected");
   const prompt = page.getByRole("dialog", { name: "Meeting detected" });

@@ -96,6 +96,13 @@ pub fn run() {
                     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
                     Store::open(dir.join("porridge.db")).map_err(|e| e.to_string())
                 });
+            if let Ok(settings) = store
+                .as_ref()
+                .map_err(|e| e.clone())
+                .and_then(settings::Settings::load)
+            {
+                app.set_theme(settings.appearance.theme());
+            }
             app.manage(commands::Db::new(store));
             let recordings = app.path().app_data_dir().ok().map(|d| d.join("recordings"));
             if let Some(root) = &recordings {

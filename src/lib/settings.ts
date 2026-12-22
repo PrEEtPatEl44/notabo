@@ -3,10 +3,12 @@
 // from the UI: they live in the Keychain and never reach JavaScript.
 import { invoke } from "@tauri-apps/api/core";
 
+export type Appearance = "system" | "light" | "dark";
 export type TranscriptionProvider = "deepgram" | "openrouter" | "local";
 
 export interface Settings {
   server_url: string | null;
+  appearance: Appearance;
   transcription: { provider: TranscriptionProvider; model: string; language: string; keep_recordings: boolean; show_overlay: boolean };
   ai: { notes_model: string; chat_model: string };
   consent: { post_in_chat: boolean; message: string };

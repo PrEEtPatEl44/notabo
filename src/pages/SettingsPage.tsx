@@ -4,11 +4,18 @@ import { calendar, onCalendar, type CalendarView } from "../lib/calendar";
 import { templates as templatesApi, type Template } from "../lib/templates";
 import {
   settingsApi,
+  type Appearance,
   type Check,
   type ConnectionReport,
   type Settings,
   type SettingsView,
 } from "../lib/settings";
+
+const APPEARANCES: [Appearance, string][] = [
+  ["system", "System"],
+  ["light", "Light"],
+  ["dark", "Dark"],
+];
 
 const LANGUAGES: [string, string][] = [
   ["multi", "Detect automatically"],
@@ -73,6 +80,22 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
           {error}
         </p>
       )}
+
+      <section className="settings__section">
+        <h2 className="section-label">Appearance</h2>
+        <div className="switch" role="group" aria-label="Appearance">
+          {APPEARANCES.map(([value, name]) => (
+            <button
+              key={value}
+              className="switch__side"
+              aria-pressed={s.appearance === value}
+              onClick={() => update((d) => (d.appearance = value))}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      </section>
 
       <ServerSection
         view={view}

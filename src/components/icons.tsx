@@ -10,6 +10,15 @@ const base: SVGProps<SVGSVGElement> = {
   strokeLinejoin: "round",
 };
 
+/** The app's logo (src-tauri/icons/logo.svg): the same colours in light and dark. */
+export const Logo = () => (
+  <svg viewBox="100 100 824 824" aria-hidden="true">
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="#f6f2e9" />
+    <rect x="208" y="584" width="608" height="184" rx="30" fill="#f0b02c" transform="rotate(-4 512 676)" />
+    <path d="M376 300V680M376 474A136 136 0 0 1 648 474V680" fill="none" stroke="#2b2a27" strokeWidth="108" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
 export const HomeIcon = () => (
   <svg {...base}><path d="M2.5 7 8 2.5 13.5 7v6a.5.5 0 0 1-.5.5H9.5V10h-3v3.5H3a.5.5 0 0 1-.5-.5Z" /></svg>
 );
