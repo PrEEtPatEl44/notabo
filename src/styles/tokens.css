@@ -1,6 +1,6 @@
 /*
  * Notabo design tokens. Dark is designed first; light follows the same roles.
- * One type family (Gantari), a near-neutral grey ramp and one indigo accent.
+ * Inter for everything you read, Gantari for names and headings, a near-neutral grey ramp and one indigo accent.
  * Other colours only mean something: who is speaking, or that it's recording.
  */
 :root {
@@ -47,7 +47,8 @@
   --shadow-pop: 0 0 0 0.5px #0000001a, 0 4px 8px #0000000d, 0 16px 40px #00000024;
 
   /* Type */
-  --font-sans: "Gantari Variable", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Gantari Variable", "Inter Variable", sans-serif;
+  --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, sans-serif;
   --text-xs: 12px;
   --text-sm: 13px;
   --text-md: 15px;

@@ -11,6 +11,9 @@ importers:
       '@fontsource-variable/gantari':
         specifier: ^5.3.1
         version: 5.3.1
+      '@fontsource-variable/inter':
+        specifier: ^5.3.2
+        version: 5.3.2
       '@tauri-apps/api':
         specifier: ^2
         version: 2.13.0
@@ -50,6 +53,9 @@ packages:
 
   '@fontsource-variable/gantari@5.3.1':
     resolution: {integrity: sha512-TWEX5fdd/H7V3aRyzS02x/H1wuPBUXBu9oj2tSWe7+9K+cMA5ARdwbhtlbo5O9Q3aNcmmkWQJ1naOfpscRyaQA==}
+
+  '@fontsource-variable/inter@5.3.2':
+    resolution: {integrity: sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==}
 
   '@oxc-project/types@0.163.0':
     resolution: {integrity: sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w==}
@@ -472,6 +478,8 @@ packages:
 snapshots:
 
   '@fontsource-variable/gantari@5.3.1': {}
+
+  '@fontsource-variable/inter@5.3.2': {}
 
   '@oxc-project/types@0.163.0': {}
 
