@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Meetings } from "../lib/meetings";
-import { HomeIcon, Logo, PlusIcon, RecipeIcon, SearchIcon, SettingsIcon } from "./icons";
+import { HomeIcon, Logo, PlusIcon, RecipeIcon, SearchIcon, SettingsIcon, SidebarIcon } from "./icons";
 
 export type Route = "home" | "recipes" | "settings" | "note";
 
@@ -19,6 +19,7 @@ export function Sidebar({
   onOpenNote,
   onNewNote,
   onSearch,
+  onHide,
 }: {
   route: Route;
   noteId: string | null;
@@ -27,11 +28,16 @@ export function Sidebar({
   onOpenNote: (id: string) => void;
   onNewNote: () => void;
   onSearch: () => void;
+  onHide: () => void;
 }) {
   const recent = meetings.notes?.slice(0, RECENT) ?? [];
   return (
     <aside className="sidebar" data-tauri-drag-region="deep">
       <div className="sidebar__top">
+        <button className="iconbtn sidebar__hide" aria-label="Hide sidebar" title="Hide sidebar (⌘\\)" onClick={onHide}>
+          <SidebarIcon />
+        </button>
+        <span className="spacer" />
         <button className="iconbtn" aria-label="Search notes" title="Search (⌘K)" onClick={onSearch}>
           <SearchIcon />
         </button>

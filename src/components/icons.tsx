@@ -17,6 +17,9 @@ export const Logo = () => (
   </svg>
 );
 
+export const SidebarIcon = () => (
+  <svg {...base}><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M6.2 3v10" /></svg>
+);
 export const HomeIcon = () => (
   <svg {...base}><path d="M2.5 7 8 2.5 13.5 7v6a.5.5 0 0 1-.5.5H9.5V10h-3v3.5H3a.5.5 0 0 1-.5-.5Z" /></svg>
 );

@@ -11,6 +11,7 @@ import {
   type Settings,
   type SettingsView,
 } from "../lib/settings";
+import { onNotesChanged, store, type MeetingSummary } from "../lib/store";
 
 const APPEARANCES: [Appearance, string][] = [
   ["system", "System"],
@@ -169,6 +170,8 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
       </Section>
 
       <TemplatesSection />
+
+      <TrashSection />
 
       <Section title="Consent message">
         <Toggle
@@ -606,6 +609,29 @@ function TemplatesSection() {
           {error}
         </p>
       )}
+    </Section>
+  );
+}
+
+/** Notes in the trash, to bring back. Not there when it's empty. */
+function TrashSection() {
+  const [trash, setTrash] = useState<MeetingSummary[]>([]);
+  useEffect(() => {
+    const load = () => void store.listTrash().then(setTrash, () => setTrash([]));
+    load();
+    return onNotesChanged(load);
+  }, []);
+  if (!trash.length) return null;
+  return (
+    <Section title="Trash">
+      {trash.map((n) => (
+        <div key={n.id} className="field">
+          <span className="field__label">{n.title || "Untitled"}</span>
+          <button className="btn" aria-label={`Restore ${n.title || "Untitled"}`} onClick={() => store.restoreMeeting(n.id)}>
+            Restore
+          </button>
+        </div>
+      ))}
     </Section>
   );
 }

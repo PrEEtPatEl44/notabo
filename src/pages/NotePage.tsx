@@ -6,6 +6,7 @@ import { MeetingChat } from "../components/MeetingChat";
 import { ConsentNotice } from "../components/ConsentNotice";
 import { Bars } from "../components/Bars";
 import { NoteAudio } from "../components/NoteAudio";
+import { ConfirmTrash } from "../components/ConfirmTrash";
 import { Panel } from "../components/Panel";
 import { stamp, Transcript, type Line, type Span } from "../components/Transcript";
 import {
@@ -48,6 +49,7 @@ export function NotePage({
   const [error, setError] = useState<string | null>(null);
   const [startedAt, setStartedAt] = useState<string | null>(null);
   const [discarded, setDiscarded] = useState(false);
+  const [confirmTrash, setConfirmTrash] = useState(false);
   const [enhanced, setEnhanced] = useState<NoteBlock[] | null>(null);
   const [edited, setEdited] = useState(false);
   const editedRef = useRef(false);
@@ -309,7 +311,7 @@ export function NotePage({
       <Panel crumb={crumb} title={<span className="head__title">{title || "New note"}</span>}>
         <div className="empty">
           <strong>Moved to trash</strong>
-          You can restore it from the trash on Home.
+          You can restore it in Settings.
         </div>
       </Panel>
     );
@@ -348,7 +350,18 @@ export function NotePage({
               {live || lines.length ? "Resume" : "Start"}
             </button>
           )}
-          <MoreMenu onDiscard={discard} />
+          <MoreMenu onDiscard={() => setConfirmTrash(true)} />
+          {confirmTrash && (
+            <ConfirmTrash
+              title={title}
+              live={live}
+              onCancel={() => setConfirmTrash(false)}
+              onConfirm={() => {
+                setConfirmTrash(false);
+                void discard();
+              }}
+            />
+          )}
         </>
       }
       tabs={

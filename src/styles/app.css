@@ -1,3 +1,4 @@
+@import "@fontsource-variable/inter";
 @import "@fontsource-variable/gantari";
 @import "./tokens.css";
 
@@ -16,6 +17,8 @@ button { font: inherit; color: inherit; border: 0; padding: 0; background: none;
 input, textarea, select { font: inherit; color: inherit; }
 h1, h2, h3, p, ul { margin: 0; padding: 0; font: inherit; list-style: none; }
 strong, b { font-weight: 550; }
+/* The display face is for the few words that lead a page, so it stays special. */
+.brand, .hometop h1, .days h2, .past, .note__title, .nb--h, .settings__section > h2, .confirm h2, .empty strong { font-family: var(--font-display); }
 svg { width: 16px; height: 16px; flex: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 input:focus-visible, textarea:focus-visible, [contenteditable]:focus-visible { outline: 0; }
@@ -26,6 +29,12 @@ input:focus-visible, textarea:focus-visible, [contenteditable]:focus-visible { o
 /* Frame: the sidebar sits on the window, the content is a panel inside it.
    Dragging the window uses Tauri's data-tauri-drag-region (WKWebView ignores -webkit-app-region). */
 .shell { display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr); height: 100%; }
+/* Sidebar hidden: the panel takes the window, and leaves room for its buttons. */
+.shell[data-wide] { grid-template-columns: minmax(0, 1fr); }
+.shell[data-wide] .main { margin-left: 8px; }
+.shell[data-wide] .head { padding-left: 116px; }
+.shell[data-wide] .hometop { padding-top: 56px; }
+.showside { position: fixed; z-index: 3; top: 16px; left: 84px; }
 .main {
   position: relative; display: flex; flex-direction: column; min-height: 0;
   margin: 8px 8px 8px 0; overflow: hidden;
@@ -35,7 +44,8 @@ input:focus-visible, textarea:focus-visible, [contenteditable]:focus-visible { o
 
 /* Sidebar */
 .sidebar { display: flex; flex-direction: column; min-height: 0; padding: 0 12px 12px; }
-.sidebar__top { display: flex; align-items: center; justify-content: flex-end; gap: 4px; height: 52px; flex: none; }
+.sidebar__top { display: flex; align-items: center; gap: 4px; height: 52px; flex: none; }
+.sidebar__hide { margin-left: 72px; }
 .brand { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; margin-bottom: 8px; color: var(--fg-strong); font-weight: 600; font-size: 14px; }
 .brand svg { width: 18px; height: 18px; color: var(--accent-fg); }
 .navlist { display: flex; flex-direction: column; gap: 1px; }
@@ -121,11 +131,7 @@ kbd { padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 4px
   .days { grid-template-columns: minmax(0, 1fr); }
   .days > section + section { border-left: 0; border-top: 1px solid var(--border-strong); }
 }
-.hometabs { display: flex; gap: 24px; margin: 32px 8px 4px; border-bottom: 1px solid var(--border-strong); }
-.hometabs button { padding: 6px 0 10px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--fg-muted); font-size: var(--text-md); font-weight: 600; }
-.hometabs button:hover { color: var(--fg); }
-.hometabs button[aria-pressed="true"] { border-color: var(--accent-fg); color: var(--fg-strong); }
-.hometabs button span { color: var(--fg-muted); font-weight: 450; }
+.past { padding: 32px 8px 0; color: var(--fg-strong); font-size: var(--text-lg); line-height: 24px; font-weight: 600; }
 .day__label { padding: 16px 8px 4px; color: var(--fg-muted); font-weight: 500; }
 .pastnote { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; min-height: 56px; padding: 8px; border-radius: var(--r-md); text-align: left; }
 .pastnote__text { flex: 1; min-width: 0; }
@@ -285,6 +291,12 @@ kbd { padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 4px
 mark { padding: 0 2px; border-radius: 3px; background: var(--accent-soft); color: var(--accent-fg); }
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; transform: translateY(-6px) scale(0.99); } }
+
+/* A question before something goes away */
+.confirm { align-self: center; width: 360px; margin-bottom: 13vh; padding: 20px; border-radius: 14px; background: var(--bg-raised); box-shadow: var(--shadow-pop); animation: rise 160ms var(--ease); }
+.confirm h2 { overflow-wrap: anywhere; color: var(--fg-strong); font-size: var(--text-md); line-height: 22px; font-weight: 600; }
+.confirm p { margin-top: 4px; color: var(--fg-muted); }
+.confirm__buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 
 /* Forms */
 .card { border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--bg-group) 45%, var(--bg-panel)); }

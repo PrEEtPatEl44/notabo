@@ -7,7 +7,6 @@ import { onNotesChanged, store, type MeetingSummary, type Voices } from "./store
 export interface Meetings {
   /** Newest first; null until loaded. */
   notes: MeetingSummary[] | null;
-  trash: MeetingSummary[];
   /** Who spoke in each note, by its id. */
   voices: Record<string, Voices>;
   /** The note being recorded now. */
@@ -16,12 +15,10 @@ export interface Meetings {
 
 export function useMeetings(): Meetings {
   const [notes, setNotes] = useState<MeetingSummary[] | null>(null);
-  const [trash, setTrash] = useState<MeetingSummary[]>([]);
   const [voices, setVoices] = useState<Record<string, Voices>>({});
   const [recordingId, setRecordingId] = useState<string | null>(null);
   const load = useCallback(() => {
     store.listMeetings(200).then(setNotes, () => setNotes([]));
-    store.listTrash().then(setTrash, () => setTrash([]));
     store.voices().then(setVoices, () => setVoices({}));
     recording.status().then((s) => setRecordingId(s?.meeting_id ?? null), () => setRecordingId(null));
   }, []);
@@ -34,7 +31,7 @@ export function useMeetings(): Meetings {
       off.forEach((o) => void o.then((f) => f()));
     };
   }, [load]);
-  return { notes, trash, voices, recordingId };
+  return { notes, voices, recordingId };
 }
 
 /** "30 min", "1 h", "1 h 30 min"; nothing for less than a minute. */

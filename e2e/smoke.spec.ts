@@ -50,6 +50,20 @@ test("sidebar navigates between pages", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("sidebar hides and comes back, and stays as it was left", async ({ page }) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await page.getByRole("button", { name: "Hide sidebar" }).click();
+  await expect(nav).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Meetings");
+  await expect(nav).toHaveCount(0);
+  await page.getByRole("button", { name: "Show sidebar" }).click();
+  await expect(nav).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+\\");
+  await expect(nav).toHaveCount(0);
+});
+
 test("new note: starts by itself, one stop button, transcript swaps with the notes", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
@@ -120,9 +134,20 @@ test("home: notes by day, search with highlights, trash and restore", async ({ p
 
   await page.getByRole("button", { name: "Back to Home" }).click();
   await page.getByRole("button", { name: "Move Acme renewal to trash" }).click();
+  // Asks first; Escape keeps the note.
+  const confirm = page.getByRole("alertdialog");
+  await expect(confirm).toContainText("Acme renewal");
+  await page.keyboard.press("Escape");
+  await expect(confirm).toHaveCount(0);
+  await expect(page.getByRole("region", { name: TODAY })).toHaveCount(1);
+  await page.getByRole("button", { name: "Move Acme renewal to trash" }).click();
+  await confirm.getByRole("button", { name: "Move to trash" }).click();
   await expect(page.getByRole("region", { name: TODAY })).toHaveCount(0);
-  await page.getByRole("button", { name: "Trash (1)" }).click();
-  await page.getByRole("list", { name: "Trash" }).getByRole("button", { name: "Restore" }).click();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Restore Acme renewal" }).click();
+  await expect(page.getByRole("button", { name: "Restore Acme renewal" })).toHaveCount(0);
+  await nav.getByRole("button", { name: "Home", exact: true }).click();
   await expect(page.getByRole("region", { name: TODAY }).getByRole("button", { name: /^Acme renewal/ })).toBeVisible();
 });
 
@@ -350,9 +375,11 @@ test("More: a note started by mistake goes to the trash and stops", async ({ pag
   await expect(page.getByRole("group", { name: "Transcribing" })).toBeVisible();
   await page.getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Move to trash" }).click();
+  await page.getByRole("alertdialog", { name: /Move .* to trash/ }).getByRole("button", { name: "Move to trash" }).click();
   await expect(page.getByText("Moved to trash")).toBeVisible();
   await page.getByRole("button", { name: "Back to Home" }).click();
-  await expect(page.getByRole("button", { name: "Trash (1)" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("button", { name: /^Restore / })).toBeVisible();
 });
 
 test("settings: connect a server, sign in with Google, test the connection", async ({ page }) => {

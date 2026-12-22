@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { CommandMenu } from "./components/CommandMenu";
+import { SidebarIcon } from "./components/icons";
 import { Sidebar, type Route } from "./components/Sidebar";
 import { HomePage } from "./pages/HomePage";
 import { NotePage } from "./pages/NotePage";
@@ -16,6 +17,8 @@ export default function App() {
   // The note just made with New note: it starts transcribing by itself.
   const [startId, setStartId] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  const [wide, setWide] = useState(() => localStorage.getItem("sidebar") === "hidden");
+  useEffect(() => localStorage.setItem("sidebar", wide ? "hidden" : "shown"), [wide]);
   const meetings = useMeetings();
 
   const openNote = useCallback((id: string, start = false) => {
@@ -32,7 +35,10 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
       const key = e.key.toLowerCase();
-      if (key === "k") {
+      if (key === "\\") {
+        e.preventDefault();
+        setWide((w) => !w);
+      } else if (key === "k") {
         e.preventDefault();
         setSearching(true);
       } else if (key === "n" && !e.shiftKey && !e.repeat) {
@@ -61,7 +67,12 @@ export default function App() {
   useEffect(refreshStatus, [refreshStatus]);
 
   return (
-    <div className="shell">
+    <div className="shell" data-wide={wide || undefined}>
+      {wide ? (
+        <button className="iconbtn showside" aria-label="Show sidebar" title="Show sidebar (⌘\\)" onClick={() => setWide(false)}>
+          <SidebarIcon />
+        </button>
+      ) : (
       <Sidebar
         route={route}
         noteId={noteId}
@@ -70,7 +81,9 @@ export default function App() {
         onOpenNote={openNote}
         onNewNote={() => void newNote()}
         onSearch={() => setSearching(true)}
+        onHide={() => setWide(true)}
       />
+      )}
       <main className="main">
         {status?.db_error && (
           <div className="alert alert--top" role="alert">
