@@ -94,6 +94,7 @@ mod tests {
             channel,
             speaker: None,
             person_id: None,
+            name: None,
             start_ms,
             end_ms,
             text: text.into(),

@@ -100,6 +100,7 @@ fn seg(
         channel,
         speaker: None,
         person_id: None,
+        name: None,
         start_ms,
         end_ms: start_ms + 2_000,
         text: text.into(),
@@ -200,7 +201,8 @@ fn claude_can_find_and_read_meetings() {
         )
         .unwrap();
     assert!(
-        t.contains("[00:00] Them: We need a decision") && t.contains("[00:03] Me: Pricing"),
+        // One guest and one voice: that's who it is.
+        t.contains("[00:00] Ada Lovelace: We need a decision") && t.contains("[00:03] Me: Pricing"),
         "{t}"
     );
 
