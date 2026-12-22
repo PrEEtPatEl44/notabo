@@ -46,9 +46,9 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, label: &str, page: &str, title: &str
 }
 
 #[cfg(target_os = "macos")]
-pub use macos::{catch_clicks, close, drag, float, frame, hide, set_frame, show};
+pub use macos::{catch_clicks, close, drag, float, frame, hide, installed_icon, set_frame, show};
 #[cfg(not(target_os = "macos"))]
-pub use plain::{catch_clicks, close, drag, float, frame, hide, set_frame, show};
+pub use plain::{catch_clicks, close, drag, float, frame, hide, installed_icon, set_frame, show};
 
 impl Frame {
     pub fn contains(&self, x: f64, y: f64) -> bool {
@@ -74,11 +74,12 @@ mod macos {
     use objc2::{AnyThread, Message};
     use objc2::{MainThreadMarker, MainThreadOnly};
     use objc2_app_kit::{
-        NSBackingStoreType, NSColor, NSEvent, NSPanel, NSScreen, NSStatusWindowLevel,
-        NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWindowCollectionBehavior,
-        NSWindowStyleMask,
+        NSBackingStoreType, NSBitmapImageFileType, NSBitmapImageRep, NSColor,
+        NSDeviceRGBColorSpace, NSEvent, NSGraphicsContext, NSImage, NSPanel, NSScreen,
+        NSStatusWindowLevel, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow,
+        NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
     };
-    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
     use super::*;
 
@@ -278,6 +279,44 @@ mod macos {
         });
     }
 
+    /// The icon of an app on this Mac, as a PNG. Nothing if it isn't here.
+    pub fn installed_icon<R: Runtime>(app: &AppHandle<R>, bundle_id: &str) -> Option<Vec<u8>> {
+        let id = bundle_id.to_string();
+        on_main(app, move |_| {
+            let id = NSString::from_str(&id);
+            let apps = NSWorkspace::sharedWorkspace();
+            let path = apps.URLForApplicationWithBundleIdentifier(&id)?.path()?;
+            png(&apps.iconForFile(&path))
+        })?
+    }
+
+    fn png(icon: &NSImage) -> Option<Vec<u8>> {
+        // Shown at most 32 points wide.
+        const PX: isize = 96;
+        // SAFETY: no planes are passed, so AppKit allocates them itself.
+        let bitmap = unsafe {
+            NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
+                NSBitmapImageRep::alloc(), std::ptr::null_mut(), PX, PX, 8, 4, true, false, NSDeviceRGBColorSpace, 0, 0,
+            )
+        }?;
+        let context = NSGraphicsContext::graphicsContextWithBitmapImageRep(&bitmap)?;
+        NSGraphicsContext::saveGraphicsState_class();
+        NSGraphicsContext::setCurrentContext(Some(&context));
+        icon.drawInRect(NSRect::new(
+            NSPoint::ZERO,
+            NSSize::new(PX as f64, PX as f64),
+        ));
+        NSGraphicsContext::restoreGraphicsState_class();
+        // SAFETY: an empty dictionary has no values of the wrong type.
+        let data = unsafe {
+            bitmap.representationUsingType_properties(
+                NSBitmapImageFileType::PNG,
+                &NSDictionary::new(),
+            )
+        }?;
+        Some(data.to_vec())
+    }
+
     /// macOS's own dragging keeps a window's top on the screen, but here that
     /// top is empty space well above what the user sees.
     pub async fn drag<R: Runtime>(window: &WebviewWindow<R>) {
@@ -305,6 +344,13 @@ mod macos {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn reads_an_installed_apps_icon() {
+            let apps = NSWorkspace::sharedWorkspace();
+            let png = png(&apps.iconForFile(&NSString::from_str("/System/Applications/Notes.app")));
+            assert!(png.unwrap().starts_with(b"\x89PNG"));
+        }
 
         #[test]
         fn converts_to_appkits_upside_down_coordinates() {
@@ -362,6 +408,9 @@ mod plain {
             let _ = w.set_size(LogicalSize::new(f.w, f.h));
             let _ = w.set_position(LogicalPosition::new(f.x, f.y));
         }
+    }
+    pub fn installed_icon<R: Runtime>(_: &AppHandle<R>, _: &str) -> Option<Vec<u8>> {
+        None
     }
     pub fn catch_clicks<R: Runtime>(_: &AppHandle<R>, _: &str, _: Vec<Frame>) -> Option<bool> {
         None
