@@ -107,7 +107,6 @@ kbd { padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 4px
 .days p { padding: 20px 12px 28px; color: var(--fg-muted); text-align: center; }
 .event { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 6px 12px; border-radius: 10px; text-align: left; transition: background var(--fast) var(--ease); }
 .event:hover { background: var(--bg-hover); }
-.event[data-on] { background: var(--accent-soft); }
 .event__text { flex: 1; min-width: 0; }
 .event__title, .event__who, .pastnote__title, .pastnote__meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .event__title, .pastnote__title { color: var(--fg-strong); font-weight: 550; }
