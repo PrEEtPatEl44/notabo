@@ -26,6 +26,41 @@ recipes, and expose everything to agents like Claude through MCP.
 | Backend | Self-hostable `notabo-server` (Docker or AWS Lambda) holds the provider keys; see `docs/SELF-HOSTING.md` |
 | Enterprise | SSO (OIDC, later SAML) on the server |
 
+## Local transcription accuracy
+
+Notabo is getting an on-device option that keeps the audio on your Mac, using
+[Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra) (still being built).
+We measured it on public recordings, played at real call speed through Notabo's own live
+transcription code, and compared the result with the published human transcripts.
+Lower is better.
+
+| Speech | Words | Wrong words |
+|---|---|---|
+| English, European Parliament speeches | 17,784 | 2.9% |
+| English, company earnings calls | 15,418 | 7.3% |
+| English, read sentences | 3,550 | 4.3% |
+| Italian, read sentences | 8,328 | 2.9% |
+| French, read sentences | 4,095 | 4.9% |
+| German, read sentences | 1,199 | 4.4% |
+| Changing between English, Italian, French and German at every turn | 11,358 | 4.2% |
+
+- **No language to choose.** The model works out the language by itself. Setting it to
+  English changed 1 of 634 English recordings, and only a currency sign in it.
+- **Changing language costs next to nothing.** The same sentences played one language at a
+  time gave 4.1%.
+- **Italian European Parliament speeches gave 15.1%** (8,699 words). Many of those published
+  transcripts are edited or don't line up with the audio, so this overstates the mistakes.
+- **Not measured:** people talking over each other, noisy rooms, and mixing languages within
+  one sentence. The model may have seen some of these public recordings in training.
+
+"Wrong" counts changed, missing and added words, ignoring capitals and punctuation. Numbers
+are compared in one written form, and very quiet read sentences were turned up first.
+Measured in December 2026 on an Apple silicon Mac. Recordings:
+[VoxPopuli](https://huggingface.co/datasets/facebook/voxpopuli) and
+[FLEURS](https://huggingface.co/datasets/google/fleurs), plus the cleaned English
+[VoxPopuli](https://huggingface.co/datasets/ArtificialAnalysis/VoxPopuli-Cleaned-AA) and
+[Earnings-22](https://huggingface.co/datasets/ArtificialAnalysis/Earnings22-Cleaned-AA) sets.
+
 ## Layout
 
 ```
