@@ -7,6 +7,7 @@ mod consent;
 mod detect;
 mod google_sign_in;
 mod library;
+mod local_stt;
 mod moved;
 mod overlay;
 mod panel;

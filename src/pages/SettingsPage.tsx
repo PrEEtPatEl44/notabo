@@ -128,23 +128,25 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
             <option value="openrouter" disabled>
               OpenRouter (coming soon)
             </option>
-            <option value="local" disabled>
-              On this Mac (coming soon)
-            </option>
+            <option value="local">On this Mac (test)</option>
           </select>
         </Field>
-        <Field label="Model">
-          <TextInput value={s.transcription.model} onCommit={(v) => update((d) => (d.transcription.model = v || "nova-3"))} />
-        </Field>
-        <Field label="Language">
-          <select value={s.transcription.language} onChange={(e) => update((d) => (d.transcription.language = e.target.value))}>
-            {LANGUAGES.map(([code, name]) => (
-              <option key={code} value={code}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </Field>
+        {s.transcription.provider !== "local" && (
+          <>
+            <Field label="Model">
+              <TextInput value={s.transcription.model} onCommit={(v) => update((d) => (d.transcription.model = v || "nova-3"))} />
+            </Field>
+            <Field label="Language">
+              <select value={s.transcription.language} onChange={(e) => update((d) => (d.transcription.language = e.target.value))}>
+                {LANGUAGES.map(([code, name]) => (
+                  <option key={code} value={code}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </>
+        )}
         <Toggle
           label="Save meeting audio on this Mac"
           checked={s.transcription.keep_recordings}
