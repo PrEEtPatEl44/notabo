@@ -153,7 +153,7 @@ const READ_EVERY: Duration = Duration::from_secs(2);
 const SEARCH_EVERY: Duration = Duration::from_secs(5);
 
 /// Watches the Meet call on its own thread for as long as `talking` is used
-/// (until the recording stops). Does nothing without Accessibility permission.
+/// (until the recording stops). Does nothing until Notabo may use the browser.
 #[cfg(target_os = "macos")]
 pub fn watch(talking: &Arc<Talking>, markers: Markers) {
     use notabo_ax::{
@@ -167,7 +167,7 @@ pub fn watch(talking: &Arc<Talking>, markers: Markers) {
         let mut tiles = Vec::new();
         let mut read: Option<Instant> = None;
         while let Some(t) = talking.upgrade() {
-            if browser.is_none() && notabo_ax::macos::trusted() {
+            if browser.is_none() {
                 browser = browsers_in_a_call().into_iter().find_map(|pid| {
                     let app = AxNode::app(pid, 1.5);
                     meet::in_front(&app).then(|| (WholePages::of(&app), app))
@@ -206,7 +206,7 @@ pub fn watch(talking: &Arc<Talking>, markers: Markers) {
         .spawn(work);
 }
 
-/// The browsers using the microphone. Others are left alone: reading a
+/// The browsers using the microphone that Notabo may use. Others are left alone: reading a
 /// browser's pages makes it do extra work.
 #[cfg(target_os = "macos")]
 fn browsers_in_a_call() -> Vec<i32> {
@@ -214,7 +214,15 @@ fn browsers_in_a_call() -> Vec<i32> {
     notabo_detect::sources(&users, std::process::id() as i32)
         .into_iter()
         .filter_map(|s| match s {
-            notabo_detect::Source::Browser(b) => crate::consent::browser_pid(b),
+            // macOS is only asked about a browser with a Meet call in it.
+            notabo_detect::Source::Browser(b)
+                if notabo_ax::macos::trusted_for(s.bundle_id())
+                    || (notabo_detect::meet::has_meet_call(b) == Some(true)
+                        && crate::consent::may_use(s)) =>
+            {
+                crate::consent::browser_pid(b)
+            }
+            notabo_detect::Source::Browser(_) => None,
             notabo_detect::Source::Zoom => None,
         })
         .collect()

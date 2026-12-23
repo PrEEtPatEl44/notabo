@@ -630,20 +630,42 @@ test("consent: the note says the message was posted in Zoom chat", async ({ page
   await expect(notice).toHaveCount(0);
 });
 
-test("consent: a failed post offers Copy message and says what to allow", async ({ page, context, browserName }) => {
+test("consent: without permission, the note offers Copy message and says what to allow", async ({ page, context, browserName }) => {
   const canReadClipboard = await context
     .grantPermissions(["clipboard-read", "clipboard-write"])
     .then(() => browserName === "chromium", () => false);
   await page.goto("/");
   await page.evaluate(() => ((window as any).__mockConsent = "permission"));
   await newNote(page);
-  const notice = page.getByRole("alert").filter({ hasText: "Couldn’t post" });
-  await expect(notice).toContainText("Privacy & Security › Accessibility");
+  const notice = page.getByRole("alert").filter({ hasText: "isn’t in Zoom chat yet" });
+  await expect(notice).toContainText("System & App Protection Override");
+  await notice.getByRole("button", { name: "Allow" }).click();
+  expect(await page.evaluate(() => (window as any).__askedToAllow)).toBe(true);
   await notice.getByRole("button", { name: "Copy message" }).click();
   if (canReadClipboard) {
     await expect(notice.getByRole("button", { name: "Copied" })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("I'm using Notabo");
   }
+});
+
+test("consent: the note says what the message is waiting for", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => ((window as any).__mockConsent = "waiting"));
+  await newNote(page);
+  const waiting = page.getByRole("alert").filter({ hasText: "isn’t in Zoom chat yet" });
+  await expect(waiting).toContainText("tab isn't in front");
+  await expect(waiting).toContainText("posts it as soon as it can");
+  await expect(waiting.getByRole("button", { name: "Allow" })).toHaveCount(0);
+});
+
+test("consent: a message that couldn't be posted says why", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => ((window as any).__mockConsent = "failed"));
+  await newNote(page);
+  const failed = page.getByRole("alert").filter({ hasText: "Couldn’t post" });
+  await expect(failed).toContainText("chat box didn't appear");
+  await expect(failed).not.toContainText("as soon as it can");
+  await expect(failed.getByRole("button", { name: "Copy message" })).toBeVisible();
 });
 
 test("consent: posting in the chat is off until turned on", async ({ page }) => {

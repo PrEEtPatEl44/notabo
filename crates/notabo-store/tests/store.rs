@@ -10,7 +10,7 @@ use notabo_core::{
 use notabo_store::{Store, StoreError};
 use uuid::Uuid;
 
-const LATEST: usize = 7;
+const LATEST: usize = 8;
 
 fn segment(id: MeetingId, channel: Channel, at: u64, text: &str) -> TranscriptSegment {
     TranscriptSegment {
@@ -853,4 +853,26 @@ fn finds_the_meetings_a_question_is_about() {
     );
     store.trash(acme).unwrap();
     assert!(find(&["renewal"]).is_empty());
+}
+
+#[test]
+fn how_posting_the_consent_message_went_is_kept_until_the_note_is_deleted() {
+    let store = Store::open_in_memory().unwrap();
+    let id = store.create_meeting("Call").unwrap().id;
+    assert_eq!(store.consent_post(id).unwrap(), None);
+    let why = "The tab isn't in front.";
+    store
+        .save_consent_post(id, "Google Meet", false, Some(why))
+        .unwrap();
+    assert_eq!(
+        store.consent_post(id).unwrap(),
+        Some((false, Some(why.into())))
+    );
+    store
+        .save_consent_post(id, "Google Meet", true, None)
+        .unwrap();
+    assert_eq!(store.consent_post(id).unwrap(), Some((true, None)));
+    store.trash(id).unwrap();
+    store.empty_trash().unwrap();
+    assert_eq!(store.consent_post(id).unwrap(), None);
 }

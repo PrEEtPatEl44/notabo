@@ -31,6 +31,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0005_chat_label.sql"),
     include_str!("../migrations/0006_speakers.sql"),
     include_str!("../migrations/0007_speaker_links.sql"),
+    include_str!("../migrations/0008_consent_posts.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -549,6 +550,35 @@ impl Store {
             .prepare("SELECT speaker, same_as FROM speaker_links WHERE meeting_id = ?1")?;
         let rows = stmt.query_map([id.to_string()], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// How posting the consent message in `app`'s chat went (`reason`: why it
+    /// isn't there). Replaces what was saved for the note before.
+    pub fn save_consent_post(
+        &self,
+        id: MeetingId,
+        app: &str,
+        posted: bool,
+        reason: Option<&str>,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO consent_posts (meeting_id, app, posted, reason)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![id.to_string(), app, posted, reason],
+        )?;
+        Ok(())
+    }
+
+    /// Whether the consent message was posted for a note, and why not.
+    pub fn consent_post(&self, id: MeetingId) -> Result<Option<(bool, Option<String>)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT posted, reason FROM consent_posts WHERE meeting_id = ?1",
+                [id.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
     }
 
     /// The meeting app showed whose voice `label` is: all its lines get that
