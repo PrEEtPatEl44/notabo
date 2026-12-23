@@ -73,43 +73,79 @@ pub fn look<N: Node>(browser: &N) -> Look {
 
 /// Time between looks while waiting to join.
 pub const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
-/// Looks before giving up: 10 minutes in the lobby, 1 minute hidden.
-const LOBBY_LOOKS: u32 = 300;
-const HIDDEN_LOOKS: u32 = 30;
+/// Looks before saying what it's waiting for: 2 minutes in the lobby, 20
+/// seconds hidden.
+const LOBBY_LOOKS: u32 = 60;
+const HIDDEN_LOOKS: u32 = 10;
+const NOT_JOINED: &str = "Notabo can't see that you've joined the call yet. \
+     If you have, set Google Meet's language to English.";
+/// Times to try a call whose chat can't be found.
+const CHAT_TRIES: u32 = 3;
 
-/// Waits for the call to be joined: Meet already uses the mic in its lobby,
-/// so a note can start before the call does. `Ok(false)` if `wanted` turned
-/// false meanwhile (the note stopped): then nothing should be posted.
-pub fn wait_to_join(
+/// Waits for the call to be joined and in front: Meet already uses the mic in
+/// its lobby, so a note can start before the call does, and the call can be
+/// behind another tab. False if `wanted` turned false meanwhile (the note
+/// stopped): then nothing should be posted. `tell` hears what it's waiting for
+/// when that takes long.
+fn wait_to_join(
     mut look: impl FnMut() -> Look,
     wanted: impl Fn() -> bool,
     mut pause: impl FnMut(),
-) -> Result<bool, Failure> {
+    mut tell: impl FnMut(Failure),
+) -> bool {
     let (mut lobby, mut hidden) = (0, 0);
-    loop {
-        if !wanted() {
-            return Ok(false);
-        }
+    while wanted() {
         let reason = match look() {
-            Look::Joined => return Ok(true),
+            Look::Joined => return true,
             Look::Lobby => {
                 lobby += 1;
                 hidden = 0;
-                (lobby >= LOBBY_LOOKS).then_some("You hadn't joined the Google Meet call yet.")
+                (lobby == LOBBY_LOOKS).then_some(NOT_JOINED)
             }
             Look::Hidden => {
                 hidden += 1;
-                (hidden >= HIDDEN_LOOKS).then_some(NOT_IN_FRONT)
+                (hidden == HIDDEN_LOOKS).then_some(NOT_IN_FRONT)
             }
         };
         if let Some(reason) = reason {
-            return Err(Failure {
+            tell(Failure {
                 stage: Stage::FindMeeting,
                 reason: reason.into(),
             });
         }
         pause();
     }
+    false
+}
+
+/// Posts `message` as soon as the call is joined and in front, for as long as
+/// it's `wanted`. `Ok(false)` if it wasn't any more. Only tries again while
+/// nothing has been typed, so the message can't be sent twice.
+pub fn post_when_joined<N: Node>(
+    browser: &N,
+    message: &str,
+    p: Patience,
+    wanted: impl Fn() -> bool,
+    mut pause: impl FnMut(),
+    mut tell: impl FnMut(Failure),
+) -> Result<bool, Failure> {
+    let mut tries = 0;
+    while wait_to_join(|| look(browser), &wanted, &mut pause, &mut tell) {
+        match post(browser, message, p) {
+            Ok(()) => return Ok(true),
+            // Its tab went behind another, or a second call is open.
+            Err(f) if f.stage == Stage::FindMeeting => tell(f),
+            Err(f) if matches!(f.stage, Stage::OpenChat | Stage::FindInput) => {
+                tries += 1;
+                if tries >= CHAT_TRIES {
+                    return Err(f);
+                }
+            }
+            Err(f) => return Err(f),
+        }
+        pause();
+    }
+    Ok(false)
 }
 
 /// The open chat panel: the side panel headed "In-call messages".
@@ -257,7 +293,11 @@ pub fn post<N: Node>(browser: &N, message: &str, p: Patience) -> Result<(), Fail
     };
 
     let toggle = |page: &N| {
-        find(page, LIMIT, |n| is_button(n, "Chat with everyone")).is_some_and(|b| b.press())
+        // Its name can go on ("…, 2 new messages").
+        find(page, LIMIT, |n| {
+            n.role() == "AXButton" && n.label().trim().starts_with("Chat with everyone")
+        })
+        .is_some_and(|b| b.press())
     };
     let was_open = chat_panel(page).is_some();
     if !was_open {
@@ -277,7 +317,7 @@ pub fn post<N: Node>(browser: &N, message: &str, p: Patience) -> Result<(), Fail
     .and_then(|input| {
         if started.elapsed() > p.within {
             return Err(Failure {
-                stage: Stage::Type,
+                stage: Stage::FindInput,
                 reason: "Google Meet took too long to respond; not posting late.".into(),
             });
         }
@@ -367,6 +407,7 @@ mod tests {
         chat_open: bool,
         chat_allowed: bool,
         opens: bool,
+        unread: bool,
         send_works: bool,
         draft: String,
         sent: Vec<String>,
@@ -383,6 +424,7 @@ mod tests {
                 chat_open: false,
                 chat_allowed: true,
                 opens: true,
+                unread: false,
                 send_works: true,
                 draft: String::new(),
                 sent: vec![],
@@ -434,6 +476,7 @@ mod tests {
                 Id::Heading => "In-call messages",
                 Id::Input | Id::Send | Id::OtherBox => "Send a message",
                 Id::Leave | Id::OtherLeave => "Leave call",
+                Id::Toggle if self.0.borrow().unread => "Chat with everyone, 2 new messages",
                 Id::Toggle => "Chat with everyone",
                 _ => "",
             }
@@ -664,10 +707,12 @@ mod tests {
     }
 
     /// Runs `wait_to_join` over scripted looks (the last one repeats), with
-    /// the note stopping after `stop_after` looks. Returns the looks taken.
-    fn wait(looks: &[Look], stop_after: usize) -> (Result<bool, Failure>, usize) {
+    /// the note stopping after `stop_after` looks. Returns whether it was
+    /// joined, the looks taken, and what it said meanwhile.
+    fn wait(looks: &[Look], stop_after: usize) -> (bool, usize, Vec<String>) {
         let taken = std::cell::Cell::new(0);
-        let r = wait_to_join(
+        let mut told = vec![];
+        let joined = wait_to_join(
             || {
                 let i = taken.get();
                 taken.set(i + 1);
@@ -675,22 +720,113 @@ mod tests {
             },
             || taken.get() < stop_after,
             || {},
+            |f| told.push(f.reason),
         );
-        (r, taken.get())
+        (joined, taken.get(), told)
     }
 
     #[test]
-    fn waits_in_the_lobby_until_joined() {
+    fn waits_until_joined_for_as_long_as_the_note_goes_on() {
         use Look::*;
-        assert_eq!(wait(&[Joined], 999), (Ok(true), 1));
-        assert_eq!(wait(&[Hidden, Lobby, Lobby, Joined], 999), (Ok(true), 4));
-        assert_eq!(wait(&[Lobby], 5), (Ok(false), 5), "the note stopped");
-        let (r, n) = wait(&[Lobby], 999);
-        assert!(r.unwrap_err().reason.contains("joined"));
-        assert_eq!(n, 300);
-        let (r, n) = wait(&[Hidden], 999);
-        assert_eq!(r.unwrap_err().reason, NOT_IN_FRONT);
-        assert_eq!(n, 30);
+        assert_eq!(wait(&[Joined], 999), (true, 1, vec![]));
+        assert_eq!(
+            wait(&[Hidden, Lobby, Lobby, Joined], 999),
+            (true, 4, vec![])
+        );
+        assert_eq!(wait(&[Lobby], 5), (false, 5, vec![]), "the note stopped");
+        // It says what it's waiting for once, and goes on.
+        assert_eq!(wait(&[Lobby], 999), (false, 999, vec![NOT_JOINED.into()]));
+        let mut looks = vec![Hidden; 500];
+        looks.push(Joined);
+        assert_eq!(wait(&looks, 999), (true, 501, vec![NOT_IN_FRONT.into()]));
+    }
+
+    /// Runs `post_when_joined`, changing the call by `change` at each pause
+    /// (numbered from 1), for at most 50 of them.
+    fn post_later(
+        w: World,
+        change: impl Fn(usize, &mut World),
+    ) -> (Rc<RefCell<World>>, Result<bool, Failure>, Vec<String>) {
+        let (w, app) = meet(w);
+        let pauses = std::cell::Cell::new(0);
+        let mut told = vec![];
+        let r = post_when_joined(
+            &app,
+            MSG,
+            QUICK,
+            || pauses.get() < 50,
+            || {
+                pauses.set(pauses.get() + 1);
+                change(pauses.get(), &mut w.borrow_mut());
+            },
+            |f| told.push(f.reason),
+        );
+        (w, r, told)
+    }
+
+    #[test]
+    fn posts_once_the_tab_comes_to_the_front() {
+        let behind = World {
+            windows: vec!["https://example.com/"],
+            ..World::default()
+        };
+        let (w, r, told) = post_later(behind, |n, w| {
+            if n == 40 {
+                w.windows = vec![CALL];
+            }
+        });
+        assert_eq!(r, Ok(true));
+        assert_eq!(told, [NOT_IN_FRONT]);
+        assert_eq!(w.borrow().sent, [MSG], "once");
+    }
+
+    #[test]
+    fn waits_for_a_second_call_to_close() {
+        let two = World {
+            windows: vec![CALL, "https://meet.google.com/xyz-abcd-efg"],
+            ..World::default()
+        };
+        let (w, r, told) = post_later(two, |n, w| {
+            if n == 3 {
+                w.windows.pop();
+            }
+        });
+        assert_eq!(r, Ok(true));
+        assert!(told[0].contains("More than one"));
+        assert_eq!(w.borrow().sent, [MSG]);
+    }
+
+    #[test]
+    fn a_chat_that_opens_late_still_gets_the_message() {
+        let stuck = || World {
+            opens: false,
+            ..World::default()
+        };
+        let (w, r, _) = post_later(stuck(), |_, w| w.opens = true);
+        assert_eq!((r, w.borrow().sent.len()), (Ok(true), 1));
+        let (_, r, _) = post_later(stuck(), |_, _| {});
+        assert_eq!(r.unwrap_err().stage, Stage::FindInput);
+    }
+
+    #[test]
+    fn nothing_is_tried_again_once_it_may_have_been_sent() {
+        let broken = World {
+            send_works: false,
+            ..World::default()
+        };
+        let (w, r, _) = post_later(broken, |_, w| w.send_works = true);
+        assert_eq!(r.unwrap_err().stage, Stage::Verify);
+        assert!(w.borrow().sent.is_empty());
+    }
+
+    #[test]
+    fn finds_the_chat_when_it_has_new_messages() {
+        let (w, app) = meet(World {
+            unread: true,
+            ..World::default()
+        });
+        assert_eq!(post(&app, MSG, QUICK), Ok(()));
+        assert!(!w.borrow().chat_open, "left as it was");
     }
 
     #[test]
@@ -701,7 +837,7 @@ mod tests {
             ..QUICK
         };
         std::thread::sleep(Duration::from_millis(2));
-        assert_eq!(post(&app, MSG, slow).unwrap_err().stage, Stage::Type);
+        assert_eq!(post(&app, MSG, slow).unwrap_err().stage, Stage::FindInput);
         assert!(w.borrow().sent.is_empty() && !w.borrow().chat_open);
     }
 
