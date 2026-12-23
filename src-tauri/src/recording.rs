@@ -12,7 +12,7 @@
 //! provider; `commands` wires it to the real capture, Deepgram and events.
 
 use std::any::Any;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -79,7 +79,15 @@ pub enum RecordingState {
 }
 
 pub type Sink = Arc<dyn Fn(LiveEvent) + Send + Sync>;
-pub type Saver = Arc<dyn Fn(&TranscriptSegment) + Send + Sync>;
+pub type Saver = Arc<dyn Fn(Save) + Send + Sync>;
+
+/// What a session has for the note.
+#[derive(Clone, Copy)]
+pub enum Save<'a> {
+    Line(&'a TranscriptSegment),
+    /// Whose voice a speaker label is, or that it isn't clear after all.
+    Voice(&'a str, Option<&'a str>),
+}
 /// Called once if the session ends on its own (provider gave up, capture
 /// died), so the owner can tear it down as if the user pressed Stop.
 pub type OnFailed = Arc<dyn Fn() + Send + Sync>;
@@ -336,6 +344,8 @@ async fn read(
     sink: Sink,
     talking: Option<Arc<Talking>>,
 ) {
+    // The voices whose name is known, as last saved.
+    let mut known: HashMap<String, String> = HashMap::new();
     while let Some(event) = events.recv().await {
         let e = match event {
             Ok(e) => e,
@@ -351,12 +361,17 @@ async fn read(
             .as_ref()
             .filter(|_| e.is_final && e.channel == Channel::System)
             .and_then(|t| t.who(e.speaker.as_deref(), e.start_ms, e.end_ms));
+        let voice = e.speaker.as_deref().map(|s| speaker_label(s, offset_ms));
+        let whose = talking
+            .as_ref()
+            .filter(|_| e.is_final && e.channel == Channel::System)
+            .and_then(|t| t.voice(e.speaker.as_deref()?));
         let mut seg = TranscriptSegment {
             meeting_id,
             channel: e.channel,
             speaker: match name {
                 Some(name) => Some(name_label(&name)),
-                None => e.speaker.map(|s| speaker_label(&s, offset_ms)),
+                None => voice.clone(),
             },
             person_id: None,
             name: None,
@@ -382,7 +397,17 @@ async fn read(
                 }
             }
             if !seg.text.trim().is_empty() {
-                save(&seg);
+                save(Save::Line(&seg));
+            }
+            if seg.channel == Channel::System
+                && let Some(voice) = voice
+                && known.get(&voice) != whose.as_ref()
+            {
+                save(Save::Voice(&voice, whose.as_deref()));
+                match whose {
+                    Some(name) => known.insert(voice, name),
+                    None => known.remove(&voice),
+                };
             }
         }
         sink(LiveEvent::Transcript {
@@ -472,10 +497,13 @@ mod tests {
         }
     }
 
+    type Voices = Arc<Mutex<Vec<(String, Option<String>)>>>;
+
     struct Harness {
         failed: Arc<Mutex<u32>>,
         events: Arc<Mutex<Vec<LiveEvent>>>,
         saved: Arc<Mutex<Vec<TranscriptSegment>>>,
+        voices: Voices,
         mic: mpsc::Sender<Vec<i16>>,
         system: mpsc::Sender<Vec<i16>>,
         session: Session,
@@ -503,6 +531,8 @@ mod tests {
         let (system, system_rx) = mpsc::channel(16);
         let ev = events.clone();
         let sv = saved.clone();
+        let voices = Voices::default();
+        let vc = voices.clone();
         let session = Session::start(
             MeetingId::nil(),
             offset_ms,
@@ -519,7 +549,10 @@ mod tests {
                 },
             ],
             Arc::new(provider),
-            Arc::new(move |s| sv.lock().unwrap().push(s.clone())),
+            Arc::new(move |s| match s {
+                Save::Line(s) => sv.lock().unwrap().push(s.clone()),
+                Save::Voice(v, n) => vc.lock().unwrap().push((v.into(), n.map(String::from))),
+            }),
             Arc::new(move |e| ev.lock().unwrap().push(e)),
             Arc::new(move || *fl.lock().unwrap() += 1),
             tap,
@@ -531,6 +564,7 @@ mod tests {
             failed,
             events,
             saved,
+            voices,
             mic,
             system,
             session,
@@ -688,7 +722,40 @@ mod tests {
         let theirs = who(Channel::System);
         assert_eq!(theirs[0], "speaker_0@60000");
         assert_eq!(theirs[1..], vec!["name:Ada"; 10]);
+        assert!(h.voices.lock().unwrap().is_empty(), "too little to be sure");
         assert_eq!(Arc::strong_count(&talking), 1, "the watcher can stop");
+    }
+
+    #[tokio::test]
+    async fn a_voice_that_gets_a_name_is_saved_once_and_can_be_taken_back() {
+        let talking = Arc::new(Talking::default());
+        let h = harness_with(
+            FakeProvider {
+                mic_text: "mine",
+                system_text: "theirs",
+            },
+            0,
+            None,
+            Some(talking.clone()),
+        )
+        .await;
+        for (name, chunks) in [("Ada", 60), ("Dana", 30)] {
+            for _ in 0..chunks {
+                talking.look(vec![name.into()]);
+                h.system.send(loud()).await.unwrap();
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }
+        settle().await;
+        h.session.stop().await;
+        let voices = h.voices.lock().unwrap().clone();
+        assert_eq!(
+            voices,
+            [
+                ("speaker_0".to_string(), Some("Ada".to_string())),
+                ("speaker_0".to_string(), None),
+            ]
+        );
     }
 
     #[tokio::test]

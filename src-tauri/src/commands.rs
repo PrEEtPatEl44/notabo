@@ -425,11 +425,12 @@ pub async fn start_recording<R: tauri::Runtime>(
     recorder: State<'_, Recorder>,
     id: MeetingId,
 ) -> Result<()> {
-    use crate::recording::{Session, Source};
+    use crate::recording::{Save, Session, Source};
     use notabo_stt::deepgram::{DeepgramConfig, DeepgramProvider};
     use notabo_stt::token::ServerTokenSource;
     use std::sync::Arc;
     use std::sync::atomic::Ordering;
+    use tauri::Emitter;
 
     let mut slot = recorder.session.lock().await;
     if let Some(current) = slot.as_ref() {
@@ -510,9 +511,18 @@ pub async fn start_recording<R: tauri::Runtime>(
         offset_ms,
         sources,
         provider,
-        Arc::new(move |seg| {
-            if let Err(e) = save_app.state::<Db>().run(|s| s.append_segment(seg)) {
-                tracing_error(&e);
+        Arc::new(move |save| {
+            let saved = save_app.state::<Db>().run(|s| match save {
+                Save::Line(seg) => s.append_segment(seg),
+                Save::Voice(voice, name) => s.link_speaker(id, voice, name),
+            });
+            match (saved, save) {
+                (Err(e), _) => tracing_error(&e),
+                // Lines already on screen get the name too.
+                (Ok(()), Save::Voice(..)) => {
+                    let _ = save_app.emit("speakers", id);
+                }
+                (Ok(()), Save::Line(_)) => {}
             }
         }),
         Arc::new(move |e| emit_live(&sink_app, &e)),
