@@ -10,8 +10,9 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use notabo_core::MeetingId;
-use notabo_store::Store;
+use notabo_core::event::{self, Attachment, Attendee, Event, Reply};
+use notabo_core::{MeetingId, MeetingPlatform};
+use notabo_store::{MeetingSummary, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
@@ -29,36 +30,10 @@ const SYNC_EVERY: TimeDelta = TimeDelta::minutes(5);
 const POLL: Duration = Duration::from_secs(20);
 /// A note started this close to an event's start is about that event.
 const NEARBY: TimeDelta = TimeDelta::minutes(15);
+/// Events offered when linking a note by hand.
+const CHOICES: usize = 8;
 /// Names notes get before anyone has named them.
 const UNNAMED: [&str; 5] = ["", "New note", "Call", "Zoom call", "Google Meet call"];
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Attendee {
-    pub name: Option<String>,
-    pub email: String,
-}
-
-/// Something in the calendar at a set time.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Event {
-    pub id: String,
-    /// The recurring event this is an occurrence of.
-    pub series: Option<String>,
-    pub title: String,
-    pub start: DateTime<Utc>,
-    pub end: DateTime<Utc>,
-    /// Where to join the call.
-    pub link: Option<String>,
-    /// Everyone else who's invited (not rooms).
-    pub attendees: Vec<Attendee>,
-}
-
-impl Event {
-    /// Not just time set aside: there are other people or a call.
-    fn is_meeting(&self) -> bool {
-        !self.attendees.is_empty() || self.link.is_some()
-    }
-}
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Saved {
@@ -143,9 +118,43 @@ fn parse(e: &Value) -> Option<Event> {
             Some(Attendee {
                 name: a["displayName"].as_str().map(str::to_string),
                 email: a["email"].as_str()?.to_string(),
+                reply: match a["responseStatus"].as_str() {
+                    Some("accepted") => Some(Reply::Accepted),
+                    Some("declined") => Some(Reply::Declined),
+                    Some("tentative") => Some(Reply::Maybe),
+                    Some("needsAction") => Some(Reply::None),
+                    _ => None,
+                },
             })
         })
         .collect();
+    // Who organized something only for myself says nothing.
+    let by = &e["organizer"];
+    let organizer = match by["email"].as_str() {
+        _ if attendees.is_empty() => None,
+        _ if is(by, "self") => Some("You".to_string()),
+        Some(email) => Some(
+            Attendee {
+                name: by["displayName"].as_str().map(str::to_string),
+                email: email.to_string(),
+                reply: None,
+            }
+            .display_name(),
+        ),
+        None => None,
+    };
+    let link = call_link(e);
+    let place = e["location"].as_str().and_then(event::clean_text);
+    let by_phone = e["conferenceData"]["entryPoints"]
+        .as_array()
+        .is_some_and(|p| p.iter().any(|p| p["entryPointType"] == "phone"))
+        || e["location"].as_str().is_some_and(is_phone);
+    let platform = match &link {
+        Some(link) => Some(event::call_platform(link).unwrap_or(MeetingPlatform::Other)),
+        None if by_phone => Some(MeetingPlatform::Phone),
+        None if place.is_some() && !attendees.is_empty() => Some(MeetingPlatform::InPerson),
+        None => None,
+    };
     let title = e["summary"].as_str().unwrap_or_default().trim();
     Some(Event {
         id: e["id"].as_str()?.to_string(),
@@ -158,8 +167,24 @@ fn parse(e: &Value) -> Option<Event> {
         .to_string(),
         start: when("start")?,
         end: when("end")?,
-        link: call_link(e),
+        link,
         attendees,
+        organizer,
+        platform,
+        place,
+        agenda: e["description"].as_str().and_then(event::clean_text),
+        attachments: e["attachments"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|a| {
+                let url = a["fileUrl"].as_str()?;
+                Some(Attachment {
+                    title: a["title"].as_str().unwrap_or("Attachment").to_string(),
+                    url: url.starts_with("https://").then(|| url.to_string())?,
+                })
+            })
+            .collect(),
     })
 }
 
@@ -182,31 +207,18 @@ fn call_link(e: &Value) -> Option<String> {
         .iter()
         .filter_map(|f| e[*f].as_str())
         .flat_map(|text| text.split(|c: char| c.is_whitespace() || "\"'<>()".contains(c)))
-        .find(|word| is_call(word))
+        .find(|word| event::call_platform(word).is_some())
         // Descriptions are HTML.
         .map(|word| word.replace("&amp;", "&"))
 }
 
-/// Anyone can put a link in an invitation, so only known call services count.
-fn is_call(link: &str) -> bool {
-    let Ok(url) = reqwest::Url::parse(link) else {
-        return false;
-    };
-    let on = |domain: &str| {
-        url.host_str()
-            .is_some_and(|h| h == domain || h.ends_with(&format!(".{domain}")))
-    };
-    url.scheme() == "https"
-        && url.path().len() > 1
-        && [
-            "zoom.us",
-            "meet.google.com",
-            "teams.microsoft.com",
-            "teams.live.com",
-            "webex.com",
-        ]
-        .into_iter()
-        .any(on)
+/// A place that is just a phone number.
+fn is_phone(place: &str) -> bool {
+    let place = place.trim().trim_start_matches("tel:");
+    place.chars().filter(char::is_ascii_digit).count() >= 7
+        && place
+            .chars()
+            .all(|c| c.is_ascii_digit() || "+-(). ,#*;".contains(c))
 }
 
 /// The primary calendar from a month ago to two weeks ahead.
@@ -383,7 +395,16 @@ async fn refresh<R: Runtime>(app: &AppHandle<R>) -> std::result::Result<(), Fail
         }
     };
     let latest = fetch(&http, API, &access, Utc::now()).await?;
-    Ok(save(app, Some(&latest))?)
+    save(app, Some(&latest))?;
+    let followed = app.state::<Db>().run(|s| follow(s, &latest.events))?;
+    for id in followed {
+        let _ = app.emit("note-linked", id);
+    }
+    // A meeting put in the calendar at the last moment can be here only now.
+    if let Some(id) = app.state::<commands::Recorder>().meeting_id().await {
+        match_note(app, id);
+    }
+    Ok(())
 }
 
 fn forget<R: Runtime>(app: &AppHandle<R>) -> Result<()> {
@@ -400,15 +421,20 @@ fn changed<R: Runtime>(app: &AppHandle<R>) {
 
 // ---------- notes ----------
 
-/// The meeting a note started at `now` is about: the nearest start, if close.
+/// The meeting a note started at `now` is about: the nearest start, if close,
+/// or else one that's still going.
 fn nearby(events: &[Event], now: DateTime<Utc>) -> Option<&Event> {
-    events
-        .iter()
-        .filter(|e| e.is_meeting())
+    let meetings = || events.iter().filter(|e| e.is_meeting());
+    meetings()
         .map(|e| ((e.start - now).abs(), e))
         .filter(|(away, _)| *away <= NEARBY)
         .min_by_key(|(away, _)| *away)
         .map(|(_, e)| e)
+        .or_else(|| {
+            meetings()
+                .filter(|e| e.start <= now && now < e.end)
+                .max_by_key(|e| e.start)
+        })
 }
 
 /// Mail services, whose domains say nothing about where someone works.
@@ -423,8 +449,18 @@ const PERSONAL: [&str; 8] = [
     "proton.me",
 ];
 
-fn link(store: &Store, id: MeetingId, event: &Event) -> notabo_store::Result<()> {
-    store.link_event(id, &event.id, event.series.as_deref())?;
+/// Makes `event` what the note is about. The note takes its name, unless the
+/// user gave it another.
+fn link(store: &Store, id: MeetingId, event: &Event, by_hand: bool) -> notabo_store::Result<()> {
+    let Some(note) = store.get_meeting(id)?.map(|r| r.meeting) else {
+        return Ok(());
+    };
+    let before = store.event(id)?.0.map(|e| e.title);
+    let title = note.title.trim();
+    if title != event.title && (UNNAMED.contains(&title) || before.as_deref() == Some(title)) {
+        store.rename_meeting(id, &event.title)?;
+    }
+    store.link_event(id, event, by_hand)?;
     for a in &event.attendees {
         let company = a
             .email
@@ -438,39 +474,87 @@ fn link(store: &Store, id: MeetingId, event: &Event) -> notabo_store::Result<()>
     Ok(())
 }
 
-/// Ties a note that just started to the event happening now, and names it
-/// after the event unless it already has a name. Returns whether it did.
-fn link_nearby(store: &Store, id: MeetingId, now: DateTime<Utc>) -> notabo_store::Result<bool> {
+/// Ties a recording note to the event it started in, unless the user said what
+/// it's about. Returns whether it did.
+fn link_nearby(store: &Store, id: MeetingId) -> notabo_store::Result<bool> {
     let Some(note) = store.get_meeting(id)?.map(|r| r.meeting) else {
         return Ok(false);
     };
-    if note.calendar_event_id.is_some() {
+    if note.calendar_event_id.is_some() || store.event(id)?.1 {
         return Ok(false);
     }
     let events = events(store);
-    let Some(event) = nearby(&events, now) else {
+    let Some(event) = nearby(&events, note.started_at) else {
         return Ok(false);
     };
     // That meeting already has its note: this one is about something else.
-    if store.note_for_event(&event.id)?.is_some() {
+    // A note that was over before the meeting began isn't about it, though.
+    if let Some(other) = store.note_for_event(&event.id)?
+        && let Some(other) = store.get_meeting(other)?
+        && other.meeting.ended_at.is_none_or(|end| end > event.start)
+    {
         return Ok(false);
     }
-    link(store, id, event)?;
-    if UNNAMED.contains(&note.title.trim()) {
-        store.rename_meeting(id, &event.title)?;
-    }
+    link(store, id, event, false)?;
     Ok(true)
 }
 
-/// Called when a note starts recording.
-pub fn link_started<R: Runtime>(app: &AppHandle<R>, id: MeetingId) {
-    match app.state::<Db>().run(|s| link_nearby(s, id, Utc::now())) {
+/// Brings notes up to date with events that changed. An event that's gone may
+/// just be older than what's synced, so its notes keep what they have.
+fn follow(store: &Store, events: &[Event]) -> notabo_store::Result<Vec<MeetingId>> {
+    let mut changed = Vec::new();
+    for (id, event_id) in store.linked_notes()? {
+        let Some(event) = events.iter().find(|e| e.id == event_id) else {
+            continue;
+        };
+        let (known, by_hand) = store.event(id)?;
+        if known.as_ref() != Some(event) {
+            link(store, id, event, by_hand)?;
+            changed.push(id);
+        }
+    }
+    Ok(changed)
+}
+
+fn match_note<R: Runtime>(app: &AppHandle<R>, id: MeetingId) -> bool {
+    match app.state::<Db>().run(|s| link_nearby(s, id)) {
         Ok(true) => {
             let _ = app.emit("note-linked", id);
+            true
         }
-        Ok(false) => {}
-        Err(e) => eprintln!("notabo: couldn't match the note to the calendar: {e}"),
+        Ok(false) => false,
+        Err(e) => {
+            eprintln!("notabo: couldn't match the note to the calendar: {e}");
+            false
+        }
     }
+}
+
+/// Called when a note starts recording. With nothing to match it to, the
+/// calendar is read again: the meeting may be newer than the last sync.
+pub fn link_started<R: Runtime>(app: &AppHandle<R>, id: MeetingId) {
+    if match_note(app, id) || !is_connected(app) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { sync(&app).await });
+}
+
+/// The note opened ahead of the meeting that's on now, if nothing has been
+/// recorded in it.
+pub fn prepared(store: &Store, now: DateTime<Utc>) -> notabo_store::Result<Option<MeetingId>> {
+    let events = events(store);
+    let Some(id) = nearby(&events, now)
+        .map(|e| store.note_for_event(&e.id))
+        .transpose()?
+        .flatten()
+    else {
+        return Ok(None);
+    };
+    let used = store
+        .get_meeting(id)?
+        .is_none_or(|r| r.meeting.ended_at.is_some());
+    Ok((!used && store.transcript(id)?.is_empty()).then_some(id))
 }
 
 /// The event's note, made if there isn't one yet.
@@ -479,7 +563,7 @@ pub fn note_for(store: &Store, event: &Event) -> notabo_store::Result<MeetingId>
         return Ok(id);
     }
     let id = store.create_meeting(&event.title)?.id;
-    link(store, id, event)?;
+    link(store, id, event, false)?;
     Ok(id)
 }
 
@@ -581,6 +665,87 @@ pub fn open_event(db: State<'_, Db>, id: String) -> Result<MeetingId> {
         event.map(|e| note_for(s, &e)).transpose()
     })?
     .ok_or_else(|| "That meeting is no longer in your calendar".into())
+}
+
+#[derive(Serialize)]
+pub struct NoteDetails {
+    event: Option<Event>,
+    /// Where the call was: as detected, or else as planned.
+    platform: Option<MeetingPlatform>,
+    /// The note of the last meeting in the same series.
+    previous: Option<MeetingSummary>,
+}
+
+/// What the calendar and the detected call say about a note.
+#[tauri::command]
+pub fn note_details(db: State<'_, Db>, id: MeetingId) -> Result<NoteDetails> {
+    db.run(|s| {
+        let detected = s.get_meeting(id)?.and_then(|r| r.meeting.platform);
+        let event = s.event(id)?.0;
+        let previous = match event.as_ref().and_then(|e| e.series.as_deref()) {
+            Some(series) => s.previous_in_series(id, series)?,
+            None => None,
+        };
+        Ok(NoteDetails {
+            platform: detected.or(event.as_ref().and_then(|e| e.platform)),
+            event,
+            previous,
+        })
+    })
+}
+
+/// Events a note could be about: those within a day of it, closest first.
+#[tauri::command]
+pub fn event_choices(db: State<'_, Db>, id: MeetingId) -> Result<Vec<Event>> {
+    db.run(|s| {
+        let Some(note) = s.get_meeting(id)?.map(|r| r.meeting) else {
+            return Ok(Vec::new());
+        };
+        Ok(choices(events(s), note.started_at))
+    })
+}
+
+fn choices(mut events: Vec<Event>, started: DateTime<Utc>) -> Vec<Event> {
+    let away = |e: &Event| {
+        if e.start <= started && started < e.end {
+            TimeDelta::zero()
+        } else {
+            (e.start - started).abs()
+        }
+    };
+    events.retain(|e| away(e) <= TimeDelta::days(1));
+    events.sort_by_key(|e| (away(e), !e.is_meeting()));
+    events.truncate(CHOICES);
+    events
+}
+
+/// The user says which event a note is about, or that it's about none.
+#[tauri::command]
+pub fn choose_event<R: Runtime>(
+    app: AppHandle<R>,
+    db: State<'_, Db>,
+    id: MeetingId,
+    event: Option<String>,
+) -> Result<()> {
+    db.run(|s| choose(s, id, event.as_deref()))?
+        .ok_or("That meeting is no longer in your calendar")?;
+    let _ = app.emit("note-linked", id);
+    Ok(())
+}
+
+fn choose(store: &Store, id: MeetingId, event: Option<&str>) -> notabo_store::Result<Option<()>> {
+    if let Some(event) = event {
+        let Some(event) = events(store).into_iter().find(|e| e.id == event) else {
+            return Ok(None);
+        };
+        return link(store, id, &event, true).map(Some);
+    }
+    // The wrong meeting's name goes too.
+    let title = store.get_meeting(id)?.map(|r| r.meeting.title);
+    if title.is_some() && title == store.event(id)?.0.map(|e| e.title) {
+        store.rename_meeting(id, "New note")?;
+    }
+    store.unlink_event(id).map(Some)
 }
 
 #[cfg(test)]
@@ -693,6 +858,165 @@ mod tests {
         }
     }
 
+    /// A note that started recording at `when`.
+    fn started(store: &Store, title: &str, when: &str) -> MeetingId {
+        let id = store.create_meeting(title).unwrap().id;
+        store.start_meeting(id, at(when)).unwrap();
+        id
+    }
+
+    fn title(store: &Store, id: MeetingId) -> String {
+        store.get_meeting(id).unwrap().unwrap().meeting.title
+    }
+
+    fn sync_to(store: &Store, events: Vec<Event>) -> Vec<MeetingId> {
+        let account = "me@example.com".into();
+        let json = serde_json::to_string(&Saved { account, events }).unwrap();
+        store.set_setting(KEY, &json).unwrap();
+        follow(store, &super::events(store)).unwrap()
+    }
+
+    #[test]
+    fn reads_who_where_and_what_about() {
+        let mut e = raw();
+        e["attendees"][1]["responseStatus"] = json!("declined");
+        e["organizer"] = json!({ "email": "dana@acme.test", "displayName": "Dana" });
+        e["location"] = json!("Room 4, https://zoom.us/j/1?pwd=SECRET");
+        e["description"] = json!("<b>Pick a pump</b><br>Passcode: SECRET");
+        e["attachments"] = json!([
+            { "title": "Quotes", "fileUrl": "https://docs.example.com/q" },
+            { "title": "No", "fileUrl": "javascript:alert(1)" },
+        ]);
+        let e = parse(&e).unwrap();
+        assert_eq!(e.attendees[0].reply, Some(Reply::Declined));
+        assert_eq!(e.organizer.as_deref(), Some("Dana"));
+        assert_eq!(e.platform, Some(MeetingPlatform::GoogleMeet));
+        assert_eq!(e.place.as_deref(), Some("Room 4,"));
+        assert_eq!(e.agenda.as_deref(), Some("Pick a pump"));
+        assert_eq!(e.attachments.len(), 1);
+
+        let without_link = |place: &str| {
+            let mut e = with("location", json!(place));
+            e["hangoutLink"] = Value::Null;
+            parse(&e).unwrap().platform
+        };
+        assert_eq!(without_link("Room 4"), Some(MeetingPlatform::InPerson));
+        assert_eq!(
+            without_link("+1 416 555 0199"),
+            Some(MeetingPlatform::Phone)
+        );
+        assert_eq!(without_link(""), None);
+    }
+
+    #[test]
+    fn a_late_start_links_while_the_meeting_is_on() {
+        let store = store_with(vec![parse(&raw()).unwrap()]);
+        let after = started(&store, "Call", "2026-12-21T15:31:00Z");
+        assert!(!link_nearby(&store, after).unwrap());
+        let late = started(&store, "Call", "2026-12-21T15:25:00Z");
+        assert!(link_nearby(&store, late).unwrap());
+        assert_eq!(title(&store, late), "Weekly sync");
+    }
+
+    #[test]
+    fn a_test_before_the_meeting_does_not_take_its_place() {
+        let store = store_with(vec![parse(&raw()).unwrap()]);
+        let test = started(&store, "New note", "2026-12-21T14:50:00Z");
+        assert!(link_nearby(&store, test).unwrap());
+        store.end_meeting(test, at("2026-12-21T14:52:00Z")).unwrap();
+        let real = started(&store, "New note", "2026-12-21T15:01:00Z");
+        assert!(link_nearby(&store, real).unwrap());
+    }
+
+    #[test]
+    fn a_meeting_that_reaches_the_calendar_late_is_still_matched() {
+        let store = store_with(vec![]);
+        let note = started(&store, "Call", "2026-12-21T15:01:00Z");
+        assert!(!link_nearby(&store, note).unwrap());
+        sync_to(&store, vec![parse(&raw()).unwrap()]);
+        assert!(link_nearby(&store, note).unwrap());
+    }
+
+    #[test]
+    fn a_note_i_unlinked_stays_that_way() {
+        let event = parse(&raw()).unwrap();
+        let store = store_with(vec![event.clone()]);
+        let note = started(&store, "Call", "2026-12-21T15:01:00Z");
+        link_nearby(&store, note).unwrap();
+        choose(&store, note, None).unwrap().unwrap();
+        assert_eq!(title(&store, note), "New note");
+        assert!(sync_to(&store, vec![event.clone()]).is_empty());
+        assert!(!link_nearby(&store, note).unwrap());
+        // Until I pick one.
+        choose(&store, note, Some(&event.id)).unwrap().unwrap();
+        assert_eq!(title(&store, note), "Weekly sync");
+        assert_eq!(choose(&store, note, Some("gone")).unwrap(), None);
+    }
+
+    #[test]
+    fn a_note_follows_its_event_but_keeps_what_i_typed() {
+        let mut event = parse(&raw()).unwrap();
+        let store = store_with(vec![event.clone()]);
+        let named = note_for(&store, &event).unwrap();
+        let mine = started(&store, "Pump talk", "2026-12-21T15:00:00Z");
+        choose(&store, mine, Some(&event.id)).unwrap().unwrap();
+        assert!(
+            sync_to(&store, vec![event.clone()]).is_empty(),
+            "nothing new"
+        );
+
+        event.title = "Pump review".into();
+        event.attendees.remove(0);
+        let mut changed = sync_to(&store, vec![event]);
+        changed.sort();
+        let mut both = vec![named, mine];
+        both.sort();
+        assert_eq!(changed, both);
+        assert_eq!(title(&store, named), "Pump review");
+        assert_eq!(title(&store, mine), "Pump talk");
+        let people = store.attendees(named).unwrap();
+        assert_eq!(people.len(), 1, "Dana is no longer invited");
+        // Out of the calendar (or too old to be synced): nothing is lost.
+        assert!(sync_to(&store, vec![]).is_empty());
+        assert!(store.event(named).unwrap().0.is_some());
+    }
+
+    #[test]
+    fn a_note_opened_ahead_is_the_one_to_record_in() {
+        let event = parse(&raw()).unwrap();
+        let store = store_with(vec![event.clone()]);
+        let now = at("2026-12-21T15:02:00Z");
+        assert_eq!(prepared(&store, now).unwrap(), None);
+        let id = note_for(&store, &event).unwrap();
+        assert_eq!(prepared(&store, now).unwrap(), Some(id));
+        store.end_meeting(id, now).unwrap();
+        assert_eq!(prepared(&store, now).unwrap(), None);
+    }
+
+    #[test]
+    fn offers_the_closest_events_first() {
+        let on = |id: &str, start: &str| {
+            let start = at(start);
+            Event {
+                id: id.into(),
+                start,
+                end: start + TimeDelta::hours(1),
+                ..parse(&raw()).unwrap()
+            }
+        };
+        let got = choices(
+            vec![
+                on("last week", "2026-12-14T15:00:00Z"),
+                on("morning", "2026-12-21T09:00:00Z"),
+                on("next", "2026-12-21T15:50:00Z"),
+                on("now", "2026-12-21T14:45:00Z"),
+            ],
+            at("2026-12-21T15:40:00Z"),
+        );
+        let ids: Vec<_> = got.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["now", "next", "morning"]);
+    }
+
     fn store_with(events: Vec<Event>) -> Store {
         let store = Store::open_in_memory().unwrap();
         let account = "me@example.com".into();
@@ -704,14 +1028,14 @@ mod tests {
     #[test]
     fn a_note_started_near_an_event_takes_its_name_and_people() {
         let store = store_with(vec![parse(&raw()).unwrap()]);
-        let title = |id| store.get_meeting(id).unwrap().unwrap().meeting.title;
+        let title = |id| title(&store, id);
 
-        let early = store.create_meeting("New note").unwrap().id;
-        link_nearby(&store, early, at("2026-12-21T14:44:00Z")).unwrap();
+        let early = started(&store, "New note", "2026-12-21T14:44:00Z");
+        link_nearby(&store, early).unwrap();
         assert_eq!(title(early), "New note", "16 minutes before is too early");
 
-        let note = store.create_meeting("Zoom call").unwrap().id;
-        assert!(link_nearby(&store, note, at("2026-12-21T15:15:00Z")).unwrap());
+        let note = started(&store, "Zoom call", "2026-12-21T15:15:00Z");
+        assert!(link_nearby(&store, note).unwrap());
         assert_eq!(title(note), "Weekly sync");
         let people = store.attendees(note).unwrap();
         let known: Vec<_> = people
@@ -724,16 +1048,16 @@ mod tests {
         );
 
         // The event has its note now.
-        let second = store.create_meeting("New note").unwrap().id;
-        link_nearby(&store, second, at("2026-12-21T15:05:00Z")).unwrap();
+        let second = started(&store, "New note", "2026-12-21T15:05:00Z");
+        link_nearby(&store, second).unwrap();
         assert_eq!(title(second), "New note");
     }
 
     #[test]
     fn a_name_i_gave_the_note_is_kept() {
         let store = store_with(vec![parse(&raw()).unwrap()]);
-        let note = store.create_meeting("Pricing chat").unwrap().id;
-        assert!(link_nearby(&store, note, at("2026-12-21T15:00:00Z")).unwrap());
+        let note = started(&store, "Pricing chat", "2026-12-21T15:00:00Z");
+        assert!(link_nearby(&store, note).unwrap());
         let m = store.get_meeting(note).unwrap().unwrap().meeting;
         assert_eq!(m.title, "Pricing chat");
         assert!(m.calendar_event_id.is_some(), "still linked");
@@ -755,7 +1079,7 @@ mod tests {
         store.set_setting(KEY, "null").unwrap();
         assert_eq!(saved(&store), None);
         let note = store.create_meeting("New note").unwrap().id;
-        assert!(!link_nearby(&store, note, Utc::now()).unwrap());
+        assert!(!link_nearby(&store, note).unwrap());
     }
 
     async fn serve(router: Router) -> String {

@@ -89,3 +89,15 @@ export const DownIcon = () => (
 export const CrumbIcon = () => (
   <svg {...base} className="crumb__sep"><path d="m6.5 5 3 3-3 3" /></svg>
 );
+export const CallIcon = () => (
+  <svg {...base}><rect x="1.8" y="4" width="8.4" height="8" rx="1.8" /><path d="m10.2 7.2 4-2.2v6l-4-2.2" /></svg>
+);
+export const PlaceIcon = () => (
+  <svg {...base}><path d="M8 14s4.5-4.2 4.5-7.5a4.5 4.5 0 0 0-9 0C3.5 9.800 8 14 8 14Z" /><circle cx="8" cy="6.5" r="1.5" /></svg>
+);
+export const RepeatIcon = () => (
+  <svg {...base}><path d="M3 7.500V6a2 2 0 0 1 2-2h7.500M10.500 2l2 2-2 2M13 8.500V10a2 2 0 0 1-2 2H3.500M5.500 14l-2-2 2-2" /></svg>
+);
+export const LinkIcon = () => (
+  <svg {...base}><path d="M6.500 9.500 9.500 6.500M7.500 4.500l1-1a2.800 2.800 0 0 1 4 4l-1 1M8.500 11.500l-1 1a2.800 2.800 0 0 1-4-4l1-1" /></svg>
+);

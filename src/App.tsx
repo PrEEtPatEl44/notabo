@@ -115,7 +115,7 @@ export default function App() {
           />
         )}
         {route === "note" && noteId && (
-          <NotePage key={noteId} meetingId={noteId} startNow={noteId === startId} at={at} onHome={() => setRoute("home")} />
+          <NotePage key={noteId} meetingId={noteId} startNow={noteId === startId} at={at} onHome={() => setRoute("home")} onOpenNote={openNote} />
         )}
         {route === "chat" && <ChatPage chat={chat} onOpenPlace={openPlace} />}
         {route === "recipes" && <RecipesPage />}

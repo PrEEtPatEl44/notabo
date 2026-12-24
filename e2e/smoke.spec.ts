@@ -937,6 +937,34 @@ test("calendar: connect in Settings, start the next meeting's note from Home", a
   expect(errors).toEqual([]);
 });
 
+test("details: what the calendar says about a note, and linking it by hand", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/?demo");
+  await page.getByRole("button", { name: /^Roadmap planning/ }).last().click();
+  const details = page.getByRole("complementary", { name: "Meeting details" });
+  await expect(details).toContainText(/Planned 12:30\sAM – 1:15\sAM/);
+  await expect(details).toContainText("Ran 13 min over");
+  await expect(details).toContainText("Google Meet");
+  await expect(details).toContainText("Room 4");
+  const people = details.getByRole("region", { name: "People" });
+  // Who was heard isn't listed again as invited.
+  await expect(people.locator(".prop")).toHaveText([/Me$/, /Maya\s*Accepted/, /Luis\s*Accepted/, /Ana\s*Declined/, /Sam Lee\s*No answer/]);
+  await expect(people).toContainText("Organized by Maya");
+  await expect(details.getByRole("region", { name: "Agenda" })).toContainText("Who tells the customer");
+
+  const link = details.getByRole("button", { name: /calendar event/i });
+  await link.click();
+  await page.getByRole("menuitem", { name: "Not about this event" }).click();
+  await expect(page.getByLabel("Note title")).toHaveValue("New note");
+  await expect(details).not.toContainText("Room 4");
+  await link.click();
+  await page.getByRole("menuitemradio", { name: /Roadmap planning/ }).click();
+  await expect(page.getByLabel("Note title")).toHaveValue("Roadmap planning");
+  await details.getByRole("button", { name: /Previous/ }).click();
+  await expect(page.getByLabel("Note title")).toHaveValue("Budget review");
+  expect(errors).toEqual([]);
+});
+
 test("transcript: the call's echo is taken out of a line already shown", async ({ page }) => {
   await page.goto("/");
   await newNote(page);

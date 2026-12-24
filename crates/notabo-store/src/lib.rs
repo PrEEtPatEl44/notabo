@@ -16,7 +16,7 @@ use std::time::Duration;
 use chrono::{DateTime, SecondsFormat, Utc};
 use notabo_core::{
     Channel, Meeting, MeetingId, MeetingKind, MeetingPlatform, NoteBlock, Person, PersonId, Recipe,
-    RecipeScope, Template, TranscriptSegment, echo,
+    RecipeScope, Template, TranscriptSegment, echo, event::Event,
 };
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde::Serialize;
@@ -32,6 +32,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0006_speakers.sql"),
     include_str!("../migrations/0007_speaker_links.sql"),
     include_str!("../migrations/0008_consent_posts.sql"),
+    include_str!("../migrations/0009_meeting_events.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -299,11 +300,15 @@ impl Store {
         self.reindex(id, "title", title)
     }
 
-    /// Ties a note to the calendar event it's about. A note without a
-    /// template takes the one last used for the same series.
-    pub fn link_event(&self, id: MeetingId, event_id: &str, series: Option<&str>) -> Result<()> {
-        self.update(id, "calendar_event_id = ?2", event_id)?;
-        if let Some(series) = series {
+    /// Ties a note to the calendar event it's about, in place of any earlier
+    /// one. `by_hand`: the user chose it. A note without a template takes the
+    /// one last used for the same series.
+    pub fn link_event(&self, id: MeetingId, event: &Event, by_hand: bool) -> Result<()> {
+        let json = serde_json::to_string(event).map_err(|e| StoreError::Invalid(e.to_string()))?;
+        let tx = self.conn.unchecked_transaction()?;
+        self.update(id, "calendar_event_id = ?2", &event.id)?;
+        self.save_event(id, Some(&json), by_hand)?;
+        if let Some(series) = &event.series {
             // Google names each occurrence `<series>_<start>`.
             self.conn.execute(
                 "UPDATE meetings SET template_id =
@@ -315,7 +320,88 @@ impl Store {
                 params![id.to_string(), series],
             )?;
         }
+        tx.commit()?;
         Ok(())
+    }
+
+    /// The user says the note isn't about its event, so it's not matched again.
+    pub fn unlink_event(&self, id: MeetingId) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        self.conn.execute(
+            "UPDATE meetings SET calendar_event_id = NULL WHERE id = ?1",
+            [id.to_string()],
+        )?;
+        self.save_event(id, None, true)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Also forgets who was invited: only events add attendees.
+    fn save_event(&self, id: MeetingId, json: Option<&str>, by_hand: bool) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM meeting_attendees WHERE meeting_id = ?1",
+            [id.to_string()],
+        )?;
+        self.conn.execute(
+            "INSERT INTO meeting_events (meeting_id, details, by_hand) VALUES (?1, ?2, ?3)
+             ON CONFLICT (meeting_id) DO UPDATE SET details = ?2, by_hand = ?3",
+            params![id.to_string(), json, by_hand],
+        )?;
+        Ok(())
+    }
+
+    /// The event a note is about, and whether the user chose that (or none).
+    pub fn event(&self, id: MeetingId) -> Result<(Option<Event>, bool)> {
+        let row: Option<(Option<String>, bool)> = self
+            .conn
+            .query_row(
+                "SELECT details, by_hand FROM meeting_events WHERE meeting_id = ?1",
+                [id.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        Ok(row.map_or((None, false), |(json, by_hand)| {
+            (json.and_then(|j| serde_json::from_str(&j).ok()), by_hand)
+        }))
+    }
+
+    /// Every note tied to an event, with the event's id.
+    pub fn linked_notes(&self) -> Result<Vec<(MeetingId, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, calendar_event_id FROM meetings WHERE calendar_event_id IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))?;
+        rows.map(|r| {
+            r.map_err(Into::into)
+                .and_then(|(id, e)| Ok((parse_uuid(&id)?, e)))
+        })
+        .collect()
+    }
+
+    /// The last note before this one about the same recurring event.
+    pub fn previous_in_series(
+        &self,
+        id: MeetingId,
+        series: &str,
+    ) -> Result<Option<MeetingSummary>> {
+        let found = self.summaries_with(
+            "JOIN meeting_events e ON e.meeting_id = meetings.id
+             WHERE deleted_at IS NULL AND json_extract(e.details, '$.series') = ?1
+               AND started_at < (SELECT started_at FROM meetings WHERE id = ?2)
+             ORDER BY started_at DESC LIMIT 1",
+            params![series, id.to_string()],
+        )?;
+        Ok(found.into_iter().next())
+    }
+
+    /// Recording begins: a note opened earlier, to prepare, starts now.
+    pub fn start_meeting(&self, id: MeetingId, at: DateTime<Utc>) -> Result<()> {
+        self.update(id, "started_at = ?2", &ts(at))
+    }
+
+    /// Where the call is, as detected.
+    pub fn set_platform(&self, id: MeetingId, platform: MeetingPlatform) -> Result<()> {
+        self.update(id, "platform = ?2", &enum_str(platform))
     }
 
     /// The latest note about a calendar event, unless it's in the trash.
@@ -1143,10 +1229,18 @@ impl Store {
     }
 
     fn summaries(&self, tail: &str, limit: usize, offset: usize) -> Result<Vec<MeetingSummary>> {
+        self.summaries_with(tail, params![limit as i64, offset as i64])
+    }
+
+    fn summaries_with(
+        &self,
+        tail: &str,
+        with: impl rusqlite::Params,
+    ) -> Result<Vec<MeetingSummary>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT id, title, started_at, ended_at, deleted_at FROM meetings {tail}"
         ))?;
-        let rows = stmt.query_map(params![limit as i64, offset as i64], |r| {
+        let rows = stmt.query_map(with, |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,

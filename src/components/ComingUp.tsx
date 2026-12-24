@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { calendar, isOn, onCalendar, type CalendarEvent, type CalendarView } from "../lib/calendar";
+import { calendar, isOn, nameOf, onCalendar, platformName, type CalendarEvent, type CalendarView } from "../lib/calendar";
 import { CalendarIcon } from "./icons";
 import { duration, someNames } from "../lib/meetings";
 import { initial } from "../lib/speakers";
@@ -65,7 +65,9 @@ export function ComingUp({
                     <button className="event" data-row data-on={isOn(e) || undefined} onClick={() => void open(e)}>
                       <span className="event__text">
                         <span className="event__title">{e.title}</span>
-                        <span className="event__who">{e.attendees.length ? someNames(e.attendees.map(nameOf)) : duration(e.start, e.end)}</span>
+                        <span className="event__who">{[e.platform && platformName(e.platform), e.attendees.length ? someNames(e.attendees.map(nameOf)) : duration(e.start, e.end)]
+                            .filter(Boolean)
+                            .join(" · ")}</span>
                       </span>
                       <span className="event__at">{isOn(e) ? startsIn(e) : time.format(new Date(e.start))}</span>
                       {isOn(e) ? (
@@ -90,8 +92,6 @@ export function ComingUp({
     </section>
   );
 }
-
-const nameOf = (a: CalendarEvent["attendees"][number]) => a.name ?? a.email.split("@")[0];
 
 /** "Now" or "In 5 min". */
 function startsIn(e: CalendarEvent): string {

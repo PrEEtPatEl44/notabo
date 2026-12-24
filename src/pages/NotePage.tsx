@@ -6,6 +6,7 @@ import { MeetingChat } from "../components/MeetingChat";
 import { ConsentNotice } from "../components/ConsentNotice";
 import { Bars } from "../components/Bars";
 import { NoteAudio } from "../components/NoteAudio";
+import { Agenda, EventDetails, People, Planned, useDetails } from "../components/MeetingDetails";
 import { ConfirmTrash } from "../components/ConfirmTrash";
 import { Panel } from "../components/Panel";
 import { stamp, Transcript, type Line, type Span } from "../components/Transcript";
@@ -22,7 +23,7 @@ import {
 } from "../components/icons";
 import { pieces, plain, type ChatMessage } from "../lib/chat";
 import { onNoteLinked } from "../lib/calendar";
-import { initial, useSpeakers, voice, who, type Speaker } from "../lib/speakers";
+import { useSpeakers, who, type Speaker } from "../lib/speakers";
 import { clockTime, dayLabel } from "../lib/meetings";
 import { useMenu } from "../lib/useMenu";
 import { GENERAL, templates as templatesApi, type Template } from "../lib/templates";
@@ -34,13 +35,16 @@ export function NotePage({
   startNow = false,
   at = null,
   onHome,
+  onOpenNote,
 }: {
   meetingId: string;
   startNow?: boolean;
   /** Opens on this moment of the transcript. */
   at?: [number, number] | null;
   onHome: () => void;
+  onOpenNote: (id: string) => void;
 }) {
+  const details = useDetails(meetingId);
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState<string | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
@@ -123,7 +127,9 @@ export function NotePage({
       if (id !== meetingId) return;
       void store.getMeeting(id).then((r) => {
         if (!r) return;
-        setTitle(r.meeting.title);
+        // Not under someone typing a name.
+        if (document.activeElement?.getAttribute("aria-label") !== "Note title") setTitle(r.meeting.title);
+        setStartedAt(r.meeting.started_at);
         setTemplateId(r.meeting.template_id ?? GENERAL);
       });
     });
@@ -494,25 +500,21 @@ export function NotePage({
               {length(lines)}
             </span>
           )}
+          {details?.event && (
+            <Planned
+              event={details.event}
+              end={startedAt && !live && lines.length ? Date.parse(startedAt) + Math.max(...lines.map((l) => l.end_ms)) : null}
+            />
+          )}
           <TemplateMenu
             templates={templateList}
             templateId={templateId}
             onTemplate={chooseTemplate}
             onRegenerate={hasEnhanced && canGenerate ? () => (edited ? askToRegenerate() : void generate()) : undefined}
           />
-          {lines.length > 0 && (
-            <>
-              <h2 className="props__label">People</h2>
-              {people(lines, speakers).map((name) => (
-                <span className="prop" key={name}>
-                  <span className="avatar" data-voice={voice(name, speakers)} aria-hidden>
-                    {initial(name)}
-                  </span>
-                  {name}
-                </span>
-              ))}
-            </>
-          )}
+          {details && <EventDetails id={meetingId} details={details} onOpenNote={onOpenNote} />}
+          <People heard={people(lines, speakers)} speakers={speakers} event={details?.event ?? null} />
+          <Agenda event={details?.event ?? null} />
         </aside>
       </div>
     </Panel>

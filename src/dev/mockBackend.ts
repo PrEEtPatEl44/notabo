@@ -3,6 +3,7 @@
 // It mirrors the command names in src/lib/*.ts, which the Rust contract test
 // checks against the real commands.
 import type { OverlayView } from "../lib/overlay";
+import type { Attendee } from "../lib/calendar";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import type { LiveEvent } from "../lib/recording";
@@ -191,8 +192,12 @@ const inMinutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString()
 const event = (id: string, title: string, start: number, solo = false) => ({
   id, title, start: inMinutes(start), end: inMinutes(start + 30),
   link: solo ? null : "https://meet.google.com/abc-defg-hij",
-  attendees: solo ? [] : [{ name: "Dana", email: "dana@example.com" }],
+  attendees: (solo ? [] : [{ name: "Dana", email: "dana@example.com", reply: "accepted" }]) as Attendee[],
+  series: null as string | null, organizer: solo ? null : "Dana", platform: solo ? null : ("google_meet" as const),
+  place: null as string | null, agenda: null as string | null, attachments: [] as { title: string; url: string }[],
 });
+/** What each note is about. */
+const noteEvents: Record<string, string> = {};
 /** Minutes from now until `hour` tomorrow. */
 const tomorrowAt = (hour: number) => (new Date().setHours(24 + hour, 0, 0, 0) - Date.now()) / 60_000;
 const calendarEvents = [
@@ -297,10 +302,24 @@ function seedDemo() {
   settings.server_url = "https://notabo.example.com";
   const later = (id: string, title: string, start: number, mins: number, names: string[]) =>
     calendarEvents.push({ ...event(id, title, start), end: inMinutes(start + mins),
-      attendees: names.map((name) => ({ name, email: `${name.toLowerCase()}@example.com` })) });
+      attendees: names.map((name) => ({ name, email: `${name.toLowerCase()}@example.com`, reply: "accepted" as const })) });
   later("e5", "Pricing with Acme", 95, 45, ["Maya", "Luis", "Ana"]);
   later("e6", "1:1 with Sam", 190, 30, ["Sam"]);
   later("e7", "Sprint planning", tomorrowAt(13), 60, ["Maya", "Luis", "Sam", "Ana", "Dana"]);
+  const past = meetings.find((m) => m.id === "d1")!;
+  calendarEvents.push({
+    ...event("past1", "Roadmap planning", 0), start: at(0, 0, 30), end: at(0, 1, 15), series: "roadmap", place: "Room 4",
+    attendees: [
+      { name: "Maya", email: "maya@example.com", reply: "accepted" },
+      { name: "Luis", email: "luis@example.com", reply: "accepted" },
+      { name: "Ana", email: "ana@example.com", reply: "declined" },
+      { name: null, email: "sam.lee@example.com", reply: "none" },
+    ],
+    organizer: "Maya",
+    agenda: "1. French version: dates and what's left\n2. Search in January or later?\n3. Who tells the customer",
+    attachments: [{ title: "Roadmap draft", url: "https://docs.example.com/roadmap" }],
+  });
+  noteEvents[past.id] = "past1";
   calendarEvents.sort((a, b) => a.start.localeCompare(b.start));
   calendarAccount = signedInEmail = "you@example.com";
   deviceToken = "demo";
@@ -628,7 +647,7 @@ export function install() {
         return {
           account: calendarAccount,
           error: (window as any).__mockCalendarError ?? null,
-          upcoming: calendarAccount ? calendarEvents : [],
+          upcoming: calendarAccount ? calendarEvents.filter((e) => e.id !== "past1") : [],
         };
       case "connect_calendar":
         if (!deviceToken) throw "Sign in to your Notabo server first";
@@ -648,7 +667,25 @@ export function install() {
           kind: null, calendar_event_id: e.id, template_id: null, raw_notes: "", deleted_at: null,
         };
         meetings.push(m);
+        noteEvents[m.id] = e.id;
         return m.id;
+      }
+      case "note_details": {
+        const event = calendarEvents.find((e) => e.id === noteEvents[a.id]) ?? null;
+        const previous = event?.series ? meetings.find((m) => m.id === "d7") : undefined;
+        return { event, platform: event?.platform ?? null, previous: previous ? summary(previous) : null };
+      }
+      case "event_choices":
+        return calendarAccount ? calendarEvents.slice(0, 8) : [];
+      case "choose_event": {
+        const m = meetings.find((x) => x.id === a.id)!;
+        const to = calendarEvents.find((e) => e.id === a.event);
+        const from = calendarEvents.find((e) => e.id === noteEvents[a.id]);
+        if (to) noteEvents[a.id] = to.id;
+        else delete noteEvents[a.id];
+        if (m.title === "New note" || m.title === from?.title) m.title = to?.title ?? "New note";
+        void emit("note-linked", a.id);
+        return null;
       }
       case "sign_in_with_google":
         // The real command opens Google in the browser; here it succeeds at once.

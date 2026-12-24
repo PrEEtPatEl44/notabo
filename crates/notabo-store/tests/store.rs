@@ -10,7 +10,7 @@ use notabo_core::{
 use notabo_store::{Store, StoreError};
 use uuid::Uuid;
 
-const LATEST: usize = 8;
+const LATEST: usize = 9;
 
 fn segment(id: MeetingId, channel: Channel, at: u64, text: &str) -> TranscriptSegment {
     TranscriptSegment {
@@ -575,23 +575,60 @@ fn read_only_open_needs_an_up_to_date_database() {
     assert!(Store::open_read_only(dir.path().join("missing.db")).is_err());
 }
 
+fn event(id: &str, series: &str) -> notabo_core::event::Event {
+    serde_json::from_value(serde_json::json!({
+        "id": id, "series": series, "title": "Weekly sync", "link": null, "attendees": [],
+        "start": "2026-12-21T15:00:00Z", "end": "2026-12-21T15:30:00Z",
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_note_keeps_its_event_until_told_otherwise() {
+    let store = Store::open_in_memory().unwrap();
+    let note = store.create_meeting("Weekly sync").unwrap().id;
+    assert_eq!(store.event(note).unwrap(), (None, false));
+    store
+        .link_event(note, &event("abc_1", "abc"), false)
+        .unwrap();
+    let dana = store.upsert_person("Dana", Some("d@x.test"), None).unwrap();
+    store.add_attendee(note, dana.id).unwrap();
+    assert_eq!(
+        store.event(note).unwrap(),
+        (Some(event("abc_1", "abc")), false)
+    );
+    assert_eq!(store.linked_notes().unwrap(), [(note, "abc_1".to_string())]);
+
+    let next = store.create_meeting("Weekly sync").unwrap().id;
+    store
+        .link_event(next, &event("abc_2", "abc"), true)
+        .unwrap();
+    let previous = |id| store.previous_in_series(id, "abc").unwrap().map(|m| m.id);
+    assert_eq!((previous(next), previous(note)), (Some(note), None));
+
+    store.unlink_event(note).unwrap();
+    assert_eq!(store.event(note).unwrap(), (None, true));
+    assert!(store.attendees(note).unwrap().is_empty());
+    assert_eq!(previous(next), None);
+}
+
 #[test]
 fn notes_link_to_calendar_events_and_reuse_the_series_template() {
     let store = Store::open_in_memory().unwrap();
     let last = store.create_meeting("Weekly sync").unwrap().id;
     store
-        .link_event(last, "abc_20261214T150000Z", Some("abc"))
+        .link_event(last, &event("abc_20261214T150000Z", "abc"), false)
         .unwrap();
     store.set_meeting_template(last, Some("standup")).unwrap();
     // Same prefix, another series.
     let other = store.create_meeting("Other").unwrap().id;
     store
-        .link_event(other, "abcd_20261215T150000Z", Some("abcd"))
+        .link_event(other, &event("abcd_20261215T150000Z", "abcd"), false)
         .unwrap();
 
     let next = store.create_meeting("Weekly sync").unwrap().id;
     store
-        .link_event(next, "abc_20261221T150000Z", Some("abc"))
+        .link_event(next, &event("abc_20261221T150000Z", "abc"), false)
         .unwrap();
     let template = |id| store.get_meeting(id).unwrap().unwrap().meeting.template_id;
     assert_eq!(template(next).as_deref(), Some("standup"));

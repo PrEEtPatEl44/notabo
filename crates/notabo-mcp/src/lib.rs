@@ -330,6 +330,13 @@ impl Notabo {
                     .collect();
                 let _ = writeln!(out, "Attendees: {}", names.join(", "));
             }
+            if let Some(event) = store.event(id).map_err(internal)?.0 {
+                let _ = write!(
+                    out,
+                    "Calendar invitation (not what was said):\n{}",
+                    event.brief()
+                );
+            }
             let mine = r.raw_notes.trim();
             let _ = writeln!(
                 out,

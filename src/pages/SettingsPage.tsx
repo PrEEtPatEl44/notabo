@@ -389,7 +389,7 @@ function CalendarSection({ remind, onRemind }: { remind: boolean; onRemind: (on:
   return (
     <Section
       title="Calendar"
-      hint="Shows your next meetings on Home and names notes after them. Notabo can only read your main calendar, and your events stay on this Mac."
+      hint="Shows your next meetings on Home and names notes after them. Notabo can only read your main calendar, and events are kept on this Mac. When notes are written or you ask a question, the participants, place and agenda of that meeting are sent to the AI model, without emails, call links or dial-in codes."
     >
       <div className="field">
         <span className="field__label">Account</span>

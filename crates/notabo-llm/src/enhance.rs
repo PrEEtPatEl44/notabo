@@ -10,6 +10,7 @@
 
 use std::collections::HashSet;
 
+use notabo_core::event::BRIEF_INTRO;
 use notabo_core::{NoteBlock, SourceRef, Template, TranscriptSegment, echo};
 
 use crate::Message;
@@ -21,6 +22,8 @@ pub const DEFAULT_TEMPLATE: &str = "Start with a one-line summary. Then sections
 
 pub struct Input<'a> {
     pub title: &'a str,
+    /// What the calendar says about it (`Event::brief`).
+    pub calendar: Option<&'a str>,
     pub raw_notes: &'a str,
     pub transcript: &'a [TranscriptSegment],
     pub template: Option<&'a Template>,
@@ -41,7 +44,11 @@ pub fn prompt(input: &Input) -> (Vec<Message>, Index) {
         .map(str::to_string)
         .collect();
 
-    let mut body = format!("Meeting title: {}\n\n## My notes\n", input.title);
+    let mut body = format!("Meeting title: {}\n\n", input.title);
+    if let Some(calendar) = input.calendar {
+        body.push_str(&format!("## Calendar\n{calendar}\n"));
+    }
+    body.push_str("## My notes\n");
     if raw_notes.is_empty() {
         body.push_str("(none)\n");
     }
@@ -56,13 +63,17 @@ pub fn prompt(input: &Input) -> (Vec<Message>, Index) {
         .template
         .map(|t| t.instructions.as_str())
         .unwrap_or(DEFAULT_TEMPLATE);
+    let about_calendar = match input.calendar {
+        Some(_) => format!("\n\n{BRIEF_INTRO}"),
+        None => String::new(),
+    };
     let system = format!(
         "You write meeting notes for the user (\"Me\"). Combine their own notes with the \
 transcript into clean, accurate notes. Keep every point from \"My notes\", in the user's own \
 words where possible, and add what's missing from the transcript. Never invent facts.\n\n\
 Format: Markdown, one point per line. After each line that states something, add the lines \
 it comes from in square brackets, e.g. `- Budget approved for Q3 [T12,T14]` or `- Follow up \
-with legal [N3]`. Cite only line ids that exist. Headings get no tags.\n\n\
+with legal [N3]`. Cite only line ids that exist. Headings get no tags.{about_calendar}\n\n\
 Structure: {template}"
     );
     let index = Index {
@@ -220,6 +231,7 @@ mod tests {
         ];
         let (msgs, index) = prompt(&Input {
             title: "Sync",
+            calendar: Some("> Invited: Dana Scully\n"),
             raw_notes: "pricing monday\n\n follow up legal ",
             transcript: &t,
             template: None,
@@ -237,6 +249,11 @@ mod tests {
             index.transcript,
             vec![(0, 2_000), (5_000, 7_000), (9_000, 11_000)]
         );
+        assert!(
+            body.contains("## Calendar\n> Invited: Dana Scully\n\n## My notes\n"),
+            "{body}"
+        );
+        assert!(msgs[0].content.contains(BRIEF_INTRO));
         assert!(msgs[0].content.contains(DEFAULT_TEMPLATE));
     }
 

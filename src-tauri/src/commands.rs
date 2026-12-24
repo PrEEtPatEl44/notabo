@@ -548,6 +548,7 @@ pub async fn start_recording<R: tauri::Runtime>(
     recorder.active.store(true, Ordering::Relaxed);
     crate::tray::set_recording(&app, true);
     if offset_ms == 0 {
+        with(&db, |s| s.start_meeting(id, chrono::Utc::now()))?;
         crate::calendar::link_started(&app, id);
     }
     crate::overlay::sync(&app);
@@ -711,8 +712,10 @@ async fn write_notes<R: tauri::Runtime>(
         Some(tid) => all_templates(&db)?.into_iter().find(|t| t.id == tid),
         None => None,
     };
+    let calendar = db.run(|s| s.event(id))?.0.map(|e| e.brief());
     let (messages, index) = prompt(&Input {
         title: &record.meeting.title,
+        calendar: calendar.as_deref(),
         raw_notes: &record.raw_notes,
         transcript: &transcript,
         template: template.as_ref(),
@@ -987,8 +990,10 @@ async fn answer<R: tauri::Runtime>(
         .await
         .as_ref()
         .is_some_and(|s| s.meeting_id == id);
+    let calendar = db.run(|s| s.event(id))?.0.map(|e| e.brief());
     let (messages, spans) = prompt(&Input {
         title: &record.meeting.title,
+        calendar: calendar.as_deref(),
         raw_notes: &record.raw_notes,
         enhanced: record.enhanced_notes.as_deref(),
         transcript: &transcript,

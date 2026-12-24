@@ -81,7 +81,8 @@ pub async fn ask_library<R: tauri::Runtime>(
                 .iter()
                 .map(|p| p.display_name())
                 .collect();
-            records.push((record, transcript, people));
+            let calendar = db.run(|s| s.event(id))?.0.map(|e| e.brief());
+            records.push((record, transcript, people, calendar));
         }
     }
     if records.is_empty() {
@@ -89,7 +90,7 @@ pub async fn ask_library<R: tauri::Runtime>(
     }
     let meetings: Vec<Meeting> = records
         .iter()
-        .map(|(r, transcript, people)| Meeting {
+        .map(|(r, transcript, people, calendar)| Meeting {
             id: r.meeting.id,
             title: match r.meeting.title.trim() {
                 "" => "Untitled",
@@ -97,6 +98,7 @@ pub async fn ask_library<R: tauri::Runtime>(
             },
             when: spoken(r.meeting.started_at.with_timezone(&Local)),
             people: people.clone(),
+            calendar: calendar.as_deref(),
             raw_notes: &r.raw_notes,
             enhanced: r.enhanced_notes.as_deref(),
             transcript,
