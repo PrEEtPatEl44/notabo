@@ -11,6 +11,7 @@ use notabo_detect::Source;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
+use crate::app_icon::CallApp;
 use crate::autostop::{Action, AutoStop, Countdown, Reason};
 use crate::brain::{self, Brain, Input};
 use crate::commands::{self, Db, Recorder, Result};
@@ -55,6 +56,8 @@ pub struct Prompt {
     source: Option<Source>,
     /// "Zoom", "Google Meet", or "a call in Firefox".
     pub label: String,
+    /// Whose logo to show.
+    pub app: CallApp,
 }
 
 /// Sent as the `detect` event; PRE-69 (auto-stop) builds on `ended`.
@@ -128,11 +131,13 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
                     return;
                 }
                 if let Some(label) = label {
+                    let on = CallApp::of(s, label == brain::MEET);
                     show(
                         &app,
                         Prompt {
                             source: Some(s),
                             label,
+                            app: on,
                         },
                     );
                 }

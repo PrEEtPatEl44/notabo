@@ -5,11 +5,17 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 export interface DetectedMeeting {
   /** "Zoom", "Google Meet", or "a call in Firefox". */
   label: string;
+  app: CallApp;
 }
+
+/** The apps in src-tauri/src/app_icon.rs. */
+export type CallApp = "zoom" | "google_meet" | "chrome" | "arc" | "edge" | "brave" | "safari" | "firefox";
 
 export const detect = {
   takeNotes: () => invoke<void>("take_notes_for_detected"),
   dismiss: () => invoke<void>("dismiss_detected"),
+  /** The app's own logo, as an image address. */
+  icon: (of: CallApp) => invoke<string | null>("app_icon", { of }),
 };
 
 /** The detector opened a note for a call ("Take notes"). */

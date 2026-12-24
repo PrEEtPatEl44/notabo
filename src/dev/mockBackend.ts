@@ -315,11 +315,14 @@ const overlayView: OverlayView = {
   side: query.get("side") === "left" ? "left" : "right",
   room: 600,
   recording: !query.has("show") || query.get("show") === "ending",
-  detected: query.get("show") === "detected" ? { label: "Zoom" } : null,
+  detected: query.get("show") === "detected" ? { label: "Zoom", app: "zoom" } : null,
   reminder:
-    query.get("show") === "reminder" ? { title: "Renewal check-in", start: inMinutes(0.75), until: inMinutes(5.75), can_join: true } : null,
+    query.get("show") === "reminder" ? { title: "Renewal check-in", start: inMinutes(0.75), until: inMinutes(5.75), can_join: true, app: "google_meet" } : null,
   ending: query.get("show") === "ending" ? { message: "Zoom call ended", remaining_ms: 15000, total_ms: 15000 } : null,
 };
+const mockIcon =
+  "data:image/svg+xml," +
+  encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#3f7d6b"/><circle cx="16" cy="16" r="6" fill="#fff"/></svg>');
 const showOverlay = (change: Partial<OverlayView>) => {
   if (change.recording && !live) recordForOverlay();
   void emit("overlay", { ...Object.assign(overlayView, change) });
@@ -535,6 +538,9 @@ export function install() {
         if (m) m.deleted_at = new Date().toISOString();
         return null;
       }
+      // Real logos come from the Mac or from Google; this one is made up.
+      case "app_icon":
+        return (window as any).__mockIcons?.[a.of] ?? mockIcon;
       case "overlay_view":
         return { ...overlayView };
       case "overlay_solid":
