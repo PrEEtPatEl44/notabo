@@ -1,0 +1,70 @@
+name: Pretend calls
+# Notabo's own code sits in on a pretend Google Meet and Zoom call (pretend/).
+# Apart from CI on purpose: it needs a Mac with a screen and sound, so don't
+# make it required until it has proved reliable.
+on:
+  pull_request:
+    paths:
+      - "crates/notabo-audio/**"
+      - "crates/notabo-ax/**"
+      - "crates/notabo-detect/**"
+      - "src-tauri/**"
+      - "pretend/**"
+      - "scripts/pretend-call.sh"
+      - ".github/workflows/pretend-calls.yml"
+  schedule:
+    - cron: "17 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pretend-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  call:
+    name: Pretend ${{ matrix.kind }} call
+    runs-on: macos-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [meet, zoom]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: pretend-calls
+      - run: pnpm install --frozen-lockfile
+      # The app's build looks for the frontend, which this test doesn't open.
+      - run: mkdir -p dist && cargo test -p notabo --lib --no-run
+      # GitHub's Macs come with the microphone and Accessibility allowed. This
+      # adds asking Chrome for its tabs, and recording the Mac's sound. It only
+      # touches this throwaway machine.
+      - name: Allow what a user would click Allow for
+        run: |
+          db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+          for client in /bin/bash /usr/bin/osascript /opt/hca/hosted-compute-agent; do
+            sqlite3 "$db" "INSERT OR REPLACE INTO access
+              (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags)
+              VALUES ('kTCCServiceAppleEvents', '$client', 1, 2, 3, 1, 0, 'com.google.Chrome', 0),
+                     ('kTCCServiceAudioCapture', '$client', 1, 2, 3, 1, 0, 'UNUSED', 0);"
+          done
+      - run: scripts/pretend-call.sh ${{ matrix.kind }} "$RUNNER_TEMP/call"
+      # Made-up voices only.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pretend-${{ matrix.kind }}
+          path: |
+            ${{ runner.temp }}/call/events.jsonl
+            ${{ runner.temp }}/call/heard.wav
+          retention-days: 7
