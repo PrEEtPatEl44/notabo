@@ -50,7 +50,7 @@ export function HomePage({
           {!serverConnected && (
             <div className="notice">
               <ServerIcon />
-              <span>Connect your Notabo server to transcribe meetings and write notes.</span>
+              <span>Connect your Notabo server to write notes and chat about meetings.</span>
               <button className="btn" onClick={onOpenSettings}>
                 Open Settings
               </button>

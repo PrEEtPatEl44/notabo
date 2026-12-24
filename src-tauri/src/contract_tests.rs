@@ -144,11 +144,12 @@ fn store_ts_matches_the_rust_commands() {
     let mut calls = calls;
     calls.sort_by_key(|(cmd, _)| order(cmd));
     for (cmd, args) in &calls {
-        // Recording needs a server, a mic and a running session; here each
+        // Recording needs a speech model, a mic and a running session; here each
         // must fail with a readable message rather than a missing command.
         if let Some(expect) = match cmd.as_str() {
-            "start_recording" => Some("server"),
-            "enhance_notes" | "ask_meeting" | "take_notes_for_detected" => Some("server"),
+            // By default it transcribes on this Mac, and there's no model here.
+            "start_recording" | "take_notes_for_detected" => Some("choose Deepgram in Settings"),
+            "enhance_notes" | "ask_meeting" => Some("server"),
             // The sample recipe is for a single note.
             "ask_library" => Some("one meeting"),
             "pause_recording" | "stop_recording" | "discard_recording" | "open_recording_note" => {

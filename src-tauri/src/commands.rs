@@ -447,7 +447,7 @@ pub async fn start_recording<R: tauri::Runtime>(
     let settings = load_settings(&db);
     let url = effective_url(&settings, &dev);
     let (provider, server): (Arc<dyn notabo_stt::SttProvider>, _) =
-        match settings.transcription.provider {
+        match settings.transcription.engine {
             TranscriptionProvider::Deepgram => {
                 let url = url.ok_or("Connect your Notabo server in Settings first")?;
                 let token = effective_token(&secrets, &dev)?

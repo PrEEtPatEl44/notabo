@@ -19,5 +19,6 @@ pub fn provider<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Parakeet
         helper: HELPER.into(),
         model: data.join("models/parakeet-ultra"),
     })
-    .map_err(|e| e.to_string())
+    // Never falls back to Deepgram by itself: that would send the audio away.
+    .map_err(|e| format!("{e}. To record now, choose Deepgram in Settings → Transcription."))
 }

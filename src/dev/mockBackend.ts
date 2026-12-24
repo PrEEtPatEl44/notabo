@@ -205,7 +205,7 @@ const consentPosts: Record<string, unknown> = {};
 let settings: Settings = {
   server_url: null,
   appearance: "system",
-  transcription: { provider: "deepgram", model: "nova-3", language: "multi", keep_recordings: false, show_overlay: true },
+  transcription: { engine: "local", model: "nova-3", language: "multi", keep_recordings: false, show_overlay: true },
   ai: { notes_model: "openai/gpt-6-sol", chat_model: "openai/gpt-6-sol" },
   consent: { post_in_chat: false, message: "I'm using Notabo to transcribe this meeting and take notes." },
   detection: { detect_meetings: true, zoom: true, meet: true, auto_stop: true, remind: true },

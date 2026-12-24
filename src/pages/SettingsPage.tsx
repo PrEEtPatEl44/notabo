@@ -119,19 +119,19 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
       <Section title="Transcription">
         <Field label="Provider">
           <select
-            value={s.transcription.provider}
+            value={s.transcription.engine}
             onChange={(e) =>
-              update((d) => (d.transcription.provider = e.target.value as Settings["transcription"]["provider"]))
+              update((d) => (d.transcription.engine = e.target.value as Settings["transcription"]["engine"]))
             }
           >
+            <option value="local">On this Mac (Parakeet Ultra)</option>
             <option value="deepgram">Deepgram (through your server)</option>
             <option value="openrouter" disabled>
               OpenRouter (coming soon)
             </option>
-            <option value="local">On this Mac (test)</option>
           </select>
         </Field>
-        {s.transcription.provider !== "local" && (
+        {s.transcription.engine !== "local" && (
           <>
             <Field label="Model">
               <TextInput value={s.transcription.model} onCommit={(v) => update((d) => (d.transcription.model = v || "nova-3"))} />

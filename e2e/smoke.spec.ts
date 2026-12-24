@@ -528,11 +528,11 @@ test("settings: connect a server, sign in with Google, test the connection", asy
   await page.getByRole("button", { name: "Open Settings" }).click();
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
 
-  // Defaults the user chose: GPT-6 Sol for chat and notes, Deepgram nova-3.
+  // Defaults the user chose: GPT-6 Sol for chat and notes, transcription on this Mac.
   await expect(page.getByLabel("Chat", { exact: true })).toHaveValue("openai/gpt-6-sol");
   await expect(page.getByLabel("Notes", { exact: true })).toHaveValue("openai/gpt-6-sol");
-  await expect(page.getByLabel("Model", { exact: true })).toHaveValue("nova-3");
-  await expect(page.getByRole("combobox", { name: /^Language/ })).toHaveValue("multi");
+  await expect(page.getByRole("combobox", { name: /^Provider/ })).toHaveValue("local");
+  await expect(page.getByLabel("Model", { exact: true })).toHaveCount(0);
 
   // Testing before anything is set explains what's missing.
   await page.getByRole("button", { name: "Test connection" }).click();
@@ -582,6 +582,10 @@ test("settings: toggles and model changes persist across visits", async ({ page 
   const keep = page.getByRole("switch", { name: /Save meeting audio/ });
   await expect(keep).not.toBeChecked();
   await keep.check({ force: true });
+  // Deepgram is a choice, with its own model and language.
+  await page.getByRole("combobox", { name: /^Provider/ }).selectOption("deepgram");
+  await expect(page.getByLabel("Model", { exact: true })).toHaveValue("nova-3");
+  await expect(page.getByRole("combobox", { name: /^Language/ })).toHaveValue("multi");
   const chat = page.getByLabel("Chat", { exact: true });
   await chat.fill("openai/gpt-6.2-sol");
   await chat.press("Enter");
@@ -592,6 +596,7 @@ test("settings: toggles and model changes persist across visits", async ({ page 
   await expect(page.getByLabel("Chat", { exact: true })).toHaveValue("openai/gpt-6.2-sol");
   await expect(page.getByRole("switch", { name: /Stop transcribing by itself/ })).not.toBeChecked();
   await expect(page.getByRole("switch", { name: /Save meeting audio/ })).toBeChecked();
+  await expect(page.getByRole("combobox", { name: /^Provider/ })).toHaveValue("deepgram");
 });
 
 test("settings: appearance follows the Mac until I pick light or dark", async ({ page }) => {
