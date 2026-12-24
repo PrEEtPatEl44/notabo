@@ -48,6 +48,8 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         commands::list_meetings,
         commands::who_spoke,
         commands::rename_meeting,
+        commands::count_unnamed,
+        commands::name_old_notes,
         commands::set_raw_notes,
         commands::get_transcript,
         commands::get_speakers,

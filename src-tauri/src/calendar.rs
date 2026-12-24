@@ -12,7 +12,7 @@ use std::time::Duration;
 use chrono::{DateTime, TimeDelta, Utc};
 use notabo_core::event::{self, Attachment, Attendee, Event, Reply};
 use notabo_core::{MeetingId, MeetingPlatform};
-use notabo_store::{MeetingSummary, Store};
+use notabo_store::{MeetingSummary, Store, TitleFrom};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
@@ -32,8 +32,6 @@ const POLL: Duration = Duration::from_secs(20);
 const NEARBY: TimeDelta = TimeDelta::minutes(15);
 /// Events offered when linking a note by hand.
 const CHOICES: usize = 8;
-/// Names notes get before anyone has named them.
-const UNNAMED: [&str; 5] = ["", "New note", "Call", "Zoom call", "Google Meet call"];
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Saved {
@@ -452,14 +450,7 @@ const PERSONAL: [&str; 8] = [
 /// Makes `event` what the note is about. The note takes its name, unless the
 /// user gave it another.
 fn link(store: &Store, id: MeetingId, event: &Event, by_hand: bool) -> notabo_store::Result<()> {
-    let Some(note) = store.get_meeting(id)?.map(|r| r.meeting) else {
-        return Ok(());
-    };
-    let before = store.event(id)?.0.map(|e| e.title);
-    let title = note.title.trim();
-    if title != event.title && (UNNAMED.contains(&title) || before.as_deref() == Some(title)) {
-        store.rename_meeting(id, &event.title)?;
-    }
+    store.name_meeting(id, &event.title, TitleFrom::Calendar)?;
     store.link_event(id, event, by_hand)?;
     for a in &event.attendees {
         let company = a
@@ -741,10 +732,7 @@ fn choose(store: &Store, id: MeetingId, event: Option<&str>) -> notabo_store::Re
         return link(store, id, &event, true).map(Some);
     }
     // The wrong meeting's name goes too.
-    let title = store.get_meeting(id)?.map(|r| r.meeting.title);
-    if title.is_some() && title == store.event(id)?.0.map(|e| e.title) {
-        store.rename_meeting(id, "New note")?;
-    }
+    store.forget_calendar_title(id, "New note")?;
     store.unlink_event(id).map(Some)
 }
 
@@ -958,7 +946,8 @@ mod tests {
         let mut event = parse(&raw()).unwrap();
         let store = store_with(vec![event.clone()]);
         let named = note_for(&store, &event).unwrap();
-        let mine = started(&store, "Pump talk", "2026-12-21T15:00:00Z");
+        let mine = started(&store, "Call", "2026-12-21T15:00:00Z");
+        store.rename_meeting(mine, "Pump talk").unwrap();
         choose(&store, mine, Some(&event.id)).unwrap().unwrap();
         assert!(
             sync_to(&store, vec![event.clone()]).is_empty(),
@@ -1082,7 +1071,8 @@ mod tests {
     #[test]
     fn a_name_i_gave_the_note_is_kept() {
         let store = store_with(vec![parse(&raw()).unwrap()]);
-        let note = started(&store, "Pricing chat", "2026-12-21T15:00:00Z");
+        let note = started(&store, "Call", "2026-12-21T15:00:00Z");
+        store.rename_meeting(note, "Pricing chat").unwrap();
         assert!(link_nearby(&store, note).unwrap());
         let m = store.get_meeting(note).unwrap().unwrap().meeting;
         assert_eq!(m.title, "Pricing chat");

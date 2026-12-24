@@ -100,6 +100,12 @@ const send = (e: LiveEvent) => void emit("recording", e);
   send(e);
 };
 (window as any).__mockRecordingId = () => live?.id;
+/** Names the latest note, as the calendar or AI would. */
+(window as any).__mockName = (title: string) => {
+  const m = meetings[meetings.length - 1];
+  m.title = title;
+  void emit("note-linked", m.id);
+};
 (window as any).__mockNotes = () => meetings.map((m) => m.raw_notes);
 (window as any).__mockEnhanceEvent = (e: unknown) => void emit("enhance", e);
 (window as any).__mockConsentEvent = (post: unknown) => void emit("consent", post);
@@ -392,6 +398,16 @@ export function install() {
               deleted_at: m.deleted_at,
             }
           : null;
+      }
+      case "count_unnamed":
+        return meetings.filter((m) => !m.deleted_at && m.title === "New note" && m.raw_notes).length;
+      case "name_old_notes": {
+        const old = meetings.filter((m) => !m.deleted_at && m.title === "New note" && m.raw_notes);
+        for (const m of old) {
+          m.title = "Pump repairs";
+          void emit("note-linked", m.id);
+        }
+        return old.length;
       }
       case "rename_meeting": {
         const m = meetings.find((x) => x.id === a.id);

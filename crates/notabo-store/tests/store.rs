@@ -10,7 +10,7 @@ use notabo_core::{
 use notabo_store::{Store, StoreError};
 use uuid::Uuid;
 
-const LATEST: usize = 9;
+const LATEST: usize = 10;
 
 fn segment(id: MeetingId, channel: Channel, at: u64, text: &str) -> TranscriptSegment {
     TranscriptSegment {
@@ -581,6 +581,34 @@ fn event(id: &str, series: &str) -> notabo_core::event::Event {
         "start": "2026-12-21T15:00:00Z", "end": "2026-12-21T15:30:00Z",
     }))
     .unwrap()
+}
+
+#[test]
+fn only_the_user_replaces_a_name_the_user_gave() {
+    use notabo_store::TitleFrom::{Ai, Calendar};
+    let store = Store::open_in_memory().unwrap();
+    let id = store.create_meeting("Zoom call").unwrap().id;
+    let title = || store.get_meeting(id).unwrap().unwrap().meeting.title;
+    assert_eq!(store.unnamed().unwrap(), [id]);
+    assert!(store.name_meeting(id, "Pump repairs", Ai).unwrap());
+    assert!(!store.is_unnamed(id).unwrap());
+    assert!(!store.name_meeting(id, "Another", Ai).unwrap());
+    assert!(store.name_meeting(id, "Weekly sync", Calendar).unwrap());
+    assert!(!store.name_meeting(id, "Another", Ai).unwrap());
+    assert_eq!(store.search("weekly", 5).unwrap().len(), 1);
+    assert!(store.search("pump", 5).unwrap().is_empty());
+
+    store.forget_calendar_title(id, "New note").unwrap();
+    assert_eq!(
+        (title(), store.is_unnamed(id).unwrap()),
+        ("New note".into(), true)
+    );
+    // The user can even choose the name it had.
+    store.rename_meeting(id, "New note").unwrap();
+    assert!(!store.name_meeting(id, "Pump repairs", Ai).unwrap());
+    assert!(!store.name_meeting(id, "Weekly sync", Calendar).unwrap());
+    store.forget_calendar_title(id, "Nope").unwrap();
+    assert_eq!(title(), "New note");
 }
 
 #[test]

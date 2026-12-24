@@ -82,6 +82,10 @@ export const store = {
   /** Who spoke in each meeting, besides you, as far as their names are known. */
   whoSpoke: () => invoke<Record<string, string[]>>("who_spoke"),
   renameMeeting: (id: string, title: string) => changing(invoke<void>("rename_meeting", { id, title })),
+  /** Old notes without a real name that say enough to get one. */
+  countUnnamed: () => invoke<number>("count_unnamed"),
+  /** Names them by AI; how many got a name. */
+  nameOldNotes: () => changing(invoke<number>("name_old_notes")),
   setRawNotes: (id: string, notes: string) => invoke<void>("set_raw_notes", { id, notes }),
   getTranscript: (id: string) => invoke<TranscriptSegment[]>("get_transcript", { id }),
   search: (query: string, limit = 20) => invoke<SearchHit[]>("search", { query, limit }),

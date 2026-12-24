@@ -694,7 +694,7 @@ async fn write_notes<R: tauri::Runtime>(
     id: MeetingId,
     emit: &impl Fn(EnhanceEvent),
 ) -> Result<Vec<notabo_core::NoteBlock>> {
-    use notabo_llm::enhance::{Input, parse, prompt};
+    use notabo_llm::enhance::{Input, can_name, parse, prompt, split_title};
     let db = app.state::<Db>();
     let record = db
         .run(|s| s.get_meeting(id))?
@@ -714,8 +714,9 @@ async fn write_notes<R: tauri::Runtime>(
         None => None,
     };
     let calendar = db.run(|s| s.event(id))?.0.map(|e| e.brief());
+    let unnamed = db.run(|s| s.is_unnamed(id))? && can_name(&record.raw_notes, &transcript);
     let (messages, index) = prompt(&Input {
-        title: &record.meeting.title,
+        title: if unnamed { "" } else { &record.meeting.title },
         calendar: calendar.as_deref(),
         raw_notes: &record.raw_notes,
         transcript: &transcript,
@@ -728,20 +729,115 @@ async fn write_notes<R: tauri::Runtime>(
         .await
         .map_err(|e| e.to_string())?;
     let mut text = String::new();
+    // The title's line is held back: it isn't part of the notes.
+    let mut titled = !unnamed;
+    let mut title = None;
     while let Some(delta) = rx.recv().await {
-        let delta = delta.map_err(|e| e.to_string())?;
+        let mut delta = delta.map_err(|e| e.to_string())?;
         text.push_str(&delta);
+        if !titled {
+            if !text.trim_start().contains('\n') {
+                continue;
+            }
+            titled = true;
+            let (found, notes) = split_title(&text);
+            (title, text) = (found, notes.to_string());
+            delta = text.clone();
+        }
         emit(EnhanceEvent::Delta {
             meeting_id: id,
             text: delta,
         });
+    }
+    if !titled {
+        // A single line, with or without a title.
+        let (found, notes) = split_title(&text);
+        (title, text) = (found, notes.to_string());
     }
     let blocks = parse(&text, &index);
     if blocks.is_empty() {
         return Err("The AI model returned no notes; try again".into());
     }
     db.run(|s| s.set_enhanced_notes(id, &blocks, false))?;
+    if let Some(title) = title {
+        name_by_ai(app, id, &title)?;
+    }
     Ok(blocks)
+}
+
+/// Gives a note its AI title, unless it got a name in the meantime.
+fn name_by_ai<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    id: MeetingId,
+    title: &str,
+) -> Result<bool> {
+    use tauri::Emitter;
+    let named = app
+        .state::<Db>()
+        .run(|s| s.name_meeting(id, title, notabo_store::TitleFrom::Ai))?;
+    if named {
+        let _ = app.emit("note-linked", id);
+    }
+    Ok(named)
+}
+
+/// Notes that still have the name they were made with, and say enough to get
+/// a better one.
+fn nameable<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Vec<MeetingId>> {
+    let recording = app
+        .state::<Recorder>()
+        .try_snapshot()
+        .flatten()
+        .map(|r| r.meeting_id);
+    app.state::<Db>().run(|s| {
+        let mut ids = Vec::new();
+        for id in s.unnamed()? {
+            let Some(r) = s.get_meeting(id)? else {
+                continue;
+            };
+            if Some(id) != recording
+                && notabo_llm::enhance::can_name(&r.raw_notes, &s.transcript(id)?)
+            {
+                ids.push(id);
+            }
+        }
+        Ok(ids)
+    })
+}
+
+/// How many notes [`name_old_notes`] would name.
+#[tauri::command]
+pub fn count_unnamed<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<usize> {
+    Ok(nameable(&app)?.len())
+}
+
+/// Names old notes by AI. Only when the user asks: it sends each note's text
+/// to the AI model. Returns how many got a name.
+#[tauri::command]
+pub async fn name_old_notes<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<usize> {
+    use notabo_llm::enhance::{split_title, title_prompt};
+    let ids = nameable(&app)?;
+    let mut named = 0;
+    for id in ids {
+        let db = app.state::<Db>();
+        let Some(r) = db.run(|s| s.get_meeting(id))? else {
+            continue;
+        };
+        let transcript = db.run(|s| s.transcript(id))?;
+        let messages = title_prompt(&r.raw_notes, r.enhanced_notes.as_deref(), &transcript);
+        let mut rx = ai_client(&app)?
+            .stream_chat(&load_settings(&db).ai.notes_model, &messages)
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut text = String::new();
+        while let Some(delta) = rx.recv().await {
+            text.push_str(&delta.map_err(|e| e.to_string())?);
+        }
+        if let (Some(title), _) = split_title(&text) {
+            named += usize::from(name_by_ai(&app, id, &title)?);
+        }
+    }
+    Ok(named)
 }
 
 /// (Re)writes enhanced notes now, e.g. "Generate notes" or "Regenerate".

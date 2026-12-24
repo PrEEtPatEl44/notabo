@@ -46,6 +46,7 @@ export function NotePage({
 }) {
   const details = useDetails(meetingId);
   const [title, setTitle] = useState("");
+  const typedTitle = useRef(false);
   const [notes, setNotes] = useState<string | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const speakers = useSpeakers(meetingId, lines);
@@ -128,7 +129,7 @@ export function NotePage({
       void store.getMeeting(id).then((r) => {
         if (!r) return;
         // Not under someone typing a name.
-        if (document.activeElement?.getAttribute("aria-label") !== "Note title") setTitle(r.meeting.title);
+        if (!typedTitle.current) setTitle(r.meeting.title);
         setStartedAt(r.meeting.started_at);
         setTemplateId(r.meeting.template_id ?? GENERAL);
       });
@@ -420,9 +421,16 @@ export function NotePage({
             value={title}
             placeholder="New note"
             aria-label="Note title"
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => {
+              typedTitle.current = true;
+              setTitle(e.target.value);
+            }}
             onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-            onBlur={() => title.trim() && store.renameMeeting(meetingId, title.trim())}
+            onBlur={() => {
+              // Only a name that was typed is mine; it's never replaced.
+              if (typedTitle.current && title.trim()) void store.renameMeeting(meetingId, title.trim());
+              typedTitle.current = false;
+            }}
           />
 
           <ConsentNotice meetingId={meetingId} />

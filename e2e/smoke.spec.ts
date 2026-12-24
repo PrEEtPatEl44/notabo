@@ -937,6 +937,35 @@ test("calendar: connect in Settings, start the next meeting's note from Home", a
   expect(errors).toEqual([]);
 });
 
+test("titles: old notes get one when asked, and one I typed stays", async ({ page }) => {
+  await page.goto("/");
+  await newNote(page);
+  await stop(page);
+  const title = page.getByLabel("Note title");
+  const nav = page.locator(".sidebar");
+  const named = (to: string) => page.evaluate((to) => (window as any).__mockName(to), to);
+  // Looking at the title isn't naming the note.
+  await title.click();
+  await named("Roof repairs");
+  await expect(title).toHaveValue("Roof repairs");
+  await title.blur();
+  await expect(nav.getByText("Roof repairs")).toBeVisible();
+  // Nor is a new title put under what I'm typing.
+  await title.fill("My own");
+  await named("Something else");
+  await expect(title).toHaveValue("My own");
+  await title.press("Enter");
+  await expect(nav.getByText("My own")).toBeVisible();
+
+  await tab(page, "My notes");
+  await page.getByRole("textbox", { name: "My notes" }).fill("the pump leaks");
+  await named("New note");
+  await nav.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Name it" }).click();
+  await expect(page.getByRole("status")).toHaveText("1 note has a new title.");
+  await expect(nav.getByText("Pump repairs")).toBeVisible();
+});
+
 test("details: what the calendar says about a note, and linking it by hand", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/?demo");

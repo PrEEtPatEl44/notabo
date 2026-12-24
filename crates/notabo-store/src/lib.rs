@@ -33,6 +33,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0007_speaker_links.sql"),
     include_str!("../migrations/0008_consent_posts.sql"),
     include_str!("../migrations/0009_meeting_events.sql"),
+    include_str!("../migrations/0010_title_from.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -52,6 +53,13 @@ pub enum StoreError {
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;
+
+/// What names a note when the user doesn't.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleFrom {
+    Calendar,
+    Ai,
+}
 
 pub struct Store {
     conn: Connection,
@@ -295,9 +303,62 @@ impl Store {
         )
     }
 
+    /// The user names a note. From then on only they can change it.
     pub fn rename_meeting(&self, id: MeetingId, title: &str) -> Result<()> {
-        self.update(id, "title = ?2", title)?;
+        self.update(id, "title_from = 'user', title = ?2", title)?;
         self.reindex(id, "title", title)
+    }
+
+    /// Names a note after its event or by AI, unless the user named it, or an
+    /// AI title would replace another. Returns whether the name changed.
+    pub fn name_meeting(&self, id: MeetingId, title: &str, from: TitleFrom) -> Result<bool> {
+        let (from, replaces) = match from {
+            TitleFrom::Calendar => ("calendar", "title_from IS NOT 'user'"),
+            TitleFrom::Ai => ("ai", "title_from IS NULL"),
+        };
+        let old: Option<String> = self
+            .conn
+            .query_row(
+                &format!("SELECT title FROM meetings WHERE id = ?1 AND {replaces}"),
+                [id.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(old) = old else { return Ok(false) };
+        self.conn.execute(
+            "UPDATE meetings SET title = ?2, title_from = ?3, updated_at = ?4 WHERE id = ?1",
+            params![id.to_string(), title, from, ts(Utc::now())],
+        )?;
+        self.reindex(id, "title", title)?;
+        Ok(old != title)
+    }
+
+    /// Takes the calendar's name off a note again.
+    pub fn forget_calendar_title(&self, id: MeetingId, title: &str) -> Result<()> {
+        let n = self.conn.execute(
+            "UPDATE meetings SET title = ?2, title_from = NULL
+             WHERE id = ?1 AND title_from = 'calendar'",
+            params![id.to_string(), title],
+        )?;
+        if n == 0 {
+            return Ok(());
+        }
+        self.reindex(id, "title", title)
+    }
+
+    /// Whether nobody and nothing has named the note yet.
+    pub fn is_unnamed(&self, id: MeetingId) -> Result<bool> {
+        Ok(self.unnamed()?.contains(&id))
+    }
+
+    /// Notes with the name they were made with, newest first.
+    pub fn unnamed(&self) -> Result<Vec<MeetingId>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM meetings WHERE title_from IS NULL AND deleted_at IS NULL
+             ORDER BY started_at DESC",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.map(|r| parse_uuid(&r?)).collect()
     }
 
     /// Ties a note to the calendar event it's about, in place of any earlier

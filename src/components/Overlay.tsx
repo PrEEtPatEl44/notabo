@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { consent, onConsent, type ConsentPost } from "../lib/detect";
 import { onOverlay, onOverlayMouse, overlay, type OverlayView, type Rect } from "../lib/overlay";
+import { onNoteLinked } from "../lib/calendar";
 import { onLive, recording, trimLine } from "../lib/recording";
 import { useSpeakers, type Speaker } from "../lib/speakers";
 import { store, type Channel } from "../lib/store";
@@ -331,6 +332,17 @@ function useLiveNote(on: boolean) {
       mounted = false;
     };
   }, [on]);
+
+  // The calendar named it after it started.
+  useEffect(() => {
+    if (!noteId) return;
+    const unlisten = onNoteLinked((id) => {
+      if (id === noteId) void store.getMeeting(id).then((r) => r && setTitle(r.meeting.title));
+    });
+    return () => {
+      void unlisten.then((f) => f());
+    };
+  }, [noteId]);
 
   useEffect(() => {
     const unlisten = onLive((e) => {
