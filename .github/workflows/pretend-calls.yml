@@ -44,6 +44,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: pretend-calls
+          cache-on-failure: true
       - run: pnpm install --frozen-lockfile
       # The app's build looks for the frontend, which this test doesn't open.
       - run: mkdir -p dist && cargo test -p notabo --lib --no-run
@@ -59,7 +60,12 @@ jobs:
               VALUES ('kTCCServiceAppleEvents', '$client', 1, 2, 3, 1, 0, 'com.google.Chrome', 0),
                      ('kTCCServiceAudioCapture', '$client', 1, 2, 3, 1, 0, 'UNUSED', 0);"
           done
-      - run: scripts/pretend-call.sh ${{ matrix.kind }} "$RUNNER_TEMP/call"
+      - name: Sit in on the call
+        run: |
+          mkdir -p "$RUNNER_TEMP/call"
+          # If something is in the way on the screen, these show it.
+          (for i in 1 2 3 4 5; do sleep 15; screencapture -x "$RUNNER_TEMP/call/screen-$i.png"; done) &
+          scripts/pretend-call.sh ${{ matrix.kind }} "$RUNNER_TEMP/call"
       # Made-up voices only.
       - uses: actions/upload-artifact@v4
         if: always()
@@ -68,4 +74,5 @@ jobs:
           path: |
             ${{ runner.temp }}/call/events.jsonl
             ${{ runner.temp }}/call/heard.wav
+            ${{ runner.temp }}/call/screen-*.png
           retention-days: 7
