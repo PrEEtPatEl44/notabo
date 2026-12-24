@@ -982,6 +982,32 @@ mod tests {
     }
 
     #[test]
+    fn a_reply_does_not_bring_back_a_template_i_took_off() {
+        let mut event = parse(&raw()).unwrap();
+        let store = store_with(vec![event.clone()]);
+        let last = Event {
+            id: "abc_20261214T150000Z".into(),
+            ..event.clone()
+        };
+        let last = note_for(&store, &last).unwrap();
+        store.set_meeting_template(last, Some("standup")).unwrap();
+        let note = note_for(&store, &event).unwrap();
+        let template = || {
+            store
+                .get_meeting(note)
+                .unwrap()
+                .unwrap()
+                .meeting
+                .template_id
+        };
+        assert_eq!(template().as_deref(), Some("standup"));
+        store.set_meeting_template(note, None).unwrap();
+        event.attendees[0].reply = Some(Reply::Accepted);
+        assert_eq!(sync_to(&store, vec![event]), [note]);
+        assert_eq!(template(), None);
+    }
+
+    #[test]
     fn a_note_opened_ahead_is_the_one_to_record_in() {
         let event = parse(&raw()).unwrap();
         let store = store_with(vec![event.clone()]);

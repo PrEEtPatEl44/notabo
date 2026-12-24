@@ -306,9 +306,21 @@ impl Store {
     pub fn link_event(&self, id: MeetingId, event: &Event, by_hand: bool) -> Result<()> {
         let json = serde_json::to_string(event).map_err(|e| StoreError::Invalid(e.to_string()))?;
         let tx = self.conn.unchecked_transaction()?;
+        let before: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT calendar_event_id FROM meetings WHERE id = ?1",
+                [id.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
         self.update(id, "calendar_event_id = ?2", &event.id)?;
         self.save_event(id, Some(&json), by_hand)?;
-        if let Some(series) = &event.series {
+        // Not when the same event changed: no template can be the user's choice.
+        if let Some(series) = &event.series
+            && before.as_ref() != Some(&event.id)
+        {
             // Google names each occurrence `<series>_<start>`.
             self.conn.execute(
                 "UPDATE meetings SET template_id =

@@ -549,6 +549,7 @@ pub async fn start_recording<R: tauri::Runtime>(
     crate::tray::set_recording(&app, true);
     if offset_ms == 0 {
         with(&db, |s| s.start_meeting(id, chrono::Utc::now()))?;
+        let _ = app.emit("note-linked", id);
         crate::calendar::link_started(&app, id);
     }
     crate::overlay::sync(&app);

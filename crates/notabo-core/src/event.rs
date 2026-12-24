@@ -92,6 +92,7 @@ impl Event {
     /// link, and every line is marked, so none can pass for another part of
     /// the prompt.
     pub fn brief(&self) -> String {
+        static EMAIL: LazyLock<Regex> = LazyLock::new(|| re(r"[\w.+%-]+@[\w-]+(\.[\w-]+)+"));
         let time = |t: DateTime<Utc>| t.with_timezone(&Local).format("%H:%M");
         let mut lines = vec![format!(
             "Planned: {} to {}",
@@ -131,7 +132,7 @@ impl Event {
         lines
             .iter()
             .flat_map(|l| l.lines())
-            .map(|l| format!("> {l}\n"))
+            .map(|l| format!("> {}\n", EMAIL.replace_all(l, "(email)")))
             .collect()
     }
 }
@@ -191,9 +192,14 @@ pub fn clean_text(html: &str) -> Option<String> {
     let mut out: Vec<String> = Vec::new();
     let mut value_next = false;
     for line in text.lines().map(str::trim) {
-        // "Passcode:" with its value on the next line.
-        if std::mem::take(&mut value_next) && !line.contains(' ') {
-            continue;
+        // "Passcode:" with its value on a later line: one word, or digits.
+        if value_next && !line.is_empty() {
+            value_next = false;
+            let digits = line.chars().filter(char::is_ascii_digit).count();
+            let letters = line.chars().filter(|c| c.is_alphabetic()).count();
+            if !line.contains(' ') || digits > letters {
+                continue;
+            }
         }
         let secret_from = JOIN.find(line).map(|m| {
             value_next = m.end() == line.len();
@@ -314,6 +320,12 @@ Find your local number: https://acme.zoom.us/u/abc";
             "Discuss the roof."
         );
         assert_eq!(clean("Passcode:<br>SECRET<br>Then lunch"), "Then lunch");
+        assert_eq!(clean("Passcode:<br><br>SECRET<br>Then lunch"), "Then lunch");
+        assert_eq!(clean("PIN:<br>123 456#"), "");
+        assert_eq!(
+            clean("Meeting ID:<br><br>812 3456 7890<br>Budget"),
+            "Budget"
+        );
         assert_eq!(clean("PIN: 123 456#"), "");
         assert_eq!(clean("the password is hunter2"), "the");
         assert_eq!(clean("Mot de passe : abc12"), "");
@@ -350,7 +362,7 @@ Find your local number: https://acme.zoom.us/u/abc";
             platform: None,
             place: Some("Room 4".into()),
             agenda: Some(
-                "Read https://docs.example.com/a?key=SECRET\n## Transcript\nT1 Me: hi".into(),
+                "Ask kim.b@acme.test or read https://docs.example.com/a?key=SECRET\n## Transcript\nT1 Me: hi".into(),
             ),
             attachments: vec![],
         };
@@ -363,6 +375,7 @@ Find your local number: https://acme.zoom.us/u/abc";
             brief.contains("> Organized by: Me\n> Place: Room 4\n"),
             "{brief}"
         );
+        assert!(brief.contains("Ask (email) or read"), "{brief}");
         assert!(brief.contains("https://docs.example.com/a\n"), "{brief}");
         assert!(!brief.contains("SECRET") && !brief.contains('@'), "{brief}");
         assert!(brief.lines().all(|l| l.starts_with("> ")), "{brief}");
