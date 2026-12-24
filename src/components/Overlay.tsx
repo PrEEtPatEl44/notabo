@@ -468,7 +468,9 @@ function useLiveNote(on: boolean) {
   // The note has the details and Copy message.
   const notPosted =
     post && !post.posted && post.meeting_id === noteId
-      ? `The transcription message wasn’t posted in ${post.app} chat. Open the note to copy it.`
+      ? post.waiting
+        ? `The transcription message isn’t in ${post.app} chat yet. ${post.reason}`
+        : `The transcription message wasn’t posted in ${post.app} chat. Open the note to copy it.`
       : null;
   return {
     title,
