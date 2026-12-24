@@ -937,6 +937,25 @@ test("calendar: connect in Settings, start the next meeting's note from Home", a
   expect(errors).toEqual([]);
 });
 
+test("transcript: the call's echo is taken out of a line already shown", async ({ page }) => {
+  await page.goto("/");
+  await newNote(page);
+  await tab(page, "Transcript");
+  const transcript = page.getByRole("region", { name: "Transcript" });
+  const send = (e: object) =>
+    page.evaluate((e) => {
+      const w = window as any;
+      w.__mockLive({ meeting_id: w.__mockRecordingId(), ...e });
+    }, e);
+  for (const [start_ms, text] of [[5000, "Ship it on Friday. Is it ready?"], [6000, "Ship it on Friday then."]])
+    await send({ type: "transcript", channel: "mic", speaker: null, start_ms, end_ms: 7000, text, is_final: true });
+  await expect(transcript.getByText("Ship it on Friday")).toHaveCount(2);
+  await send({ type: "trimmed", start_ms: 5000, text: "Is it ready?" });
+  await send({ type: "trimmed", start_ms: 6000, text: "" });
+  await expect(transcript.getByText("Ship it on Friday")).toHaveCount(0);
+  await expect(transcript.getByText("Is it ready?")).toBeVisible();
+});
+
 test("speakers: name a voice from the guest list or by typing, for the whole meeting", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");

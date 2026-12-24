@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { consent, onConsent, type ConsentPost } from "../lib/detect";
 import { onOverlay, onOverlayMouse, overlay, type OverlayView, type Rect } from "../lib/overlay";
-import { onLive, recording } from "../lib/recording";
+import { onLive, recording, trimLine } from "../lib/recording";
 import { useSpeakers, type Speaker } from "../lib/speakers";
 import { store, type Channel } from "../lib/store";
 import { Bars } from "./Bars";
@@ -341,6 +341,9 @@ function useLiveNote(on: boolean) {
             setLines((l) => [...l, e].slice(-KEEP_LINES));
             setError(null);
           }
+          break;
+        case "trimmed":
+          setLines((l) => trimLine(l, e));
           break;
         case "level":
           setLevels((l) => ({ ...l, [e.channel]: e.level }));

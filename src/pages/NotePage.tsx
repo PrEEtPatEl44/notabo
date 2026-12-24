@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { store, type Channel, type NoteBlock, type SourceRef, type TranscriptSegment } from "../lib/store";
-import { onLive, recording, type RecordingState } from "../lib/recording";
+import { onLive, recording, trimLine, type RecordingState } from "../lib/recording";
 import { notes as notesApi, onEnhance, stripTags } from "../lib/notes";
 import { MeetingChat } from "../components/MeetingChat";
 import { ConsentNotice } from "../components/ConsentNotice";
@@ -145,6 +145,10 @@ export function NotePage({
           } else {
             setInterim((i) => ({ ...i, [e.channel]: e.text }));
           }
+          break;
+        case "trimmed":
+          if (e.meeting_id !== meetingId) return;
+          setLines((l) => trimLine(l, e));
           break;
         case "level":
           setLevels((l) => ({ ...l, [e.channel]: e.level }));

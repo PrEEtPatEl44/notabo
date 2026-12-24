@@ -16,7 +16,7 @@ use std::time::Duration;
 use chrono::{DateTime, SecondsFormat, Utc};
 use notabo_core::{
     Channel, Meeting, MeetingId, MeetingKind, MeetingPlatform, NoteBlock, Person, PersonId, Recipe,
-    RecipeScope, Template, TranscriptSegment,
+    RecipeScope, Template, TranscriptSegment, echo,
 };
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde::Serialize;
@@ -434,7 +434,48 @@ impl Store {
         Ok(())
     }
 
-    /// The stored (final) transcript, in time order, with who said each line.
+    /// Changes a stored segment's text, or removes it if `text` is empty.
+    pub fn trim_segment(&self, s: &TranscriptSegment, text: &str) -> Result<()> {
+        let id = s.meeting_id.to_string();
+        let row: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT id FROM transcript_segments
+                 WHERE meeting_id = ?1 AND channel = ?2 AND start_ms = ?3 AND text = ?4",
+                params![id, channel_str(s.channel), s.start_ms as i64, s.text],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(row) = row else { return Ok(()) };
+        let found: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT rowid FROM search_index
+                 WHERE meeting_id = ?1 AND field = 'transcript' AND body = ?2",
+                params![id, s.text],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let tx = self.conn.unchecked_transaction()?;
+        if text.is_empty() {
+            tx.execute("DELETE FROM transcript_segments WHERE id = ?1", [row])?;
+            tx.execute("DELETE FROM search_index WHERE rowid = ?1", [found])?;
+        } else {
+            tx.execute(
+                "UPDATE transcript_segments SET text = ?2 WHERE id = ?1",
+                params![row, text],
+            )?;
+            tx.execute(
+                "UPDATE search_index SET body = ?2 WHERE rowid = ?1",
+                params![found, text],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The stored (final) transcript, in time order, with who said each line,
+    /// and without the call's echo in the user's own lines.
     pub fn transcript(&self, id: MeetingId) -> Result<Vec<TranscriptSegment>> {
         let mut stmt = self.conn.prepare(
             "SELECT channel, speaker, person_id, start_ms, end_ms, text
@@ -451,28 +492,30 @@ impl Store {
             ))
         })?;
         let speakers = self.speakers(id)?;
-        rows.map(|row| {
-            let (channel, speaker, person_id, start_ms, end_ms, text) = row?;
-            let channel = parse_channel(&channel)?;
-            let who = speakers.iter().find(|s| {
-                channel == Channel::System && s.label == speaker.as_deref().unwrap_or_default()
-            });
-            Ok(TranscriptSegment {
-                meeting_id: id,
-                channel,
-                speaker,
-                person_id: match who.and_then(|w| w.person_id) {
-                    Some(p) => Some(p),
-                    None => person_id.map(|p| parse_uuid(&p)).transpose()?,
-                },
-                name: who.map(|w| w.name.clone()),
-                start_ms: start_ms as u64,
-                end_ms: end_ms as u64,
-                text,
-                is_final: true,
+        let lines: Result<Vec<_>> = rows
+            .map(|row| {
+                let (channel, speaker, person_id, start_ms, end_ms, text) = row?;
+                let channel = parse_channel(&channel)?;
+                let who = speakers.iter().find(|s| {
+                    channel == Channel::System && s.label == speaker.as_deref().unwrap_or_default()
+                });
+                Ok(TranscriptSegment {
+                    meeting_id: id,
+                    channel,
+                    speaker,
+                    person_id: match who.and_then(|w| w.person_id) {
+                        Some(p) => Some(p),
+                        None => person_id.map(|p| parse_uuid(&p)).transpose()?,
+                    },
+                    name: who.map(|w| w.name.clone()),
+                    start_ms: start_ms as u64,
+                    end_ms: end_ms as u64,
+                    text,
+                    is_final: true,
+                })
             })
-        })
-        .collect()
+            .collect();
+        Ok(echo::drop_echoes(lines?))
     }
 
     // ---------- speakers ----------

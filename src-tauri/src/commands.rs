@@ -514,6 +514,7 @@ pub async fn start_recording<R: tauri::Runtime>(
         Arc::new(move |save| {
             let saved = save_app.state::<Db>().run(|s| match save {
                 Save::Line(seg) => s.append_segment(seg),
+                Save::Trim(seg, text) => s.trim_segment(seg, text),
                 Save::Voice(voice, name) => s.link_speaker(id, voice, name),
             });
             match (saved, save) {
@@ -522,7 +523,7 @@ pub async fn start_recording<R: tauri::Runtime>(
                 (Ok(()), Save::Voice(..)) => {
                     let _ = save_app.emit("speakers", id);
                 }
-                (Ok(()), Save::Line(_)) => {}
+                (Ok(()), Save::Line(_) | Save::Trim(..)) => {}
             }
         }),
         Arc::new(move |e| emit_live(&sink_app, &e)),

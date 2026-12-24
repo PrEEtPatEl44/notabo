@@ -152,6 +152,51 @@ fn meeting_lifecycle_round_trips_every_field() {
 }
 
 #[test]
+fn the_calls_echo_is_not_in_the_transcript() {
+    let store = Store::open_in_memory().unwrap();
+    let m = store.create_meeting("Standup").unwrap();
+    let say = |channel, at, text: &str| {
+        let s = segment(m.id, channel, at, text);
+        store.append_segment(&s).unwrap();
+        s
+    };
+    say(Channel::System, 0, "The water pump is broken again.");
+    say(Channel::Mic, 200, "the water pump is broken again");
+    say(
+        Channel::System,
+        60_000,
+        "Could you get two quotes by Friday?",
+    );
+    let mixed = say(
+        Channel::Mic,
+        60_200,
+        "could you get two quotes by friday sure I will",
+    );
+    let texts = || -> Vec<String> {
+        let lines = store.transcript(m.id).unwrap();
+        lines.into_iter().map(|s| s.text).collect()
+    };
+    let clean = [
+        "The water pump is broken again.",
+        "Could you get two quotes by Friday?",
+        "Sure I will",
+    ];
+    assert_eq!(texts(), clean);
+
+    // Taken out of what's stored, search finds only what's left.
+    let mine = say(Channel::Mic, 90_000, "greenhouse roof");
+    assert_eq!(store.search("greenhouse", 10).unwrap().len(), 1);
+    store.trim_segment(&mine, "roof").unwrap();
+    assert!(store.search("greenhouse", 10).unwrap().is_empty());
+    store.trim_segment(&mine, "").unwrap(); // not there any more: nothing happens
+    let mine = segment(m.id, Channel::Mic, 90_000, "roof");
+    store.trim_segment(&mine, "").unwrap();
+    assert!(store.search("roof", 10).unwrap().is_empty());
+    store.trim_segment(&mixed, "Sure I will").unwrap();
+    assert_eq!(texts(), clean);
+}
+
+#[test]
 fn transcript_keeps_order_channels_and_speakers() {
     let store = Store::open_in_memory().unwrap();
     let m = store.create_meeting("Standup").unwrap();
