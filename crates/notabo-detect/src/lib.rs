@@ -35,6 +35,28 @@ pub enum Browser {
     Firefox,
 }
 
+impl Source {
+    /// The app's own bundle ID (its helpers' go on after it).
+    pub fn bundle_id(self) -> &'static str {
+        match self {
+            Source::Zoom => "us.zoom.xos",
+            Source::Browser(Browser::Chrome) => "com.google.Chrome",
+            Source::Browser(Browser::Arc) => "company.thebrowser.Browser",
+            Source::Browser(Browser::Edge) => "com.microsoft.edgemac",
+            Source::Browser(Browser::Brave) => "com.brave.Browser",
+            Source::Browser(Browser::Safari) => "com.apple.Safari",
+            Source::Browser(Browser::Firefox) => "org.mozilla.firefox",
+        }
+    }
+
+    pub fn app_name(self) -> &'static str {
+        match self {
+            Source::Zoom => "Zoom",
+            Source::Browser(b) => b.name(),
+        }
+    }
+}
+
 impl Browser {
     pub fn name(self) -> &'static str {
         match self {
@@ -215,6 +237,20 @@ mod tests {
             pid,
             bundle_id: (!id.is_empty()).then(|| id.into()),
             app_bundle: (!app.is_empty()).then(|| app.into()),
+        }
+    }
+
+    #[test]
+    fn an_apps_own_bundle_id_is_recognised() {
+        use Browser::*;
+        let browsers = [Chrome, Arc, Edge, Brave, Safari, Firefox].map(Source::Browser);
+        for s in browsers.into_iter().chain([Source::Zoom]) {
+            let user = MicUser {
+                pid: 1,
+                bundle_id: Some(s.bundle_id().into()),
+                app_bundle: None,
+            };
+            assert_eq!(classify(&user), Some(s));
         }
     }
 

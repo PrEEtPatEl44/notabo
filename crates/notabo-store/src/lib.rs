@@ -30,6 +30,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0004_chat.sql"),
     include_str!("../migrations/0005_chat_label.sql"),
     include_str!("../migrations/0006_speakers.sql"),
+    include_str!("../migrations/0007_speaker_links.sql"),
+    include_str!("../migrations/0008_consent_posts.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -111,6 +113,16 @@ fn one_voice(labels: &[String]) -> bool {
     labels
         .iter()
         .all(|l| seen.insert(notabo_core::speaker_connection(l)))
+}
+
+/// The labels with voices the meeting app named counted as that person.
+fn linked(labels: &[String], links: &HashMap<String, String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    labels
+        .iter()
+        .map(|l| links.get(l).unwrap_or(l).clone())
+        .filter(|l| seen.insert(l.clone()))
+        .collect()
 }
 
 /// Everything about one meeting except its transcript.
@@ -239,11 +251,13 @@ impl Store {
     pub fn who_spoke(&self) -> Result<HashMap<MeetingId, Vec<String>>> {
         let mut stmt = self.conn.prepare(
             "SELECT s.meeting_id, COALESCE(s.speaker, '') AS label,
-                    p.id, p.name, p.email, p.company_domain
+                    p.id, p.name, p.email, p.company_domain, l.same_as
              FROM transcript_segments s
              JOIN meetings m ON m.id = s.meeting_id AND m.deleted_at IS NULL
+             LEFT JOIN speaker_links l ON l.meeting_id = s.meeting_id AND l.speaker = label
              LEFT JOIN meeting_speakers n ON n.meeting_id = s.meeting_id AND n.speaker = label
-             LEFT JOIN people p ON p.id = n.person_id
+             LEFT JOIN meeting_speakers a ON a.meeting_id = s.meeting_id AND a.speaker = l.same_as
+             LEFT JOIN people p ON p.id = COALESCE(n.person_id, a.person_id)
              WHERE s.channel = 'system'
              GROUP BY s.meeting_id, label
              ORDER BY s.meeting_id, MIN(s.start_ms)",
@@ -253,7 +267,11 @@ impl Store {
         while let Some(r) = rows.next()? {
             let name = match r.get_ref(2)? {
                 rusqlite::types::ValueRef::Null => {
-                    notabo_core::label_name(&r.get::<_, String>(1)?).map(String::from)
+                    let label = match r.get::<_, Option<String>>(6)? {
+                        Some(same_as) => same_as,
+                        None => r.get(1)?,
+                    };
+                    notabo_core::label_name(&label).map(String::from)
                 }
                 _ => Some(read_person_at(r, 2)?.display_name()),
             };
@@ -466,21 +484,9 @@ impl Store {
     /// otherwise a number.
     pub fn speakers(&self, id: MeetingId) -> Result<Vec<Speaker>> {
         let labels = self.speaker_labels(id)?;
-        let mut stmt = self.conn.prepare(
-            "SELECT s.speaker, p.id, p.name, p.email, p.company_domain
-             FROM meeting_speakers s JOIN people p ON p.id = s.person_id
-             WHERE s.meeting_id = ?1",
-        )?;
-        let named = stmt
-            .query_map([id.to_string()], |r| {
-                Ok((r.get::<_, String>(0)?, read_person_at(r, 1)))
-            })?
-            .map(|row| {
-                let (label, person) = row?;
-                Ok((label, person?))
-            })
-            .collect::<Result<HashMap<String, Person>>>()?;
-        let one_voice = one_voice(&labels);
+        let links = self.speaker_links(id)?;
+        let named = self.named_speakers(id)?;
+        let one_voice = one_voice(&linked(&labels, &links));
         // The voice has a new label after Resume: still the person named before.
         let mut candidates: Vec<Person> = named.values().cloned().collect();
         candidates.sort_by_key(|p| p.id);
@@ -496,11 +502,14 @@ impl Store {
         Ok(labels
             .into_iter()
             .map(|label| {
-                let shown = notabo_core::label_name(&label);
-                if shown.is_none() {
+                // A voice keeps its number once it has a name, so the others'
+                // don't change during the call.
+                if notabo_core::label_name(&label).is_none() {
                     voices += 1;
                 }
-                let mine = named.get(&label);
+                let same_as = links.get(&label).unwrap_or(&label);
+                let shown = notabo_core::label_name(same_as);
+                let mine = named.get(&label).or_else(|| named.get(same_as));
                 let person = mine.or(only.filter(|_| shown.is_none()));
                 Speaker {
                     name: match (person, shown) {
@@ -517,6 +526,78 @@ impl Store {
             .collect())
     }
 
+    /// The people the user said the speakers are.
+    fn named_speakers(&self, id: MeetingId) -> Result<HashMap<String, Person>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.speaker, p.id, p.name, p.email, p.company_domain
+             FROM meeting_speakers s JOIN people p ON p.id = s.person_id
+             WHERE s.meeting_id = ?1",
+        )?;
+        stmt.query_map([id.to_string()], |r| {
+            Ok((r.get::<_, String>(0)?, read_person_at(r, 1)))
+        })?
+        .map(|row| {
+            let (label, person) = row?;
+            Ok((label, person?))
+        })
+        .collect()
+    }
+
+    /// Voice label → the label of the person the meeting app showed for it.
+    fn speaker_links(&self, id: MeetingId) -> Result<HashMap<String, String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT speaker, same_as FROM speaker_links WHERE meeting_id = ?1")?;
+        let rows = stmt.query_map([id.to_string()], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// How posting the consent message in `app`'s chat went (`reason`: why it
+    /// isn't there). Replaces what was saved for the note before.
+    pub fn save_consent_post(
+        &self,
+        id: MeetingId,
+        app: &str,
+        posted: bool,
+        reason: Option<&str>,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO consent_posts (meeting_id, app, posted, reason)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![id.to_string(), app, posted, reason],
+        )?;
+        Ok(())
+    }
+
+    /// Whether the consent message was posted for a note, and why not.
+    pub fn consent_post(&self, id: MeetingId) -> Result<Option<(bool, Option<String>)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT posted, reason FROM consent_posts WHERE meeting_id = ?1",
+                [id.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    /// The meeting app showed whose voice `label` is: all its lines get that
+    /// name, the earlier ones too. `None` when it turns out not to be clear.
+    pub fn link_speaker(&self, id: MeetingId, label: &str, name: Option<&str>) -> Result<()> {
+        match name {
+            Some(name) => self.conn.execute(
+                "INSERT INTO speaker_links (meeting_id, speaker, same_as) VALUES (?1, ?2, ?3)
+                 ON CONFLICT DO UPDATE SET same_as = excluded.same_as",
+                params![id.to_string(), label, notabo_core::name_label(name)],
+            )?,
+            None => self.conn.execute(
+                "DELETE FROM speaker_links WHERE meeting_id = ?1 AND speaker = ?2",
+                params![id.to_string(), label],
+            )?,
+        };
+        Ok(())
+    }
+
     /// Distinct labels on a meeting's system-audio lines, as first heard.
     fn speaker_labels(&self, id: MeetingId) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare(
@@ -529,14 +610,29 @@ impl Store {
     }
 
     /// Says who a speaker is, for the whole meeting; `None` takes the name
-    /// back. When only one voice was heard, that covers all its labels.
+    /// back. That covers all the labels shown as that speaker, and when only
+    /// one voice was heard (and the app named nobody), every label.
     pub fn name_speaker(&self, id: MeetingId, label: &str, person: Option<PersonId>) -> Result<()> {
-        let labels = self.speaker_labels(id)?;
-        let labels = if one_voice(&labels) {
-            labels
-        } else {
-            vec![label.to_string()]
-        };
+        let mut labels = self.speaker_labels(id)?;
+        let links = self.speaker_links(id)?;
+        let shown = linked(&labels, &links);
+        let from_app = shown.iter().any(|l| notabo_core::label_name(l).is_some());
+        if from_app || !one_voice(&shown) {
+            let named = self.named_speakers(id)?;
+            // Who the app showed, and who the user said it is.
+            let is = |l: &String| {
+                let same_as = links.get(l).unwrap_or(l).clone();
+                let person = named.get(l).or_else(|| named.get(&same_as));
+                (same_as, person.map(|p| p.id))
+            };
+            let this = is(&label.to_string());
+            // Lines that get the app's name later count too.
+            labels.push(this.0.clone());
+            labels.retain(|l| l == label || is(l) == this);
+        }
+        labels.push(label.to_string());
+        labels.sort();
+        labels.dedup();
         let tx = self.conn.unchecked_transaction()?;
         for label in &labels {
             tx.execute(
@@ -678,7 +774,9 @@ impl Store {
                  SELECT s.meeting_id FROM meeting_speakers s JOIN people p ON p.id = s.person_id
                   WHERE p.name LIKE ?2
                  UNION
-                 SELECT meeting_id FROM transcript_segments WHERE speaker LIKE ?3)",
+                 SELECT meeting_id FROM transcript_segments WHERE speaker LIKE ?3
+                 UNION
+                 SELECT meeting_id FROM speaker_links WHERE same_as LIKE ?3)",
         )?;
         let total: i64 = self
             .conn

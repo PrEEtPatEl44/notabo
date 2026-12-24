@@ -1,7 +1,8 @@
 //! Who's talking, as Google Meet shows it: puts names on the other people's
 //! lines. The call's page is read through Accessibility (`notabo-ax`) a few
 //! times a second. When Meet doesn't show who it is (its tab isn't in front,
-//! or its page changed), a line keeps the voice number it came with.
+//! or its page changed), a line keeps the voice number it came with, which
+//! gets the name too once it's clear whose voice that is.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
@@ -22,8 +23,8 @@ const TAIL_MS: i64 = 300;
 const STALE_MS: u64 = 1_000;
 /// Changes kept; lines arrive seconds after they're said, so this is plenty.
 const HISTORY: usize = 2_000;
-/// A voice gets a name for the lines Meet shows nothing for once this much
-/// of it was heard with a name, nearly always the same one.
+/// A voice is known once this much of it was heard with a name, nearly always
+/// the same one. Then all its lines get that name.
 const KNOWN_VOICE_MS: u64 = 5_000;
 
 /// Times are in milliseconds of call audio sent to transcription, like the
@@ -75,17 +76,21 @@ impl Talking {
         }
     }
 
-    /// Who said a line, if that's clear. `voice` is its label from the
-    /// transcription provider.
+    /// Who Meet showed saying a line, if that's clear. `voice` is its label
+    /// from the transcription provider.
     pub fn who(&self, voice: Option<&str>, start_ms: u64, end_ms: u64) -> Option<String> {
         let mut seen = self.seen.lock().unwrap();
-        let shown = seen.shown(start_ms, end_ms);
-        let Some(voice) = voice else { return shown };
-        if let Some(name) = shown {
+        let name = seen.shown(start_ms, end_ms)?;
+        if let Some(voice) = voice {
             let heard = seen.voices.entry(voice.into()).or_default();
             *heard.entry(name.clone()).or_default() += end_ms.saturating_sub(start_ms);
-            return Some(name);
         }
+        Some(name)
+    }
+
+    /// Whose voice this is, from what was heard so far.
+    pub fn voice(&self, voice: &str) -> Option<String> {
+        let seen = self.seen.lock().unwrap();
         let heard = seen.voices.get(voice)?;
         let total: u64 = heard.values().sum();
         let (name, ms) = heard.iter().max_by_key(|(_, ms)| **ms)?;
@@ -148,7 +153,7 @@ const READ_EVERY: Duration = Duration::from_secs(2);
 const SEARCH_EVERY: Duration = Duration::from_secs(5);
 
 /// Watches the Meet call on its own thread for as long as `talking` is used
-/// (until the recording stops). Does nothing without Accessibility permission.
+/// (until the recording stops). Does nothing until Notabo may use the browser.
 #[cfg(target_os = "macos")]
 pub fn watch(talking: &Arc<Talking>, markers: Markers) {
     use notabo_ax::{
@@ -162,7 +167,7 @@ pub fn watch(talking: &Arc<Talking>, markers: Markers) {
         let mut tiles = Vec::new();
         let mut read: Option<Instant> = None;
         while let Some(t) = talking.upgrade() {
-            if browser.is_none() && notabo_ax::macos::trusted() {
+            if browser.is_none() {
                 browser = browsers_in_a_call().into_iter().find_map(|pid| {
                     let app = AxNode::app(pid, 1.5);
                     meet::in_front(&app).then(|| (WholePages::of(&app), app))
@@ -201,7 +206,7 @@ pub fn watch(talking: &Arc<Talking>, markers: Markers) {
         .spawn(work);
 }
 
-/// The browsers using the microphone. Others are left alone: reading a
+/// The browsers using the microphone that Notabo may use. Others are left alone: reading a
 /// browser's pages makes it do extra work.
 #[cfg(target_os = "macos")]
 fn browsers_in_a_call() -> Vec<i32> {
@@ -209,7 +214,15 @@ fn browsers_in_a_call() -> Vec<i32> {
     notabo_detect::sources(&users, std::process::id() as i32)
         .into_iter()
         .filter_map(|s| match s {
-            notabo_detect::Source::Browser(b) => crate::consent::browser_pid(b),
+            // macOS is only asked about a browser with a Meet call in it.
+            notabo_detect::Source::Browser(b)
+                if notabo_ax::macos::trusted_for(s.bundle_id())
+                    || (notabo_detect::meet::has_meet_call(b) == Some(true)
+                        && crate::consent::may_use(s)) =>
+            {
+                crate::consent::browser_pid(b)
+            }
+            notabo_detect::Source::Browser(_) => None,
             notabo_detect::Source::Zoom => None,
         })
         .collect()
@@ -252,17 +265,17 @@ mod tests {
     }
 
     #[test]
-    fn a_known_voice_keeps_its_name_when_meet_is_hidden() {
+    fn a_voice_is_known_once_enough_was_heard_with_one_name() {
         let t = call(&[(&["Ada"], 8_000), (&["Dana"], 2_000), (&[], 10_000)]);
-        let hidden = |voice| t.who(Some(voice), 15_000, 17_000);
         t.who(Some("speaker_0"), 0, 3_000);
-        assert_eq!(hidden("speaker_0"), None, "too little to be sure");
+        assert_eq!(t.voice("speaker_0"), None, "too little to be sure");
         t.who(Some("speaker_0"), 3_000, 7_000);
-        assert_eq!(hidden("speaker_0").as_deref(), Some("Ada"));
-        assert_eq!(hidden("speaker_1"), None, "a voice Meet never named");
+        assert_eq!(t.voice("speaker_0").as_deref(), Some("Ada"));
+        assert_eq!(t.voice("speaker_1"), None, "a voice Meet never named");
+        assert_eq!(t.who(Some("speaker_0"), 15_000, 17_000), None, "not shown");
         // Two people the provider took for one voice: no more guessing.
         t.who(Some("speaker_0"), 8_000, 10_000);
-        assert_eq!(hidden("speaker_0"), None);
+        assert_eq!(t.voice("speaker_0"), None);
     }
 
     #[test]

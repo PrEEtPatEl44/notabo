@@ -28,6 +28,7 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         detect::take_notes_for_detected,
         detect::keep_recording,
         consent::consent_status,
+        consent::allow_call_apps,
         calendar::calendar_view,
         calendar::connect_calendar,
         calendar::disconnect_calendar,

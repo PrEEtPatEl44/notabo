@@ -1,5 +1,7 @@
 //! The real Accessibility tree, through `cidre`.
 
+use std::ffi::{c_char, c_void};
+
 use cidre::{arc, ax, cf};
 
 use crate::Node;
@@ -86,8 +88,65 @@ impl Drop for WholePages {
     }
 }
 
-/// Notabo has been allowed to use Accessibility (System Settings ›
-/// Privacy & Security › Accessibility). Never shows the system prompt.
+/// Notabo may read and use the app with this bundle ID. Since macOS 27.3 the
+/// user allows that app by app (System Settings › Privacy & Security › System
+/// & App Protection Override); before, for all apps at once (Accessibility).
+/// Never shows the system prompt. Can change at any time.
+pub fn trusted_for(bundle_id: &str) -> bool {
+    check(&[bundle_id], false)
+}
+
+/// Has macOS ask the user to allow the apps in `bundle_ids` that aren't yet.
+pub fn ask_for(bundle_ids: &[&str]) {
+    check(bundle_ids, true);
+}
+
+/// Access is given app by app on this Mac.
+pub fn per_app() -> bool {
+    target_option().is_some()
+}
+
+fn check(bundle_ids: &[&str], prompt: bool) -> bool {
+    let ids: Vec<_> = bundle_ids
+        .iter()
+        .map(|id| cf::String::from_str(id))
+        .collect();
+    let ids: Vec<&cf::Type> = ids.iter().map(|id| id.as_type_ref()).collect();
+    let prompt: &cf::Type = if prompt {
+        cf::Boolean::value_true()
+    } else {
+        cf::Boolean::value_false()
+    };
+    let prompt_key = ax::trusted_check_option_prompt();
+    let options = match (target_option(), cf::Array::from_slice(&ids)) {
+        (Some(target), Some(ids)) => {
+            cf::DictionaryOf::with_keys_values(&[prompt_key, target], &[prompt, ids.as_type_ref()])
+        }
+        _ => cf::DictionaryOf::with_keys_values(&[prompt_key], &[prompt]),
+    };
+    ax::is_process_trusted_with_opts(Some(&options))
+}
+
+/// `kAXTrustedCheckOptionTargetBundleIdentifier`, looked up while running:
+/// macOS has it since 27.3, and linking to it would stop Notabo from starting
+/// on anything older.
+fn target_option() -> Option<&'static cf::String> {
+    unsafe extern "C" {
+        fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+    const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
+    // SAFETY: the symbol, if there, is a constant `CFStringRef` that lives as
+    // long as the process.
+    unsafe {
+        let at = dlsym(
+            RTLD_DEFAULT,
+            c"kAXTrustedCheckOptionTargetBundleIdentifier".as_ptr(),
+        );
+        at.cast::<Option<&'static cf::String>>().as_ref().copied()?
+    }
+}
+
+/// Notabo may use at least one app. For a certain app, see [`trusted_for`].
 pub fn trusted() -> bool {
     ax::is_process_trusted()
 }

@@ -10,7 +10,7 @@ use notabo_core::{
 use notabo_store::{Store, StoreError};
 use uuid::Uuid;
 
-const LATEST: usize = 6;
+const LATEST: usize = 8;
 
 fn segment(id: MeetingId, channel: Channel, at: u64, text: &str) -> TranscriptSegment {
     TranscriptSegment {
@@ -697,6 +697,62 @@ fn one_voice_keeps_its_name_after_resume() {
 }
 
 #[test]
+fn a_voice_the_meeting_app_named_late_has_that_name_on_every_line() {
+    let store = Store::open_in_memory().unwrap();
+    let m = store.create_meeting("Team").unwrap();
+    let ada = notabo_core::name_label("Ada");
+    for (label, at) in [
+        ("speaker_0", 0),
+        ("speaker_1", 1_000),
+        (ada.as_str(), 2_000),
+    ] {
+        store.append_segment(&said(m.id, label, at)).unwrap();
+    }
+    assert_eq!(names(&store, m.id), ["Speaker 1", "Speaker 2", "Ada"]);
+
+    store.link_speaker(m.id, "speaker_0", Some("Ada")).unwrap();
+    // The other voice keeps its number.
+    assert_eq!(names(&store, m.id), ["Ada", "Speaker 2", "Ada"]);
+    assert_eq!(store.who_spoke().unwrap()[&m.id], ["Ada"], "one person");
+    assert!(!store.speakers(m.id).unwrap()[0].named, "it's a guess");
+
+    // It was two people after all.
+    store.link_speaker(m.id, "speaker_0", None).unwrap();
+    assert_eq!(names(&store, m.id), ["Speaker 1", "Speaker 2", "Ada"]);
+}
+
+#[test]
+fn a_name_from_the_user_covers_linked_voices_but_is_never_replaced() {
+    let store = Store::open_in_memory().unwrap();
+    let m = store.create_meeting("Team").unwrap();
+    let ada = notabo_core::name_label("Ada");
+    for (label, at) in [("speaker_0", 0), ("speaker_1", 1_000)] {
+        store.append_segment(&said(m.id, label, at)).unwrap();
+    }
+    let sam = store.person_named("Sam").unwrap();
+    store.name_speaker(m.id, "speaker_1", Some(sam.id)).unwrap();
+    store.link_speaker(m.id, "speaker_0", Some("Ada")).unwrap();
+    store.link_speaker(m.id, "speaker_1", Some("Ada")).unwrap();
+    assert_eq!(names(&store, m.id), ["Ada", "Sam"]);
+
+    // Correcting Ada also covers her lines that come later with her name,
+    // and leaves Sam alone.
+    let countess = store.person_named("The Countess").unwrap();
+    store
+        .name_speaker(m.id, "speaker_0", Some(countess.id))
+        .unwrap();
+    store.append_segment(&said(m.id, &ada, 2_000)).unwrap();
+    assert_eq!(names(&store, m.id), ["The Countess", "Sam", "The Countess"]);
+    assert_eq!(store.who_spoke().unwrap()[&m.id], ["The Countess", "Sam"]);
+    store.name_speaker(m.id, &ada, None).unwrap();
+    assert_eq!(
+        names(&store, m.id),
+        ["Ada", "Sam", "Ada"],
+        "undone for both"
+    );
+}
+
+#[test]
 fn names_from_the_meeting_app_are_used_until_the_user_says_otherwise() {
     let store = Store::open_in_memory().unwrap();
     let m = store.create_meeting("Team").unwrap();
@@ -797,4 +853,26 @@ fn finds_the_meetings_a_question_is_about() {
     );
     store.trash(acme).unwrap();
     assert!(find(&["renewal"]).is_empty());
+}
+
+#[test]
+fn how_posting_the_consent_message_went_is_kept_until_the_note_is_deleted() {
+    let store = Store::open_in_memory().unwrap();
+    let id = store.create_meeting("Call").unwrap().id;
+    assert_eq!(store.consent_post(id).unwrap(), None);
+    let why = "The tab isn't in front.";
+    store
+        .save_consent_post(id, "Google Meet", false, Some(why))
+        .unwrap();
+    assert_eq!(
+        store.consent_post(id).unwrap(),
+        Some((false, Some(why.into())))
+    );
+    store
+        .save_consent_post(id, "Google Meet", true, None)
+        .unwrap();
+    assert_eq!(store.consent_post(id).unwrap(), Some((true, None)));
+    store.trash(id).unwrap();
+    store.empty_trash().unwrap();
+    assert_eq!(store.consent_post(id).unwrap(), None);
 }

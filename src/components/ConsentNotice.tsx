@@ -38,10 +38,17 @@ export function ConsentNotice({ meetingId }: { meetingId: string }) {
   return (
     <div className="alert alert--row" role="alert">
       <span>
-        Couldn’t post the transcription message in {post.app} chat. {post.reason}
-        {post.needs_permission &&
-          " Allow Notabo in System Settings › Privacy & Security › Accessibility."}
+        {post.waiting
+          ? `The transcription message isn’t in ${post.app} chat yet.`
+          : `Couldn’t post the transcription message in ${post.app} chat.`}{" "}
+        {post.reason}
+        {post.waiting && " Notabo posts it as soon as it can."}
       </span>
+      {post.needs_permission && (
+        <button className="btn" onClick={() => void consent.allow()}>
+          Allow
+        </button>
+      )}
       <button
         className="btn"
         onClick={() =>

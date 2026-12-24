@@ -60,15 +60,16 @@ Run the app from the branch (`pnpm tauri dev`; quit any other Notabo first). Use
 - [ ] Stop writes the notes; Resume adds to the same note.
 - [ ] Not signed in to the server: New note stays open, says why it couldn't start, and can still be typed in.
 
-**Consent message** (Notabo needs System Settings › Privacy & Security › Accessibility)
+**Consent message** (macOS asks to let Notabo use the call's app. From macOS 27.3 that's in System Settings › Privacy & Security › System & App Protection Override, app by app; before, under Accessibility. Started from a terminal, Notabo has the terminal's access: `cargo run -p notabo-ax --example access -- com.brave.Browser us.zoom.xos` shows it)
 - [ ] Alone in a Zoom meeting: `cargo run -p notabo-ax --example zoom_post -- "test"` prints PASS. It refuses to send unless you're the only participant.
 - [ ] Settings › Consent message is off on a fresh install; turn it on for the next checks.
 - [ ] Take notes in a Zoom call: the chat gets the Settings message once, the panel goes back to how it was, and the note says "Posted in Zoom chat".
 - [ ] Alone in a Google Meet call with the People panel open: `cargo run -p notabo-ax --example meet_post -- "Brave Browser" "test"` prints PASS (use your browser's app name). It refuses to send unless Meet says there's 1 person. Add `open` to check that an open chat stays open.
 - [ ] Take notes on Meet's "Ready to join?" page, then join: the message is posted once you're in, and the note says "Posted in Google Meet chat".
-- [ ] Take notes in a Meet call with another tab in front of it for over a minute: the note says why it couldn't post, with Copy message.
+- [ ] Take notes in a Meet call with another tab in front of it: after about 20 seconds the note says what it's waiting for. Go back to the Meet tab: the message is posted once, and the note says so.
 - [ ] A browser call that isn't Meet: no message and no notice.
-- [ ] Without the Accessibility permission, the note says what to allow and Copy message works.
+- [ ] Without that permission, macOS asks once, the note says what to allow, and Copy message works. Allow it during the call: the message is posted.
+- [ ] How it went is saved with the note: `select posted, reason from consent_posts`.
 
 **Recipes**
 - [ ] In a note's chat, `/action-items` answers with a checklist and citations.

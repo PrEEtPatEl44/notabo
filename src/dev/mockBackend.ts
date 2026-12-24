@@ -415,15 +415,16 @@ export function install() {
       case "start_recording": {
         if (live) throw "Another note is recording. Stop it first.";
         startScript(a.id);
-        // Tests set window.__mockConsent to "posted", "failed" or "permission".
+        // Tests set window.__mockConsent to "posted", "failed", "waiting" or "permission".
         const kind = (window as any).__mockConsent as string | undefined;
         if (kind) {
           const post = {
             meeting_id: a.id, app: "Zoom", message: settings.consent.message,
             posted: kind === "posted",
+            waiting: kind === "waiting" || kind === "permission",
             reason: kind === "posted" ? null : kind === "permission"
-              ? "Notabo needs Accessibility permission to post in the chat."
-              : "Zoom's chat box didn't appear.",
+              ? "Notabo isn't allowed to use Zoom. Allow it in System Settings › Privacy & Security › System & App Protection Override; Zoom is the only app it needs for this."
+              : kind === "waiting" ? "The Google Meet tab isn't in front in its window." : "Zoom's chat box didn't appear.",
             needs_permission: kind === "permission",
           };
           setTimeout(() => {
@@ -438,6 +439,9 @@ export function install() {
       case "reveal_recording":
         if (!savedAudio[a.id]?.length) throw "This note has no saved audio";
         ((window as any).__revealed ??= []).push(a.id);
+        return null;
+      case "allow_call_apps":
+        (window as any).__askedToAllow = true;
         return null;
       case "consent_status":
         return consentPosts[a.id] ?? null;

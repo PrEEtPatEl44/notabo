@@ -35,14 +35,18 @@ export interface ConsentPost {
   app: string;
   message: string;
   posted: boolean;
-  /** Why it wasn't posted. */
+  /** Not posted yet, but it will be once `reason` is out of the way. */
+  waiting: boolean;
+  /** Why it isn't posted. */
   reason: string | null;
-  /** Notabo isn't allowed to use Accessibility yet. */
+  /** Notabo isn't allowed to use the call's app yet. */
   needs_permission: boolean;
 }
 
 export const consent = {
   status: (id: string) => invoke<ConsentPost | null>("consent_status", { id }),
+  /** Has macOS ask about letting Notabo use the call's app. */
+  allow: () => invoke<void>("allow_call_apps"),
 };
 
 export function onConsent(handler: (post: ConsentPost) => void): Promise<UnlistenFn> {
