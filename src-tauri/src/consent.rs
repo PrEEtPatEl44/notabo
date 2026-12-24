@@ -241,7 +241,7 @@ fn post_blocking(
 const AX_TIMEOUT_SECS: f32 = 1.5;
 
 #[cfg(target_os = "macos")]
-fn post_in_zoom(pid: Option<i32>, message: &str) -> Result<(), Failure> {
+pub(crate) fn post_in_zoom(pid: Option<i32>, message: &str) -> Result<(), Failure> {
     let main = main_pid("zoom.us");
     let pid = pid.or(main).ok_or(Failure {
         stage: Stage::FindMeeting,
@@ -265,7 +265,7 @@ fn post_in_zoom(pid: Option<i32>, message: &str) -> Result<(), Failure> {
 
 /// `Ok(false)` if the note stopped before the message could be posted.
 #[cfg(target_os = "macos")]
-fn post_in_meet(
+pub(crate) fn post_in_meet(
     browser: Browser,
     message: &str,
     recording: impl Fn() -> bool,
@@ -317,6 +317,11 @@ fn process_name(browser: Browser) -> &'static str {
 /// An app's main process (its helpers have longer names).
 #[cfg(target_os = "macos")]
 fn main_pid(name: &str) -> Option<i32> {
+    // Never the user's own browser or Zoom, open at the same time.
+    #[cfg(test)]
+    if let Some(pid) = crate::pretend::app() {
+        return Some(pid);
+    }
     let out = std::process::Command::new("/usr/bin/pgrep")
         .args(["-x", name])
         .output()

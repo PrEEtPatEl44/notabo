@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<!--
+  A pretend Google Meet call for tests: the parts of Meet's page Notabo reads,
+  and nothing else. Labels and class names are copied by hand from real calls,
+  on purpose: if they came from Notabo's code, the test would only check itself.
+-->
+<meta charset="utf-8">
+<title>Meet - pretend call (test)</title>
+<style>
+  body { font: 16px sans-serif; background: #fff; color: #222; }
+  .tiles > div { display: inline-block; width: 150px; padding: 24px 8px; margin: 4px; border: 2px solid #bbb; }
+  .kssMZb { border-color: #2a7 !important; }
+</style>
+<p>Pretend call for testing Notabo. Not Google Meet.</p>
+<main></main>
+<script type="module">
+  const call = await (await fetch("/pretend/call.json")).json();
+  const main = document.querySelector("main");
+  const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
+  const el = (tag, props = {}, ...kids) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) e.setAttribute(k, v);
+    e.append(...kids);
+    return e;
+  };
+  /** Tells the launcher, which writes it down with the time. */
+  const log = (event, who) => window.pretendLog({ at: Date.now(), event, who });
+
+  // The user's own side: a real microphone in use, sent nowhere.
+  const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+  // Each person's voice goes through a real WebRTC connection, as in a call.
+  const audio = new AudioContext();
+  async function connect(person) {
+    const out = audio.createMediaStreamDestination();
+    const [a, b] = [new RTCPeerConnection(), new RTCPeerConnection()];
+    a.onicecandidate = (e) => e.candidate && b.addIceCandidate(e.candidate);
+    b.onicecandidate = (e) => e.candidate && a.addIceCandidate(e.candidate);
+    b.ontrack = (e) => {
+      const player = new Audio();
+      player.srcObject = e.streams[0];
+      player.play();
+    };
+    a.addTrack(out.stream.getAudioTracks()[0], out.stream);
+    await a.setLocalDescription();
+    await b.setRemoteDescription(a.localDescription);
+    await b.setLocalDescription();
+    await a.setRemoteDescription(b.localDescription);
+    return { ...person, out, talking: 0 };
+  }
+
+  log("lobby");
+  main.replaceChildren(el("h1", {}, "Ready to join?"), el("button", {}, "Join now"));
+  const people = new Map();
+  for (const p of call.people) people.set(p.name, await connect(p));
+  const lines = await Promise.all(call.lines.map(async (line, i) => {
+    const wav = await (await fetch(`/pretend/line-${i}.wav`)).arrayBuffer();
+    return { ...line, sound: await audio.decodeAudioData(wav) };
+  }));
+  await sleep(call.lobby);
+
+  // The call.
+  const tiles = el("div", { class: "tiles" });
+  // Meet marks the user's own tile inside it.
+  tiles.append(el("div", { class: "dkjMxf" }, el("div", { class: "aGWPv" }, el("span", {}, call.me))));
+  for (const p of people.values()) {
+    p.tile = el("div", { class: "dkjMxf" }, el("div", {}, el("span", {}, p.name)));
+    tiles.append(p.tile);
+  }
+  const chat = el("div");
+  const toggle = el("button", { "aria-label": "Chat with everyone" }, "Chat");
+  toggle.onclick = () => {
+    if (chat.childElementCount) return chat.replaceChildren();
+    const sent = el("div");
+    const box = el("textarea", { "aria-label": "Send a message" });
+    const send = el("button", { "aria-label": "Send a message", disabled: "" }, "Send");
+    box.oninput = () => (send.disabled = !box.value.trim());
+    send.onclick = () => {
+      sent.append(el("div", {}, box.value));
+      log("chat", box.value);
+      box.value = "";
+      send.disabled = true;
+    };
+    chat.replaceChildren(
+      el("div", { role: "group", "aria-label": "Side panel" }, el("h2", {}, "In-call messages"), sent, box, send),
+    );
+  };
+  main.replaceChildren(tiles, toggle, el("button", { "aria-label": "Leave call" }, "Leave"), chat);
+  log("joined");
+
+  const say = async (line) => {
+    await sleep(line.at);
+    const p = people.get(line.who);
+    const s = audio.createBufferSource();
+    s.buffer = line.sound;
+    s.connect(p.out);
+    s.start();
+    p.talking++;
+    p.tile.classList.add("kssMZb");
+    log("talks", p.name);
+    await new Promise((r) => (s.onended = r));
+    if (--p.talking === 0) p.tile.classList.remove("kssMZb");
+    log("stops", p.name);
+  };
+  lines.forEach(say);
+  for (const p of people.values()) {
+    if (p.leaves) sleep(p.leaves).then(() => { p.tile.remove(); log("leaves", p.name); });
+  }
+  await sleep(call.length);
+
+  // Everyone hangs up.
+  mic.getTracks().forEach((t) => t.stop());
+  await audio.close();
+  main.replaceChildren(el("h1", {}, "You left the meeting"));
+  log("ended");
+</script>
+</html>

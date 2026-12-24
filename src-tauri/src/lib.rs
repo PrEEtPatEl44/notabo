@@ -10,6 +10,8 @@ mod library;
 mod moved;
 mod overlay;
 mod panel;
+#[cfg(all(test, target_os = "macos"))]
+mod pretend;
 mod recording;
 mod recordings;
 mod reminder;
