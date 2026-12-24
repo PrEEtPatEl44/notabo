@@ -1,0 +1,18 @@
+{
+  "me": "Sam Test",
+  "lobby": 4,
+  "length": 32,
+  "people": [
+    {"name": "Ada Example", "voice": "Samantha"},
+    {"name": "Dana Example", "voice": "Daniel"},
+    {"name": "Priya Example", "voice": "Moira", "leaves": 25}
+  ],
+  "lines": [
+    {"who": "Ada Example", "at": 1, "text": "Good morning everyone. Let's start with the garden budget for the spring."},
+    {"who": "Dana Example", "at": 6, "text": "We have four thousand dollars left. I would like to spend half of it on the new greenhouse."},
+    {"who": "Priya Example", "at": 12.5, "text": "The greenhouse can wait until June. The water pump is broken and we need it now."},
+    {"who": "Ada Example", "at": 18.5, "text": "I agree with Priya. Could you get two quotes for the pump before Friday, and share them with all of us?"},
+    {"who": "Dana Example", "at": 21.5, "text": "Sorry to jump in, I already have one."},
+    {"who": "Dana Example", "at": 26, "text": "Then I will send both quotes on Thursday. Thank you, goodbye."}
+  ]
+}

@@ -97,6 +97,12 @@ Not run: Keep recording, Zoom setting off, auto-stop switch off, lid close.
 Found and fixed: a Keychain prompt froze the whole app, including the popups, because Keychain reads ran on the main thread.
 Known gaps: the popups' buttons aren't reachable through accessibility, so a person has to click Take notes; checklist answers in chat show `- [ ]` as plain text.
 
+**Pretend calls** (PRE-90)
+`scripts/pretend-call.sh meet` and `scripts/pretend-call.sh zoom` each open a pretend call for half a minute: three made-up people talk, interrupt each other and leave. No accounts, and nothing reaches Google or Zoom. Notabo's own code sits in on it, and each check prints PASS or FAIL: noticing the call, the consent message, hearing everyone, their names (Meet only; Notabo doesn't read them in Zoom), the call's end and auto-stop.
+- It plays sound, opens a window and uses the microphone, so not during a call.
+- With another Chrome open, it skips asking Chrome whether the tab is a Meet call.
+- Not covered: clicking the pop-ups, transcription, AI notes, and Google or Zoom changing their apps. The labels in `pretend/` are copied by hand from real calls; update them when the real ones change.
+
 **Shortcuts for trying things without a call (dev builds only)**
 - `NOTABO_FAKE_CALL=zoom`: pretends Zoom is on a call for the first minute.
 - `NOTABO_SILENCE_SECS=30`: the silence stop after 30 s instead of 15 min.
