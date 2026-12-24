@@ -191,7 +191,13 @@ fn sits_in_on_a_pretend_call() {
             // As if the user clicked Take notes at once.
             offered = Some(now_ms());
             if kind == "meet" && !other_chrome {
-                label = crate::brain::label(source, notabo_detect::meet::has_meet_call);
+                // In the background, like the app: a browser can take its time.
+                label = Some(std::thread::spawn(move || {
+                    let asked = Instant::now();
+                    let label = crate::brain::label(source, notabo_detect::meet::has_meet_call);
+                    println!("     asking Chrome took {:?}", asked.elapsed());
+                    label
+                }));
             }
         }
         if out.ended.contains(&source) {
@@ -229,6 +235,7 @@ fn sits_in_on_a_pretend_call() {
         took.is_some_and(|s| s < 8.0),
         took,
     );
+    let label = label.and_then(|l| l.is_finished().then(|| l.join().unwrap()).flatten());
     if kind == "meet" {
         if other_chrome {
             println!("SKIP recognised by its Meet address (another Chrome is open)");

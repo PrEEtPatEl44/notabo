@@ -54,7 +54,8 @@ jobs:
       - name: Allow what a user would click Allow for
         run: |
           db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
-          for client in /bin/bash /usr/bin/osascript /opt/hca/hosted-compute-agent; do
+          for client in /bin/bash /usr/bin/osascript /opt/hca/hosted-compute-agent /opt/hca/start_hca.sh \
+            /usr/local/opt/runner/provisioner/provisioner /usr/local/opt/runner/runprovisioner.sh; do
             sqlite3 "$db" "INSERT OR REPLACE INTO access
               (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags)
               VALUES ('kTCCServiceAppleEvents', '$client', 1, 2, 3, 1, 0, 'com.google.Chrome', 0),
@@ -66,6 +67,11 @@ jobs:
           # If something is in the way on the screen, these show it.
           (for i in 1 2 3 4 5; do sleep 15; screencapture -x "$RUNNER_TEMP/call/screen-$i.png"; done) &
           scripts/pretend-call.sh ${{ matrix.kind }} "$RUNNER_TEMP/call"
+      - name: What macOS refused
+        if: failure()
+        run: |
+          log show --last 5m --style compact --predicate 'subsystem == "com.apple.TCC"' |
+            grep -E 'AttributionChain|AUTHREQ_RESULT|Prompting|AppleEvents' | tail -60
       # Made-up voices only.
       - uses: actions/upload-artifact@v4
         if: always()
