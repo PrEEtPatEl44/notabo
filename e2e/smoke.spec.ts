@@ -141,7 +141,11 @@ test("chats are saved: open, carry on with and delete earlier ones", async ({ pa
   const ask = page.getByRole("textbox", { name: "Ask about your meetings" });
   const french = "When does the French version ship?";
 
-  // The button opens the page; the arrow next to it only lists chats.
+  // The button opens the page; pointing at it turns its icon into an arrow that only lists chats.
+  const arrow = nav.getByRole("button", { name: "Recent chats" });
+  await expect(arrow).toHaveCSS("opacity", "0");
+  await nav.getByRole("button", { name: "Chat", exact: true }).hover();
+  await expect(arrow).toHaveCSS("opacity", "1");
   await nav.getByRole("button", { name: "Recent chats" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Meetings");
   await nav.getByRole("button", { name: french }).click();
@@ -190,8 +194,12 @@ test("my notes: what I typed last is kept when the note closes at once", async (
 test("sidebar hides and comes back, and stays as it was left", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main" });
-  await page.getByRole("button", { name: "Hide sidebar" }).click();
+  const hide = page.getByRole("button", { name: "Hide sidebar" });
+  const place = await hide.boundingBox();
+  await hide.click();
   await expect(nav).toHaveCount(0);
+  // The button is where it was.
+  expect(await page.getByRole("button", { name: "Show sidebar" }).boundingBox()).toEqual(place);
   await page.reload();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Meetings");
   await expect(nav).toHaveCount(0);

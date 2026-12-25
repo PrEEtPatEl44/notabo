@@ -81,20 +81,18 @@ export default function App() {
 
   return (
     <div className="shell" data-wide={wide || undefined}>
-      {wide ? (
-        <button className="iconbtn showside" aria-label="Show sidebar" title="Show sidebar (⌘\\)" onClick={() => setWide(false)}>
-          <SidebarIcon />
-        </button>
-      ) : (
       <Sidebar
+        hidden={wide}
         route={route}
         recording={meetings.recordingId !== null}
         chat={chat}
         onNavigate={setRoute}
         onSearch={() => setSearching(true)}
-        onHide={() => setWide(true)}
       />
-      )}
+      {/* One button for both, so it stays put while the sidebar slides. */}
+      <button className="iconbtn sidetoggle" aria-label={wide ? "Show sidebar" : "Hide sidebar"} title={`${wide ? "Show" : "Hide"} sidebar (⌘\\)`} onClick={() => setWide(!wide)}>
+        <SidebarIcon />
+      </button>
       <main className="main">
         {status?.db_error && (
           <div className="alert alert--top" role="alert">

@@ -1,26 +1,27 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { LibraryChat } from "../lib/libraryChat";
-import { ChatIcon, ChevronIcon, HomeIcon, Logo, RecipeIcon, SearchIcon, SettingsIcon, SidebarIcon } from "./icons";
+import { ChatIcon, ChevronIcon, HomeIcon, Logo, RecipeIcon, SearchIcon, SettingsIcon } from "./icons";
 
 export type Route = "home" | "chat" | "recipes" | "settings" | "note";
 
 const RECENT = 8;
 
 export function Sidebar({
+  hidden,
   route,
   recording,
   chat,
   onNavigate,
   onSearch,
-  onHide,
 }: {
+  /** Slid out of the window. */
+  hidden: boolean;
   route: Route;
   /** A note is being recorded; Home has it. */
   recording: boolean;
   chat: LibraryChat;
   onNavigate: (r: Route) => void;
   onSearch: () => void;
-  onHide: () => void;
 }) {
   const [chats, setChats] = useState(() => localStorage.getItem("chats") === "shown");
   useEffect(() => localStorage.setItem("chats", chats ? "shown" : "hidden"), [chats]);
@@ -35,14 +36,11 @@ export function Sidebar({
     </button>
   );
   return (
-    <aside className="sidebar" data-tauri-drag-region="deep">
+    <aside className="sidebar" inert={hidden} data-tauri-drag-region="deep">
       <div className="sidebar__top">
         <span className="spacer" />
         <button className="iconbtn" aria-label="Search notes" title="Search (⌘K)" onClick={onSearch}>
           <SearchIcon />
-        </button>
-        <button className="iconbtn" aria-label="Hide sidebar" title="Hide sidebar (⌘\\)" onClick={onHide}>
-          <SidebarIcon />
         </button>
       </div>
       <div className="brand">
