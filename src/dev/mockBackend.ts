@@ -110,7 +110,8 @@ function startScript(id: string) {
       setTimeout(() => {
         if (!live || live.paused) return;
         send({ type: "level", channel, level: 0.7 });
-        const speaker = channel === "system" ? "speaker_0" : null;
+        // On-device transcription doesn't tell voices apart.
+        const speaker = channel === "system" && !(window as any).__mockOneGuest ? "speaker_0" : null;
         if (is_final) (transcripts[id] ??= []).push({ channel, text, start_ms: at, speaker });
         send({ type: "transcript", meeting_id: id, channel, speaker, start_ms: at, end_ms: at + 300, text, is_final });
       }, at),
@@ -395,7 +396,8 @@ export function install() {
           const name = named[`${a.id}/${label}`];
           return {
             label, person_id: name ?? null, named: !!name,
-            name: name ?? (labels.length > 1 ? `Speaker ${i + 1}` : "Them"),
+            // Tests set `__mockOneGuest` to the only person invited.
+            name: name ?? (labels.length > 1 ? `Speaker ${i + 1}` : ((window as any).__mockOneGuest ?? "Them")),
           };
         });
       }

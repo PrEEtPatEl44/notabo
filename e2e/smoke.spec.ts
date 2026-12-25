@@ -989,3 +989,15 @@ test("speakers: name a voice from the guest list or by typing, for the whole mee
   await expect(names).toHaveText(["Dana", "Me", "Speaker 2", "Dana"]);
   expect(errors).toEqual([]);
 });
+
+test("speakers: the only guest is named during the call, also without voice numbers", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.addInitScript(() => ((window as any).__mockOneGuest = "Dana"));
+  await page.goto("/");
+  await newNote(page);
+  await tab(page, "Transcript");
+  const transcript = page.getByRole("region", { name: "Transcript" });
+  await expect(transcript.getByText("pricing is my main question.")).toBeVisible();
+  await expect(transcript.locator(".tline__who")).toHaveText(["Dana", "Me"]);
+  expect(errors).toEqual([]);
+});
