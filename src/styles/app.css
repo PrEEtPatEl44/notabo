@@ -85,7 +85,10 @@ input:focus-visible, textarea:focus-visible, [contenteditable]:focus-visible { o
 .crumb { height: 24px; padding: 0 6px; margin-left: -6px; border-radius: var(--r-sm); color: var(--fg-muted); font-weight: 500; }
 .crumb:hover { background: var(--bg-hover); color: var(--fg-strong); }
 .crumb__sep { width: 12px; height: 12px; color: var(--icon-faint); }
-.tabs { display: flex; align-items: center; gap: 6px; height: 44px; flex: none; padding: 0 12px; }
+/* In the note's column (.doc). */
+.tabs { display: grid; grid-template-columns: minmax(0, 680px) 200px; justify-content: center; gap: 48px; flex: none; padding: 8px 32px 0; }
+.tabs__in { display: flex; align-items: center; gap: 6px; height: 44px; }
+@media (max-width: 1080px) { .tabs { grid-template-columns: minmax(0, 680px); } }
 .tab { height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--r-pill); color: var(--fg-muted); font-size: var(--text-xs); font-weight: 500; transition: background var(--fast) var(--ease), color var(--fast) var(--ease); }
 .tab:hover { background: var(--bg-hover); color: var(--fg); }
 .tab[aria-pressed="true"] { background: var(--bg-selected); border-color: var(--border-strong); color: var(--fg-strong); }

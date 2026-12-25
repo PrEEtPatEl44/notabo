@@ -13,6 +13,7 @@ export function Panel({
   crumb?: ReactNode;
   title: ReactNode;
   actions?: ReactNode;
+  /** As wide as the page under it. */
   tabs?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
@@ -25,7 +26,11 @@ export function Panel({
         <span className="spacer" />
         {actions}
       </header>
-      {tabs && <div className="tabs">{tabs}</div>}
+      {tabs && (
+        <div className="tabs">
+          <div className="tabs__in">{tabs}</div>
+        </div>
+      )}
       <div className="scroll">{children}</div>
       {footer}
     </>

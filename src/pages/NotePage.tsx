@@ -366,19 +366,6 @@ export function NotePage({
       title={<span className="head__title">{title || "New note"}</span>}
       actions={
         <>
-          {state === "recording" ? (
-            <span className="livepill" role="group" aria-label="Transcribing">
-              <Bars levels={levels} paused={false} />
-              Recording
-              <button className="livepill__stop" onClick={() => run(recording.stop)} aria-label="Stop" title="Stop">
-                <StopIcon />
-              </button>
-            </span>
-          ) : (
-            <button className="btn" onClick={() => (state === "paused" ? run(() => recording.pause(false)) : start())}>
-              {live || lines.length ? "Resume" : "Start"}
-            </button>
-          )}
           <MoreMenu onDiscard={() => setConfirmTrash(true)} />
           {confirmTrash && (
             <ConfirmTrash
@@ -400,6 +387,19 @@ export function NotePage({
           {tab("transcript", "Transcript")}
           <span className="spacer" />
           {view === "transcript" && lines.length > 0 && <CopyButton lines={lines} speakers={speakers} />}
+          {state === "recording" ? (
+            <span className="livepill" role="group" aria-label="Transcribing">
+              <Bars levels={levels} paused={false} />
+              Recording
+              <button className="livepill__stop" onClick={() => run(recording.stop)} aria-label="Stop" title="Stop">
+                <StopIcon />
+              </button>
+            </span>
+          ) : (
+            <button className="btn" onClick={() => (state === "paused" ? run(() => recording.pause(false)) : start())}>
+              {live || lines.length ? "Resume" : "Start"}
+            </button>
+          )}
         </>
       }
       footer={

@@ -181,6 +181,21 @@ test("chats are saved: open, carry on with and delete earlier ones", async ({ pa
   expect(errors).toEqual([]);
 });
 
+test("note: its buttons keep to the note's margins", async ({ page }) => {
+  await page.goto("/?demo");
+  await main(page).getByRole("button", { name: /^Roadmap planning/ }).click();
+  const edges = (css: string) => page.locator(css).evaluate((el) => [el.getBoundingClientRect().left, el.getBoundingClientRect().right].map(Math.round));
+  for (const width of [1700, 1200, 1000]) {
+    await page.setViewportSize({ width, height: 800 });
+    const [left, right] = await edges(".note__title");
+    expect((await edges(".tab:first-child"))[0]).toBe(left);
+    const resume = (await page.getByRole("button", { name: "Resume" }).boundingBox())!;
+    expect(Math.round(resume.x + resume.width)).toBe(right);
+  }
+  // The title bar has only the way back and the menu.
+  await expect(page.locator(".head button")).toHaveCount(2);
+});
+
 test("my notes: what I typed last is kept when the note closes at once", async ({ page }) => {
   await page.goto("/");
   await newNote(page);
