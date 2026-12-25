@@ -335,9 +335,14 @@ impl Store {
                 continue;
             };
             let people = all.entry(parse_uuid(&id)?).or_default();
+            // Each voice stands for one guest at most: with two Sams invited
+            // and one heard, the other is still listed.
+            let mut heard = people.clone();
             for a in &event.attendees {
                 let name = a.display_name();
-                if a.reply != Some(Reply::Declined) && !people.contains(&name) {
+                if let Some(i) = heard.iter().position(|h| may_be_same(h, &name)) {
+                    heard.remove(i);
+                } else if a.reply != Some(Reply::Declined) && !people.contains(&name) {
                     people.push(name);
                 }
             }
@@ -1041,7 +1046,9 @@ impl Store {
     pub fn library_chats(&self) -> Result<Vec<LibraryChat>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, title, updated_at FROM library_chats
-             ORDER BY updated_at DESC, id DESC LIMIT 100",
+             ORDER BY updated_at DESC,
+                      (SELECT MAX(e.id) FROM library_exchanges e WHERE e.chat_id = library_chats.id) DESC
+             LIMIT 100",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok((
@@ -1611,6 +1618,14 @@ fn parse_channel(s: &str) -> Result<Channel> {
 }
 
 /// A unit enum's serde name, e.g. `MeetingPlatform::GoogleMeet` → `google_meet`.
+/// "Sam" and "Sam Lee": one name is the start of the other, in whole words.
+fn may_be_same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.to_lowercase(), b.to_lowercase());
+    a.split_whitespace()
+        .zip(b.split_whitespace())
+        .all(|(x, y)| x == y)
+}
+
 fn enum_str<T: Serialize>(v: T) -> String {
     match serde_json::to_value(v) {
         Ok(serde_json::Value::String(s)) => s,

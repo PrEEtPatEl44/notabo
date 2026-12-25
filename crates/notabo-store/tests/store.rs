@@ -1110,3 +1110,22 @@ fn lists_say_where_a_meeting_was_and_who_was_in_it() {
     assert_eq!(store.who_was_in().unwrap()[&note.id], ["Ada", "Sam Lee"]);
     assert!(store.who_spoke().unwrap().is_empty());
 }
+
+#[test]
+fn a_guest_heard_by_first_name_is_listed_once() {
+    let store = Store::open_in_memory().unwrap();
+    let note = store.create_meeting("Garden").unwrap();
+    let sam = notabo_core::name_label("Sam");
+    store.append_segment(&said(note.id, &sam, 0)).unwrap();
+    let guest = |name: &str| serde_json::json!({ "name": name, "email": format!("{}@example.com", name.replace(' ', ".")), "reply": "accepted" });
+    let event: notabo_core::event::Event = serde_json::from_value(serde_json::json!({
+        "id": "e1", "title": "Garden", "start": Utc::now(), "end": Utc::now(),
+        "attendees": [guest("Sam Lee"), guest("Sam Roy"), guest("Samira Oz")],
+    }))
+    .unwrap();
+    store.link_event(note.id, &event, false).unwrap();
+    assert_eq!(
+        store.who_was_in().unwrap()[&note.id],
+        ["Sam", "Sam Roy", "Samira Oz"]
+    );
+}
