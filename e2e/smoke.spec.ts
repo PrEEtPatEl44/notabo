@@ -31,7 +31,7 @@ async function templateMenu(page: Page, item: string, role: "menuitem" | "menuit
 test("home shows empty states and asks to connect a server", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Meetings", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Coming up", level: 1 })).toBeVisible();
   await expect(page.getByRole("button", { name: "Connect calendar" })).toBeVisible();
   await expect(page.getByText("No notes yet")).toBeVisible();
   await expect(page.getByText("Connect your Notabo server")).toBeVisible();
@@ -42,7 +42,7 @@ test("sidebar navigates between pages", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main" });
-  for (const [name, title] of [["Recipes", "Recipes"], ["Settings", "Settings"], ["Home", "Meetings"]]) {
+  for (const [name, title] of [["Recipes", "Recipes"], ["Settings", "Settings"], ["Home", "Coming up"]]) {
     await nav.getByRole("button", { name }).click();
     await expect(nav.getByRole("button", { name })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
@@ -147,7 +147,7 @@ test("chats are saved: open, carry on with and delete earlier ones", async ({ pa
   await nav.getByRole("button", { name: "Chat", exact: true }).hover();
   await expect(arrow).toHaveCSS("opacity", "1");
   await nav.getByRole("button", { name: "Recent chats" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Meetings");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Coming up");
   await nav.getByRole("button", { name: french }).click();
   await expect(talk).toContainText("first week of February");
   await expect(nav.getByRole("button", { name: french })).toHaveAttribute("aria-current", "page");
@@ -201,7 +201,7 @@ test("sidebar hides and comes back, and stays as it was left", async ({ page }) 
   // The button is where it was.
   expect(await page.getByRole("button", { name: "Show sidebar" }).boundingBox()).toEqual(place);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Meetings");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Coming up");
   await expect(nav).toHaveCount(0);
   // The page is the whole window: no second edge inside the window's own.
   expect(await page.getByRole("main").boundingBox()).toEqual({ x: 0, y: 0, width: 1200, height: 800 });
@@ -266,7 +266,7 @@ test("home: notes by day, search with highlights, trash and restore", async ({ p
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("home");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Meetings");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Coming up");
 
   const today = page.getByRole("region", { name: TODAY });
   await expect(today.getByRole("button", { name: /^Acme renewal/ })).toBeVisible();
@@ -992,9 +992,9 @@ test("calendar: connect in Settings, start the next meeting's note from Home", a
   // Reads the calendar at once, not at the next sync.
   await page.evaluate(() => ((window as any).__mockNewEvents = ["Just added"]));
   await expect(next.getByText("Just added")).toHaveCount(0);
-  await next.getByRole("button", { name: "Refresh calendar" }).click();
+  await page.getByRole("button", { name: "Refresh calendar" }).click();
   await expect(next.getByRole("region", { name: "Tomorrow" })).toContainText("Just added");
-  await expect(next.getByRole("status")).toHaveText("Up to date");
+  await expect(page.getByRole("status")).toHaveText("Up to date");
 
   // Time set aside for myself: a note, but nothing to transcribe.
   await next.getByRole("button", { name: /Write the proposal/ }).click();

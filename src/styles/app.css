@@ -144,10 +144,8 @@ kbd { padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 4px
 .day__label { padding: 7px 8px 7px 0; color: var(--fg-muted); font-weight: 500; }
 .days .day__label { padding-left: 8px; color: var(--fg-strong); }
 .day__label span { display: block; color: var(--fg-muted); font-weight: 450; }
-.coming { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
-.coming h2 { flex: 1; color: var(--fg-strong); font: 600 var(--text-lg)/24px var(--font-display); }
-.coming span { color: var(--fg-muted); font-size: var(--text-xs); }
-.coming .iconbtn[aria-busy="true"] svg { animation: spin 0.9s linear infinite; }
+.hometop [role="status"] { color: var(--fg-muted); font-size: var(--text-xs); }
+.hometop .iconbtn[aria-busy="true"] svg { animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .past { padding: 28px 0 8px; color: var(--fg-strong); font-size: var(--text-lg); line-height: 24px; font-weight: 600; }
 .past ~ .day { padding: 6px 0; border-top: 1px solid var(--border); }

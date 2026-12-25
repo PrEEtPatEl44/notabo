@@ -3,15 +3,8 @@ import { calendar, isOn, onCalendar, type CalendarEvent, type CalendarView } fro
 import { CalendarIcon, RedoIcon } from "./icons";
 import { PlatformIcon } from "./PlatformIcon";
 
-/** What's left of today, then tomorrow. One click opens an event's note. */
-export function ComingUp({
-  onOpenNote,
-  onOpenSettings,
-}: {
-  /** `start`: the meeting is on, so transcribe it. */
-  onOpenNote: (id: string, start: boolean) => void;
-  onOpenSettings: () => void;
-}) {
+/** The calendar, kept current while Home is open. */
+export function useComingUp() {
   const [view, setView] = useState<CalendarView | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,6 +40,33 @@ export function ComingUp({
     }
   };
 
+  return { view, error, setError, refresh, readNow };
+}
+
+/** Reads the calendar at once; nothing to show without one. */
+export function RefreshCalendar({ coming: { view, refresh, readNow } }: { coming: ReturnType<typeof useComingUp> }) {
+  if (!view?.account) return null;
+  return (
+    <>
+      <span role="status">{refresh === "done" && "Up to date"}</span>
+      <button className="iconbtn" aria-label="Refresh calendar" title="Refresh calendar" aria-busy={refresh === "busy"} disabled={refresh === "busy"} onClick={() => void readNow()}>
+        <RedoIcon />
+      </button>
+    </>
+  );
+}
+
+/** What's left of today, then tomorrow. One click opens an event's note. */
+export function ComingUp({
+  coming: { view, error, setError },
+  onOpenNote,
+  onOpenSettings,
+}: {
+  coming: ReturnType<typeof useComingUp>;
+  /** `start`: the meeting is on, so transcribe it. */
+  onOpenNote: (id: string, start: boolean) => void;
+  onOpenSettings: () => void;
+}) {
   const open = (e: CalendarEvent) =>
     calendar.openEvent(e.id).then(
       (id) => onOpenNote(id, isOn(e)),
@@ -57,15 +77,6 @@ export function ComingUp({
   const problem = error ?? view.error;
   return (
     <section aria-label="Coming up">
-      {view.account && (
-        <div className="coming">
-          <h2>Coming up</h2>
-          <span role="status">{refresh === "done" && "Up to date"}</span>
-          <button className="iconbtn" aria-label="Refresh calendar" title="Refresh calendar" aria-busy={refresh === "busy"} disabled={refresh === "busy"} onClick={() => void readNow()}>
-            <RedoIcon />
-          </button>
-        </div>
-      )}
       {problem && (
         <p className="alert" role="alert">
           {problem}
@@ -83,9 +94,9 @@ export function ComingUp({
         <div className="days">
           {twoDays(view.upcoming).map(({ name, date, events }) => (
             <section key={name} className="day" aria-label={name}>
-              <h3 className="day__label">
+              <h2 className="day__label">
                 {name} <span>{date}</span>
-              </h3>
+              </h2>
               {events.length === 0 && <p>{name === "Today" ? "Nothing else today" : "No meetings"}</p>}
               <ul>
                 {events.map((e) => (

@@ -1,6 +1,6 @@
 import { useState, type KeyboardEvent } from "react";
 import { ConfirmTrash } from "../components/ConfirmTrash";
-import { ComingUp } from "../components/ComingUp";
+import { ComingUp, RefreshCalendar, useComingUp } from "../components/ComingUp";
 import { ChatBox } from "../components/ChatBox";
 import { ExpandIcon, PlusIcon, ServerIcon, TrashIcon } from "../components/icons";
 import { PlatformIcon } from "../components/PlatformIcon";
@@ -32,6 +32,7 @@ export function HomePage({
   onOpenChat: () => void;
 }) {
   const { notes, people, recordingId } = meetings;
+  const coming = useComingUp();
   const [chatOpen, setChatOpen] = useState(chat.turns.length > 0);
   const [toTrash, setToTrash] = useState<MeetingSummary | null>(null);
   const recordingNote = notes?.find((n) => n.id === recordingId);
@@ -40,7 +41,8 @@ export function HomePage({
   return (
     <>
       <header className="hometop" data-tauri-drag-region="deep">
-        <h1>Meetings</h1>
+        <h1>Coming up</h1>
+        <RefreshCalendar coming={coming} />
         <button className="btn btn--lg" onClick={onNewNote}>
           <PlusIcon />
           New note
@@ -67,7 +69,7 @@ export function HomePage({
               </button>
             </article>
           )}
-          <ComingUp onOpenNote={onOpenNote} onOpenSettings={onOpenSettings} />
+          <ComingUp coming={coming} onOpenNote={onOpenNote} onOpenSettings={onOpenSettings} />
           {notes?.length === 0 && (
             <div className="empty">
               <strong>No notes yet</strong>
