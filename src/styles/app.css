@@ -18,7 +18,7 @@ input, textarea, select { font: inherit; color: inherit; }
 h1, h2, h3, p, ul { margin: 0; padding: 0; font: inherit; list-style: none; }
 strong, b { font-weight: 550; }
 /* The display face is for the few words that lead a page, so it stays special. */
-.brand, .hometop h1, .past, .note__title, .nb--h, .settings__section > h2, .confirm h2, .empty strong { font-family: var(--font-display); }
+.brand, .past, .note__title, .nb--h, .settings__section > h2, .confirm h2, .empty strong { font-family: var(--font-display); }
 svg { width: 16px; height: 16px; flex: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 input:focus-visible, textarea:focus-visible, [contenteditable]:focus-visible { outline: 0; }
@@ -125,7 +125,8 @@ kbd { padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 4px
 .home, .chatpage { max-width: calc(var(--col) + 32px); }
 .dock__in { max-width: var(--col); pointer-events: auto; }
 .hometop { display: flex; align-items: center; gap: 8px; flex: none; padding: 32px 24px 16px; transition: padding var(--slide); }
-.hometop h1 { flex: 1; color: var(--fg-strong); font-size: 28px; line-height: 36px; font-weight: 600; letter-spacing: -0.01em; }
+/* The one heading in Times, from the Mac itself. */
+.hometop h1 { flex: 1; font-family: "Times New Roman", Times, serif; color: var(--fg-strong); font-size: 28px; line-height: 36px; font-weight: 600; letter-spacing: -0.01em; }
 .home { padding: 4px 16px 120px; }
 /* The hover shade reaches past the column, so the text can keep to it. */
 .chatpage .rows { margin: 0 -8px; }
