@@ -1,6 +1,7 @@
 //! Chat with a meeting: questions answered from its transcript (so far, if
 //! it's live) and notes, with `[T#]` citations the app turns into links.
 
+use notabo_core::event::BRIEF_INTRO;
 use notabo_core::{NoteBlock, TranscriptSegment};
 
 use crate::Message;
@@ -8,6 +9,8 @@ use crate::enhance::number_transcript;
 
 pub struct Input<'a> {
     pub title: &'a str,
+    /// What the calendar says about it (`Event::brief`).
+    pub calendar: Option<&'a str>,
     pub raw_notes: &'a str,
     pub enhanced: Option<&'a [NoteBlock]>,
     pub transcript: &'a [TranscriptSegment],
@@ -24,7 +27,11 @@ const HISTORY_TURNS: usize = 12;
 /// The messages to send, and the time span of each `T#` line.
 pub fn prompt(input: &Input) -> (Vec<Message>, Vec<(u64, u64)>) {
     let (lines, spans) = number_transcript(input.transcript);
-    let mut context = format!("Meeting title: {}\n\n## My notes\n", input.title);
+    let mut context = format!("Meeting title: {}\n\n", input.title);
+    if let Some(calendar) = input.calendar {
+        context.push_str(&format!("## Calendar\n{BRIEF_INTRO}\n{calendar}\n"));
+    }
+    context.push_str("## My notes\n");
     context.push_str(if input.raw_notes.trim().is_empty() {
         "(none)\n"
     } else {
@@ -124,6 +131,7 @@ mod tests {
             .collect();
         let (msgs, spans) = prompt(&Input {
             title: "Sync",
+            calendar: Some("> Agenda:\n> Pumps\n"),
             raw_notes: "ask about budget",
             enhanced: None,
             transcript: &t,
@@ -133,6 +141,7 @@ mod tests {
         });
         assert!(msgs[0].content.contains("T1 Them: ship monday"));
         assert!(msgs[0].content.contains("still going"));
+        assert!(msgs[0].content.contains("> Pumps\n\n## My notes"));
         assert!(msgs[0].content.contains("ask about budget"));
         assert_eq!(msgs.len(), 1 + HISTORY_TURNS + 1);
         assert_eq!(msgs[1].content, "m8", "oldest turns dropped");

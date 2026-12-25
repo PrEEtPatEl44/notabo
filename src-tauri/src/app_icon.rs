@@ -1,4 +1,4 @@
-//! The logo of the app a call is in, for the overlay's cards. None are kept
+//! The logo of the app a call is in, for the overlay's cards and Home. None are kept
 //! in Notabo: an app's comes from the app on this Mac, Google Meet's (which
 //! has no app) from Google the first time, then from the cache.
 
@@ -19,6 +19,8 @@ const MAX_BYTES: usize = 200_000;
 pub enum CallApp {
     Zoom,
     GoogleMeet,
+    Teams,
+    Slack,
     Chrome,
     Arc,
     Edge,
@@ -61,6 +63,8 @@ impl CallApp {
         Some(match self {
             Self::GoogleMeet => return None,
             Self::Zoom => "us.zoom.xos",
+            Self::Teams => "com.microsoft.teams2",
+            Self::Slack => "com.tinyspeck.slackmacgap",
             Self::Chrome => "com.google.Chrome",
             Self::Arc => "company.thebrowser.Browser",
             Self::Edge => "com.microsoft.edgemac",

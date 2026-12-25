@@ -3,14 +3,17 @@
 // It mirrors the command names in src/lib/*.ts, which the Rust contract test
 // checks against the real commands.
 import type { OverlayView } from "../lib/overlay";
+import type { Attendee, Platform } from "../lib/calendar";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import type { LiveEvent } from "../lib/recording";
 import type { Meeting, MeetingSummary, NoteBlock } from "../lib/store";
 import type { EnhanceEvent } from "../lib/notes";
-import type { ChatEvent, ChatMessage, LibraryAnswer, Place } from "../lib/chat";
+import type { ChatEvent, ChatMessage, Exchange, LibraryAnswer, Place, SavedChat } from "../lib/chat";
 import type { Recipe } from "../lib/recipes";
 import type { ConnectionReport, Settings } from "../lib/settings";
+
+const demo = location.search.startsWith("?demo");
 
 const meetings: (Meeting & {
   raw_notes: string;
@@ -33,6 +36,7 @@ const labelsOf = (id: string) => [
 ];
 
 const chats: Record<string, ChatMessage[]> = {};
+const savedChats: (SavedChat & { exchanges: Exchange[] })[] = [];
 const spansOf = (id: string): [number, number][] => (transcripts[id] ?? []).map((l) => [l.start_ms, l.start_ms + 300]);
 // Mirrors notabo_core::recipes::built_in (commands and scopes matter here).
 const BUILT_IN_RECIPES: Recipe[] = [
@@ -63,7 +67,7 @@ function ask(id: string, question: string, recipe: string | null = null): Promis
   const n = (transcripts[id] ?? []).length;
   const answer = recipe === "action-items"
     ? `- [ ] Me: send the pricing sheet [T${n}]`
-    : location.search === "?demo"
+    : demo
     ? `Two things came up:\n- **Two screens are missing**, and Luis can't start without them [T2].\n- Search needs a test with real customer data. Maya will set it up this week, and the results decide the launch date [T${n}].\n\nNobody named a new date yet.`
     : n
     ? `They want to look at the renewal [T1] and you said pricing is your main question [T${n}].`
@@ -99,6 +103,12 @@ const send = (e: LiveEvent) => void emit("recording", e);
   send(e);
 };
 (window as any).__mockRecordingId = () => live?.id;
+/** Names the latest note, as the calendar or AI would. */
+(window as any).__mockName = (title: string) => {
+  const m = meetings[meetings.length - 1];
+  m.title = title;
+  void emit("note-linked", m.id);
+};
 (window as any).__mockNotes = () => meetings.map((m) => m.raw_notes);
 (window as any).__mockEnhanceEvent = (e: unknown) => void emit("enhance", e);
 (window as any).__mockConsentEvent = (post: unknown) => void emit("consent", post);
@@ -191,8 +201,12 @@ const inMinutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString()
 const event = (id: string, title: string, start: number, solo = false) => ({
   id, title, start: inMinutes(start), end: inMinutes(start + 30),
   link: solo ? null : "https://meet.google.com/abc-defg-hij",
-  attendees: solo ? [] : [{ name: "Dana", email: "dana@example.com" }],
+  attendees: (solo ? [] : [{ name: "Dana", email: "dana@example.com", reply: "accepted" }]) as Attendee[],
+  series: null as string | null, organizer: solo ? null : "Dana", platform: (solo ? null : "google_meet") as Platform | null,
+  place: null as string | null, agenda: null as string | null, attachments: [] as { title: string; url: string }[],
 });
+/** What each note is about. */
+const noteEvents: Record<string, string> = {};
 /** Minutes from now until `hour` tomorrow. */
 const tomorrowAt = (hour: number) => (new Date().setHours(24 + hour, 0, 0, 0) - Date.now()) / 60_000;
 const calendarEvents = [
@@ -219,6 +233,7 @@ const summary = (m: (typeof meetings)[number]): MeetingSummary => ({
   started_at: m.started_at,
   ended_at: m.ended_at,
   deleted_at: m.deleted_at,
+  platform: m.platform ?? calendarEvents.find((e) => e.id === noteEvents[m.id])?.platform ?? null,
 });
 
 function testConnection(): ConnectionReport {
@@ -236,7 +251,7 @@ function testConnection(): ConnectionReport {
 
 const demoPeople: Record<string, string[]> = {};
 
-/** `?demo`: a week of made-up meetings, for looking at the screens. */
+/** `?demo`: a week of made-up meetings, for looking at the screens. `?demo-quiet`: few of them, and nobody invited. */
 function seedDemo() {
   const at = (daysAgo: number, h: number, min: number) => new Date(new Date().setHours(h - 24 * daysAgo, min, 0, 0)).toISOString();
   const add = (id: string, title: string, started_at: string, mins: number | null) =>
@@ -294,13 +309,51 @@ function seedDemo() {
   demoPeople["d7"] = ["Dana", "Maya", "Sam"];
   demoPeople["d8"] = ["Priya"];
   demoPeople["d9"] = ["Noor"];
+  const where = { d2: "zoom", d3: "zoom", d4: "google_meet", d6: "phone", d7: "teams", d8: "slack", d9: "in_person" } as const;
+  for (const m of meetings) m.platform = where[m.id as keyof typeof where] ?? null;
   settings.server_url = "https://notabo.example.com";
   const later = (id: string, title: string, start: number, mins: number, names: string[]) =>
     calendarEvents.push({ ...event(id, title, start), end: inMinutes(start + mins),
-      attendees: names.map((name) => ({ name, email: `${name.toLowerCase()}@example.com` })) });
+      attendees: names.map((name) => ({ name, email: `${name.toLowerCase()}@example.com`, reply: "accepted" as const })) });
   later("e5", "Pricing with Acme", 95, 45, ["Maya", "Luis", "Ana"]);
   later("e6", "1:1 with Sam", 190, 30, ["Sam"]);
+  calendarEvents[calendarEvents.length - 1].platform = "zoom";
   later("e7", "Sprint planning", tomorrowAt(13), 60, ["Maya", "Luis", "Sam", "Ana", "Dana"]);
+  const past = meetings.find((m) => m.id === "d1")!;
+  calendarEvents.push({
+    ...event("past1", "Roadmap planning", 0), start: at(0, 0, 30), end: at(0, 1, 15), series: "roadmap", place: "Room 4",
+    attendees: [
+      { name: "Maya", email: "maya@example.com", reply: "accepted" },
+      { name: "Luis", email: "luis@example.com", reply: "accepted" },
+      { name: "Ana", email: "ana@example.com", reply: "declined" },
+      { name: null, email: "sam.lee@example.com", reply: "none" },
+    ],
+    organizer: "Maya",
+    agenda: "1. French version: dates and what's left\n2. Search in January or later?\n3. Who tells the customer",
+    attachments: [{ title: "Roadmap draft", url: "https://docs.example.com/roadmap" }],
+  });
+  noteEvents[past.id] = "past1";
+  const chatted = (question: string, daysAgo: number, answer: string) =>
+    savedChats.push({
+      id: crypto.randomUUID(), title: question, updated_at: at(daysAgo, 0, 40),
+      exchanges: [{
+        question, label: null, answer, cites: { "1": { meeting_id: "d1", title: "Roadmap planning", span: [1_434_000, 1_434_300] } },
+        meetings: [{ id: "d1", title: "Roadmap planning" }],
+      }],
+    });
+  chatted("When does the French version ship?", 0, "In the first week of February, after the renewal [T1].");
+  chatted("What did Maya ask for this week?", 1, "To see search with real customer data before it ships [T1].");
+  chatted("/weekly-recap", 4, "- The budget is agreed\n- The French version moved to February [T1]");
+  chatted("Which customers brought up pricing, and what did we tell each of them?", 6, "Only Acme, about the renewal [T1].");
+  if (location.search === "?demo-quiet") {
+    calendarEvents.length = 0;
+    for (const [id, title, start, mins] of [
+      ["q1", "Reading", 95, 60], ["q2", "Expense tracking", tomorrowAt(19.25), 15],
+      ["q3", "French classes", tomorrowAt(19.5), 30], ["q4", "Reading", tomorrowAt(21.5), 60],
+    ] as [string, string, number, number][])
+      calendarEvents.push({ ...event(id, title, start, true), end: inMinutes(start + mins) });
+    for (const k of Object.keys(demoPeople)) if (k !== "d3") delete demoPeople[k];
+  }
   calendarEvents.sort((a, b) => a.start.localeCompare(b.start));
   calendarAccount = signedInEmail = "you@example.com";
   deviceToken = "demo";
@@ -340,7 +393,7 @@ function recordForOverlay() {
 }
 
 export function install() {
-  if (location.search === "?demo") seedDemo();
+  if (demo) seedDemo();
   if (location.hash === "#overlay" && overlayView.recording) recordForOverlay();
   mockIPC(async (cmd: string, args?: Args) => {
     const a = args ?? {};
@@ -376,6 +429,16 @@ export function install() {
               deleted_at: m.deleted_at,
             }
           : null;
+      }
+      case "count_unnamed":
+        return meetings.filter((m) => !m.deleted_at && m.title === "New note" && m.raw_notes).length;
+      case "name_old_notes": {
+        const old = meetings.filter((m) => !m.deleted_at && m.title === "New note" && m.raw_notes);
+        for (const m of old) {
+          m.title = "Pump repairs";
+          void emit("note-linked", m.id);
+        }
+        return old.length;
       }
       case "rename_meeting": {
         const m = meetings.find((x) => x.id === a.id);
@@ -490,7 +553,7 @@ export function install() {
         const lines = transcripts[m.id];
         const places: Place[] = lines.map((l) => ({ meeting_id: m.id, title: m.title, span: [l.start_ms, l.start_ms + 300] }));
         const n = Math.min(6, lines.length);
-        const content = location.search === "?demo"
+        const content = demo
           ? `You owe two things:\n- Write up the two missing screens, so Luis can start [T6]\n- Get back to Maya about search with real customer data [T8]`
           : `${a.recipeCommand ?? "They"} asked about pricing [T${n}].`;
         void emit("library-chat", { type: "started", run: a.run, places });
@@ -498,13 +561,27 @@ export function install() {
           await new Promise((r) => setTimeout(r, 25));
           void emit("library-chat", { type: "delta", run: a.run, text });
         }
-        const answer: LibraryAnswer = {
+        const answer: Omit<LibraryAnswer, "chat"> = {
           content,
           cites: Object.fromEntries(places.map((p, i) => [String(i + 1), p])),
           meetings: said.slice(-3).reverse().map((x) => ({ id: x.id, title: x.title })),
         };
-        return answer;
+        const label = a.recipeCommand && `/${a.recipeCommand}${a.question ? ` ${a.question}` : ""}`;
+        let chat = savedChats.find((c) => c.id === a.chatId);
+        if (!chat && !a.chatId) savedChats.push((chat = { id: crypto.randomUUID(), title: label ?? a.question, updated_at: "", exchanges: [] }));
+        if (chat) {
+          chat.updated_at = new Date().toISOString();
+          chat.exchanges.push({ question: a.question, label, answer: content, cites: answer.cites, meetings: answer.meetings });
+        }
+        return { ...answer, chat: chat?.id ?? null };
       }
+      case "list_library_chats":
+        return savedChats.map(({ id, title, updated_at }) => ({ id, title, updated_at })).sort((x, y) => y.updated_at.localeCompare(x.updated_at));
+      case "get_library_chat":
+        return savedChats.find((c) => c.id === a.chatId)?.exchanges ?? [];
+      case "delete_library_chat":
+        savedChats.splice(savedChats.findIndex((c) => c.id === a.chatId), 1);
+        return null;
       case "ask_meeting":
         return ask(a.id, a.question, a.recipeCommand);
       case "list_recipes":
@@ -540,6 +617,11 @@ export function install() {
       }
       // Real logos come from the Mac or from Google; this one is made up.
       case "app_icon":
+        // The demo shows the real ones, from files kept out of git, if they're there.
+        if (demo) {
+          const file = `/reference/icons/${a.of}.png`;
+          return (await fetch(file)).headers.get("content-type")?.startsWith("image/") ? file : null;
+        }
         return (window as any).__mockIcons?.[a.of] ?? mockIcon;
       case "overlay_view":
         return { ...overlayView };
@@ -574,7 +656,7 @@ export function install() {
         return null;
       case "recording_status":
         return live ? { meeting_id: live.id, paused: live.paused, elapsed_secs: 1 } : null;
-      case "who_spoke":
+      case "who_was_in":
         return demoPeople;
       case "list_meetings":
         return meetings.filter((m) => !m.deleted_at).map(summary).reverse().slice(a.offset, a.offset + a.limit);
@@ -634,8 +716,13 @@ export function install() {
         return {
           account: calendarAccount,
           error: (window as any).__mockCalendarError ?? null,
-          upcoming: calendarAccount ? calendarEvents : [],
+          upcoming: calendarAccount ? calendarEvents.filter((e) => e.id !== "past1") : [],
         };
+      case "refresh_calendar":
+        await new Promise((r) => setTimeout(r, 400));
+        // Tests put a meeting in the calendar that hasn't been read yet.
+        calendarEvents.push(...((window as any).__mockNewEvents ?? []).splice(0).map((title: string) => event(title, title, tomorrowAt(15))));
+        return null;
       case "connect_calendar":
         if (!deviceToken) throw "Sign in to your Notabo server first";
         calendarAccount = "you@example.com";
@@ -654,7 +741,25 @@ export function install() {
           kind: null, calendar_event_id: e.id, template_id: null, raw_notes: "", deleted_at: null,
         };
         meetings.push(m);
+        noteEvents[m.id] = e.id;
         return m.id;
+      }
+      case "note_details": {
+        const event = calendarEvents.find((e) => e.id === noteEvents[a.id]) ?? null;
+        const previous = event?.series ? meetings.find((m) => m.id === "d7") : undefined;
+        return { event, platform: event?.platform ?? null, previous: previous ? summary(previous) : null };
+      }
+      case "event_choices":
+        return calendarAccount ? calendarEvents.slice(0, 8) : [];
+      case "choose_event": {
+        const m = meetings.find((x) => x.id === a.id)!;
+        const to = calendarEvents.find((e) => e.id === a.event);
+        const from = calendarEvents.find((e) => e.id === noteEvents[a.id]);
+        if (to) noteEvents[a.id] = to.id;
+        else delete noteEvents[a.id];
+        if (m.title === "New note" || m.title === from?.title) m.title = to?.title ?? "New note";
+        void emit("note-linked", a.id);
+        return null;
       }
       case "sign_in_with_google":
         // The real command opens Google in the browser; here it succeeds at once.

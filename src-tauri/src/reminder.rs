@@ -10,8 +10,10 @@ use notabo_core::MeetingId;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime};
 
+use notabo_core::event::Event;
+
 use crate::app_icon::CallApp;
-use crate::calendar::{self, Event};
+use crate::calendar;
 use crate::commands::{self, Db, Recorder, Result};
 use crate::overlay;
 use crate::settings::Settings;
@@ -209,7 +211,7 @@ async fn start<R: Runtime>(app: &AppHandle<R>, event: &Event) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::calendar::Attendee;
+    use notabo_core::event::Attendee;
 
     fn at(s: &str) -> DateTime<Utc> {
         format!("2026-12-21T{s}Z").parse().unwrap()
@@ -219,6 +221,7 @@ mod tests {
         let someone = Attendee {
             name: None,
             email: "dana@example.com".into(),
+            reply: None,
         };
         Event {
             id: id.into(),
@@ -228,6 +231,11 @@ mod tests {
             end: at(start) + TimeDelta::minutes(30),
             link: Some("https://meet.google.com/abc-defg-hij".into()),
             attendees: vec![someone; people],
+            organizer: None,
+            platform: None,
+            place: None,
+            agenda: None,
+            attachments: vec![],
         }
     }
 

@@ -16,7 +16,8 @@ use std::time::Duration;
 use chrono::{DateTime, SecondsFormat, Utc};
 use notabo_core::{
     Channel, Meeting, MeetingId, MeetingKind, MeetingPlatform, NoteBlock, Person, PersonId, Recipe,
-    RecipeScope, Template, TranscriptSegment,
+    RecipeScope, Template, TranscriptSegment, echo,
+    event::{Event, Reply},
 };
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde::Serialize;
@@ -32,6 +33,9 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0006_speakers.sql"),
     include_str!("../migrations/0007_speaker_links.sql"),
     include_str!("../migrations/0008_consent_posts.sql"),
+    include_str!("../migrations/0009_meeting_events.sql"),
+    include_str!("../migrations/0010_title_from.sql"),
+    include_str!("../migrations/0011_library_chats.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -51,6 +55,13 @@ pub enum StoreError {
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;
+
+/// What names a note when the user doesn't.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleFrom {
+    Calendar,
+    Ai,
+}
 
 pub struct Store {
     conn: Connection,
@@ -74,6 +85,8 @@ pub struct MeetingSummary {
     pub started_at: DateTime<Utc>,
     pub ended_at: Option<DateTime<Utc>>,
     pub deleted_at: Option<DateTime<Utc>>,
+    /// Where the call was: as detected, or else as planned.
+    pub platform: Option<MeetingPlatform>,
 }
 
 /// Where each `[T#]` in an answer points: line number to `(start_ms, end_ms)`.
@@ -89,6 +102,27 @@ pub struct ChatMessage {
     pub label: Option<String>,
     pub cites: Cites,
     pub created_at: DateTime<Utc>,
+}
+
+/// A chat about all meetings, as listed.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct LibraryChat {
+    pub id: Uuid,
+    /// The first question, as asked.
+    pub title: String,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// A question about all meetings and its answer. `cites` and `meetings` are
+/// the app's own JSON; each entry in `meetings` has the meeting's `id`.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct LibraryExchange {
+    pub question: String,
+    /// Shown instead of `question` (a recipe run: `/weekly-recap`).
+    pub label: Option<String>,
+    pub answer: String,
+    pub cites: serde_json::Value,
+    pub meetings: serde_json::Value,
 }
 
 /// A voice on the other side of a call.
@@ -285,6 +319,37 @@ impl Store {
         Ok(all)
     }
 
+    /// Who was in each meeting that isn't in the trash, besides you: those who
+    /// spoke, then those invited who didn't decline.
+    pub fn who_was_in(&self) -> Result<HashMap<MeetingId, Vec<String>>> {
+        let mut all = self.who_spoke()?;
+        let mut stmt = self.conn.prepare(
+            "SELECT e.meeting_id, e.details FROM meeting_events e
+             JOIN meetings m ON m.id = e.meeting_id AND m.deleted_at IS NULL
+             WHERE e.details IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        for row in rows {
+            let (id, details) = row?;
+            let Ok(event) = serde_json::from_str::<Event>(&details) else {
+                continue;
+            };
+            let people = all.entry(parse_uuid(&id)?).or_default();
+            // Each voice stands for one guest at most: with two Sams invited
+            // and one heard, the other is still listed.
+            let mut heard = people.clone();
+            for a in &event.attendees {
+                let name = a.display_name();
+                if let Some(i) = heard.iter().position(|h| may_be_same(h, &name)) {
+                    heard.remove(i);
+                } else if a.reply != Some(Reply::Declined) && !people.contains(&name) {
+                    people.push(name);
+                }
+            }
+        }
+        Ok(all)
+    }
+
     /// Meetings in the trash, most recently deleted first.
     pub fn list_trash(&self) -> Result<Vec<MeetingSummary>> {
         self.summaries(
@@ -294,16 +359,85 @@ impl Store {
         )
     }
 
+    /// The user names a note. From then on only they can change it.
     pub fn rename_meeting(&self, id: MeetingId, title: &str) -> Result<()> {
-        self.update(id, "title = ?2", title)?;
+        self.update(id, "title_from = 'user', title = ?2", title)?;
         self.reindex(id, "title", title)
     }
 
-    /// Ties a note to the calendar event it's about. A note without a
-    /// template takes the one last used for the same series.
-    pub fn link_event(&self, id: MeetingId, event_id: &str, series: Option<&str>) -> Result<()> {
-        self.update(id, "calendar_event_id = ?2", event_id)?;
-        if let Some(series) = series {
+    /// Names a note after its event or by AI, unless the user named it, or an
+    /// AI title would replace another. Returns whether the name changed.
+    pub fn name_meeting(&self, id: MeetingId, title: &str, from: TitleFrom) -> Result<bool> {
+        let (from, replaces) = match from {
+            TitleFrom::Calendar => ("calendar", "title_from IS NOT 'user'"),
+            TitleFrom::Ai => ("ai", "title_from IS NULL"),
+        };
+        let old: Option<String> = self
+            .conn
+            .query_row(
+                &format!("SELECT title FROM meetings WHERE id = ?1 AND {replaces}"),
+                [id.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(old) = old else { return Ok(false) };
+        self.conn.execute(
+            "UPDATE meetings SET title = ?2, title_from = ?3, updated_at = ?4 WHERE id = ?1",
+            params![id.to_string(), title, from, ts(Utc::now())],
+        )?;
+        self.reindex(id, "title", title)?;
+        Ok(old != title)
+    }
+
+    /// Takes the calendar's name off a note again.
+    pub fn forget_calendar_title(&self, id: MeetingId, title: &str) -> Result<()> {
+        let n = self.conn.execute(
+            "UPDATE meetings SET title = ?2, title_from = NULL
+             WHERE id = ?1 AND title_from = 'calendar'",
+            params![id.to_string(), title],
+        )?;
+        if n == 0 {
+            return Ok(());
+        }
+        self.reindex(id, "title", title)
+    }
+
+    /// Whether nobody and nothing has named the note yet.
+    pub fn is_unnamed(&self, id: MeetingId) -> Result<bool> {
+        Ok(self.unnamed()?.contains(&id))
+    }
+
+    /// Notes with the name they were made with, newest first.
+    pub fn unnamed(&self) -> Result<Vec<MeetingId>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM meetings WHERE title_from IS NULL AND deleted_at IS NULL
+             ORDER BY started_at DESC",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.map(|r| parse_uuid(&r?)).collect()
+    }
+
+    /// Ties a note to the calendar event it's about, in place of any earlier
+    /// one. `by_hand`: the user chose it. A note without a template takes the
+    /// one last used for the same series.
+    pub fn link_event(&self, id: MeetingId, event: &Event, by_hand: bool) -> Result<()> {
+        let json = serde_json::to_string(event).map_err(|e| StoreError::Invalid(e.to_string()))?;
+        let tx = self.conn.unchecked_transaction()?;
+        let before: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT calendar_event_id FROM meetings WHERE id = ?1",
+                [id.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        self.update(id, "calendar_event_id = ?2", &event.id)?;
+        self.save_event(id, Some(&json), by_hand)?;
+        // Not when the same event changed: no template can be the user's choice.
+        if let Some(series) = &event.series
+            && before.as_ref() != Some(&event.id)
+        {
             // Google names each occurrence `<series>_<start>`.
             self.conn.execute(
                 "UPDATE meetings SET template_id =
@@ -315,7 +449,88 @@ impl Store {
                 params![id.to_string(), series],
             )?;
         }
+        tx.commit()?;
         Ok(())
+    }
+
+    /// The user says the note isn't about its event, so it's not matched again.
+    pub fn unlink_event(&self, id: MeetingId) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        self.conn.execute(
+            "UPDATE meetings SET calendar_event_id = NULL WHERE id = ?1",
+            [id.to_string()],
+        )?;
+        self.save_event(id, None, true)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Also forgets who was invited: only events add attendees.
+    fn save_event(&self, id: MeetingId, json: Option<&str>, by_hand: bool) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM meeting_attendees WHERE meeting_id = ?1",
+            [id.to_string()],
+        )?;
+        self.conn.execute(
+            "INSERT INTO meeting_events (meeting_id, details, by_hand) VALUES (?1, ?2, ?3)
+             ON CONFLICT (meeting_id) DO UPDATE SET details = ?2, by_hand = ?3",
+            params![id.to_string(), json, by_hand],
+        )?;
+        Ok(())
+    }
+
+    /// The event a note is about, and whether the user chose that (or none).
+    pub fn event(&self, id: MeetingId) -> Result<(Option<Event>, bool)> {
+        let row: Option<(Option<String>, bool)> = self
+            .conn
+            .query_row(
+                "SELECT details, by_hand FROM meeting_events WHERE meeting_id = ?1",
+                [id.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        Ok(row.map_or((None, false), |(json, by_hand)| {
+            (json.and_then(|j| serde_json::from_str(&j).ok()), by_hand)
+        }))
+    }
+
+    /// Every note tied to an event, with the event's id.
+    pub fn linked_notes(&self) -> Result<Vec<(MeetingId, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, calendar_event_id FROM meetings WHERE calendar_event_id IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))?;
+        rows.map(|r| {
+            r.map_err(Into::into)
+                .and_then(|(id, e)| Ok((parse_uuid(&id)?, e)))
+        })
+        .collect()
+    }
+
+    /// The last note before this one about the same recurring event.
+    pub fn previous_in_series(
+        &self,
+        id: MeetingId,
+        series: &str,
+    ) -> Result<Option<MeetingSummary>> {
+        let found = self.summaries_with(
+            "JOIN meeting_events e ON e.meeting_id = meetings.id
+             WHERE deleted_at IS NULL AND json_extract(e.details, '$.series') = ?1
+               AND started_at < (SELECT started_at FROM meetings WHERE id = ?2)
+             ORDER BY started_at DESC LIMIT 1",
+            params![series, id.to_string()],
+        )?;
+        Ok(found.into_iter().next())
+    }
+
+    /// Recording begins: a note opened earlier, to prepare, starts now.
+    pub fn start_meeting(&self, id: MeetingId, at: DateTime<Utc>) -> Result<()> {
+        self.update(id, "started_at = ?2", &ts(at))
+    }
+
+    /// Where the call is, as detected.
+    pub fn set_platform(&self, id: MeetingId, platform: MeetingPlatform) -> Result<()> {
+        self.update(id, "platform = ?2", &enum_str(platform))
     }
 
     /// The latest note about a calendar event, unless it's in the trash.
@@ -379,7 +594,8 @@ impl Store {
         Ok(())
     }
 
-    /// Deletes a meeting for good: its transcript, attendees and search entries too.
+    /// Deletes a meeting for good: its transcript, attendees and search entries
+    /// too, and every answer in a chat about all meetings that drew on it.
     pub fn purge(&self, id: MeetingId) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
@@ -390,6 +606,15 @@ impl Store {
         if n == 0 {
             return Err(StoreError::NotFound(id));
         }
+        tx.execute(
+            "DELETE FROM library_exchanges WHERE EXISTS
+             (SELECT 1 FROM json_each(meetings) m WHERE json_extract(m.value, '$.id') = ?1)",
+            [id.to_string()],
+        )?;
+        tx.execute(
+            "DELETE FROM library_chats WHERE id NOT IN (SELECT chat_id FROM library_exchanges)",
+            [],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -434,7 +659,48 @@ impl Store {
         Ok(())
     }
 
-    /// The stored (final) transcript, in time order, with who said each line.
+    /// Changes a stored segment's text, or removes it if `text` is empty.
+    pub fn trim_segment(&self, s: &TranscriptSegment, text: &str) -> Result<()> {
+        let id = s.meeting_id.to_string();
+        let row: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT id FROM transcript_segments
+                 WHERE meeting_id = ?1 AND channel = ?2 AND start_ms = ?3 AND text = ?4",
+                params![id, channel_str(s.channel), s.start_ms as i64, s.text],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(row) = row else { return Ok(()) };
+        let found: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT rowid FROM search_index
+                 WHERE meeting_id = ?1 AND field = 'transcript' AND body = ?2",
+                params![id, s.text],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let tx = self.conn.unchecked_transaction()?;
+        if text.is_empty() {
+            tx.execute("DELETE FROM transcript_segments WHERE id = ?1", [row])?;
+            tx.execute("DELETE FROM search_index WHERE rowid = ?1", [found])?;
+        } else {
+            tx.execute(
+                "UPDATE transcript_segments SET text = ?2 WHERE id = ?1",
+                params![row, text],
+            )?;
+            tx.execute(
+                "UPDATE search_index SET body = ?2 WHERE rowid = ?1",
+                params![found, text],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The stored (final) transcript, in time order, with who said each line,
+    /// and without the call's echo in the user's own lines.
     pub fn transcript(&self, id: MeetingId) -> Result<Vec<TranscriptSegment>> {
         let mut stmt = self.conn.prepare(
             "SELECT channel, speaker, person_id, start_ms, end_ms, text
@@ -451,28 +717,30 @@ impl Store {
             ))
         })?;
         let speakers = self.speakers(id)?;
-        rows.map(|row| {
-            let (channel, speaker, person_id, start_ms, end_ms, text) = row?;
-            let channel = parse_channel(&channel)?;
-            let who = speakers.iter().find(|s| {
-                channel == Channel::System && s.label == speaker.as_deref().unwrap_or_default()
-            });
-            Ok(TranscriptSegment {
-                meeting_id: id,
-                channel,
-                speaker,
-                person_id: match who.and_then(|w| w.person_id) {
-                    Some(p) => Some(p),
-                    None => person_id.map(|p| parse_uuid(&p)).transpose()?,
-                },
-                name: who.map(|w| w.name.clone()),
-                start_ms: start_ms as u64,
-                end_ms: end_ms as u64,
-                text,
-                is_final: true,
+        let lines: Result<Vec<_>> = rows
+            .map(|row| {
+                let (channel, speaker, person_id, start_ms, end_ms, text) = row?;
+                let channel = parse_channel(&channel)?;
+                let who = speakers.iter().find(|s| {
+                    channel == Channel::System && s.label == speaker.as_deref().unwrap_or_default()
+                });
+                Ok(TranscriptSegment {
+                    meeting_id: id,
+                    channel,
+                    speaker,
+                    person_id: match who.and_then(|w| w.person_id) {
+                        Some(p) => Some(p),
+                        None => person_id.map(|p| parse_uuid(&p)).transpose()?,
+                    },
+                    name: who.map(|w| w.name.clone()),
+                    start_ms: start_ms as u64,
+                    end_ms: end_ms as u64,
+                    text,
+                    is_final: true,
+                })
             })
-        })
-        .collect()
+            .collect();
+        Ok(echo::drop_echoes(lines?))
     }
 
     // ---------- speakers ----------
@@ -724,6 +992,118 @@ impl Store {
             })
         })
         .collect()
+    }
+
+    // ---------- chats about all meetings ----------
+
+    /// Saves a question and its answer in `chat`, or in a new chat without one.
+    /// Returns the chat; `None` if it was deleted while the answer was written.
+    pub fn append_library_exchange(
+        &self,
+        chat: Option<Uuid>,
+        exchange: &LibraryExchange,
+    ) -> Result<Option<Uuid>> {
+        let now = ts(Utc::now());
+        let tx = self.conn.unchecked_transaction()?;
+        let id = match chat {
+            Some(id) => {
+                let found = tx.execute(
+                    "UPDATE library_chats SET updated_at = ?2 WHERE id = ?1",
+                    params![id.to_string(), now],
+                )?;
+                if found == 0 {
+                    return Ok(None);
+                }
+                id
+            }
+            None => {
+                let id = Uuid::now_v7();
+                let title = exchange.label.as_ref().unwrap_or(&exchange.question);
+                tx.execute(
+                    "INSERT INTO library_chats (id, title, updated_at) VALUES (?1, ?2, ?3)",
+                    params![id.to_string(), title, now],
+                )?;
+                id
+            }
+        };
+        tx.execute(
+            "INSERT INTO library_exchanges (chat_id, question, label, answer, cites, meetings)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                id.to_string(),
+                exchange.question,
+                exchange.label,
+                exchange.answer,
+                exchange.cites.to_string(),
+                exchange.meetings.to_string()
+            ],
+        )?;
+        tx.commit()?;
+        Ok(Some(id))
+    }
+
+    /// Chats about all meetings, the last one used first.
+    pub fn library_chats(&self) -> Result<Vec<LibraryChat>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, title, updated_at FROM library_chats
+             ORDER BY updated_at DESC,
+                      (SELECT MAX(e.id) FROM library_exchanges e WHERE e.chat_id = library_chats.id) DESC
+             LIMIT 100",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (id, title, updated_at) = row?;
+            Ok(LibraryChat {
+                id: Uuid::parse_str(&id).map_err(|e| StoreError::Invalid(e.to_string()))?,
+                title,
+                updated_at: parse_ts(&updated_at)?,
+            })
+        })
+        .collect()
+    }
+
+    /// What was asked and answered in a chat about all meetings, oldest first.
+    pub fn library_chat(&self, chat: Uuid) -> Result<Vec<LibraryExchange>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT question, label, answer, cites, meetings FROM library_exchanges
+             WHERE chat_id = ?1 ORDER BY id",
+        )?;
+        let rows = stmt.query_map([chat.to_string()], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        })?;
+        let json =
+            |s: &str| serde_json::from_str(s).map_err(|e| StoreError::Invalid(e.to_string()));
+        rows.map(|row| {
+            let (question, label, answer, cites, meetings) = row?;
+            Ok(LibraryExchange {
+                question,
+                label,
+                answer,
+                cites: json(&cites)?,
+                meetings: json(&meetings)?,
+            })
+        })
+        .collect()
+    }
+
+    pub fn delete_library_chat(&self, chat: Uuid) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM library_chats WHERE id = ?1",
+            [chat.to_string()],
+        )?;
+        Ok(())
     }
 
     // ---------- search ----------
@@ -1100,26 +1480,39 @@ impl Store {
     }
 
     fn summaries(&self, tail: &str, limit: usize, offset: usize) -> Result<Vec<MeetingSummary>> {
+        self.summaries_with(tail, params![limit as i64, offset as i64])
+    }
+
+    fn summaries_with(
+        &self,
+        tail: &str,
+        with: impl rusqlite::Params,
+    ) -> Result<Vec<MeetingSummary>> {
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT id, title, started_at, ended_at, deleted_at FROM meetings {tail}"
+            "SELECT id, title, started_at, ended_at, deleted_at,
+                    COALESCE(platform, (SELECT json_extract(e.details, '$.platform')
+                                        FROM meeting_events e WHERE e.meeting_id = meetings.id))
+             FROM meetings {tail}"
         ))?;
-        let rows = stmt.query_map(params![limit as i64, offset as i64], |r| {
+        let rows = stmt.query_map(with, |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, Option<String>>(3)?,
                 r.get::<_, Option<String>>(4)?,
+                r.get::<_, Option<String>>(5)?,
             ))
         })?;
         rows.map(|row| {
-            let (id, title, started_at, ended_at, deleted_at) = row?;
+            let (id, title, started_at, ended_at, deleted_at, platform) = row?;
             Ok(MeetingSummary {
                 id: parse_uuid(&id)?,
                 title,
                 started_at: parse_ts(&started_at)?,
                 ended_at: ended_at.as_deref().map(parse_ts).transpose()?,
                 deleted_at: deleted_at.as_deref().map(parse_ts).transpose()?,
+                platform: platform.as_deref().map(parse_enum).transpose()?,
             })
         })
         .collect()
@@ -1225,6 +1618,14 @@ fn parse_channel(s: &str) -> Result<Channel> {
 }
 
 /// A unit enum's serde name, e.g. `MeetingPlatform::GoogleMeet` → `google_meet`.
+/// "Sam" and "Sam Lee": one name is the start of the other, in whole words.
+fn may_be_same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.to_lowercase(), b.to_lowercase());
+    a.split_whitespace()
+        .zip(b.split_whitespace())
+        .all(|(x, y)| x == y)
+}
+
 fn enum_str<T: Serialize>(v: T) -> String {
     match serde_json::to_value(v) {
         Ok(serde_json::Value::String(s)) => s,

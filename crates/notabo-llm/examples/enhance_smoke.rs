@@ -52,6 +52,7 @@ async fn main() {
         })
         .collect();
     let (messages, index) = enhance::prompt(&enhance::Input {
+        calendar: None,
         title: "Q3 launch sync",
         raw_notes: "onboarding redesign status\nannouncement email - me",
         transcript: &transcript,

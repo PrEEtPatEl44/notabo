@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
-use notabo_core::{MeetingId, echo};
+use notabo_core::MeetingId;
 use notabo_store::{MeetingSummary, Store};
 use rmcp::{
     ErrorData, ServerHandler,
@@ -330,6 +330,13 @@ impl Notabo {
                     .collect();
                 let _ = writeln!(out, "Attendees: {}", names.join(", "));
             }
+            if let Some(event) = store.event(id).map_err(internal)?.0 {
+                let _ = write!(
+                    out,
+                    "Calendar invitation (not what was said):\n{}",
+                    event.brief()
+                );
+            }
             let mine = r.raw_notes.trim();
             let _ = writeln!(
                 out,
@@ -366,7 +373,7 @@ impl Notabo {
                 None,
             ));
         };
-        let segments = echo::drop_echoes(store.transcript(id).map_err(internal)?);
+        let segments = store.transcript(id).map_err(internal)?;
         if segments.is_empty() {
             return text(format!("{} has no transcript.", r.meeting.title));
         }

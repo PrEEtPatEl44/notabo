@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use notabo_core::{MeetingId, MeetingPlatform};
 use notabo_detect::Source;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -14,6 +15,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 use crate::app_icon::CallApp;
 use crate::autostop::{Action, AutoStop, Countdown, Reason};
 use crate::brain::{self, Brain, Input};
+use crate::calendar;
 use crate::commands::{self, Db, Recorder, Result};
 use crate::consent;
 use crate::overlay;
@@ -80,6 +82,8 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
     let mut brain = Brain::default();
     let launched = Instant::now();
     let mut asleep = notabo_detect::time_asleep();
+    // The recording and call last looked at, to note down where the call is.
+    let mut placed = HashSet::new();
     loop {
         std::thread::sleep(POLL);
         let now_asleep = notabo_detect::time_asleep();
@@ -100,6 +104,23 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
             let var = std::env::var("NOTABO_FAKE_CALL").ok();
             present.extend(brain::fake_call(var.as_deref(), launched.elapsed()));
         }
+        let recording = app.state::<Recorder>().try_snapshot();
+        if let Some(Some(rec)) = &recording {
+            for &s in &present {
+                let wanted = match s {
+                    Source::Zoom => settings.detection.zoom,
+                    Source::Browser(_) => settings.detection.meet,
+                };
+                if settings.detection.detect_meetings
+                    && wanted
+                    && placed.insert((rec.meeting_id, s))
+                {
+                    let (app, id) = (app.clone(), rec.meeting_id);
+                    // Asking a browser can take a while.
+                    std::thread::spawn(move || set_platform(&app, id, s));
+                }
+            }
+        }
         let ending = app.state::<Ending>();
         let mut autostop = ending.0.lock().ok();
         let out = brain.step(
@@ -108,7 +129,7 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
                 now: Instant::now(),
                 present: &present,
                 settings: &settings,
-                recording: app.state::<Recorder>().try_snapshot(),
+                recording,
                 slept,
             },
         );
@@ -238,6 +259,27 @@ pub fn keep_recording<R: Runtime>(app: AppHandle<R>) {
     }
 }
 
+/// Notes down which app a note's call is in. The first call counts.
+fn set_platform<R: Runtime>(app: &AppHandle<R>, id: MeetingId, s: Source) {
+    let platform = match s {
+        Source::Zoom => MeetingPlatform::Zoom,
+        Source::Browser(b) if notabo_detect::meet::has_meet_call(b) == Some(true) => {
+            MeetingPlatform::GoogleMeet
+        }
+        Source::Browser(_) => return,
+    };
+    let set = app.state::<Db>().run(|s| {
+        let known = s.get_meeting(id)?.and_then(|r| r.meeting.platform);
+        if known.is_none() {
+            s.set_platform(id, platform)?;
+        }
+        Ok(known.is_none())
+    });
+    if set == Ok(true) {
+        let _ = app.emit("note-linked", id);
+    }
+}
+
 /// The call to offer notes for, if any.
 pub fn prompt<R: Runtime>(app: &AppHandle<R>) -> Option<Prompt> {
     app.state::<Detected>()
@@ -264,7 +306,13 @@ pub async fn take_notes_for_detected<R: Runtime>(app: AppHandle<R>) -> Result<()
     } else {
         format!("{label} call")
     };
-    let meeting = app.state::<Db>().run(|s| s.create_meeting(&title))?;
+    let db = app.state::<Db>();
+    if let Some(id) = db.run(|s| calendar::prepared(s, chrono::Utc::now()))? {
+        commands::take_notes(&app, id).await?;
+        hide(&app);
+        return Ok(());
+    }
+    let meeting = db.run(|s| s.create_meeting(&title))?;
     if let Err(e) = commands::take_notes(&app, meeting.id).await {
         // Don't leave an empty note behind; the prompt shows the error.
         let _ = app.state::<Db>().run(|s| s.purge(meeting.id));

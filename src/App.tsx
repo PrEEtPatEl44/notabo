@@ -81,21 +81,18 @@ export default function App() {
 
   return (
     <div className="shell" data-wide={wide || undefined}>
-      {wide ? (
-        <button className="iconbtn showside" aria-label="Show sidebar" title="Show sidebar (⌘\\)" onClick={() => setWide(false)}>
-          <SidebarIcon />
-        </button>
-      ) : (
       <Sidebar
+        hidden={wide}
         route={route}
-        noteId={noteId}
-        meetings={meetings}
+        recording={meetings.recordingId !== null}
+        chat={chat}
         onNavigate={setRoute}
-        onOpenNote={openNote}
         onSearch={() => setSearching(true)}
-        onHide={() => setWide(true)}
       />
-      )}
+      {/* One button for both, so it stays put while the sidebar slides. */}
+      <button className="iconbtn sidetoggle" aria-label={wide ? "Show sidebar" : "Hide sidebar"} title={`${wide ? "Show" : "Hide"} sidebar (⌘\\)`} onClick={() => setWide(!wide)}>
+        <SidebarIcon />
+      </button>
       <main className="main">
         {status?.db_error && (
           <div className="alert alert--top" role="alert">
@@ -115,9 +112,9 @@ export default function App() {
           />
         )}
         {route === "note" && noteId && (
-          <NotePage key={noteId} meetingId={noteId} startNow={noteId === startId} at={at} onHome={() => setRoute("home")} />
+          <NotePage key={noteId} meetingId={noteId} startNow={noteId === startId} at={at} onHome={() => setRoute("home")} onOpenNote={openNote} />
         )}
-        {route === "chat" && <ChatPage chat={chat} onOpenPlace={openPlace} />}
+        {route === "chat" && <ChatPage chat={chat} onOpenPlace={openPlace} onOpenRecipes={() => setRoute("recipes")} />}
         {route === "recipes" && <RecipesPage />}
         {route === "settings" && <SettingsPage onChanged={refreshStatus} />}
       </main>

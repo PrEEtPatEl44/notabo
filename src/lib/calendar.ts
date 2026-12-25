@@ -4,13 +4,41 @@ import type { CallApp } from "./detect";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
+import type { MeetingSummary } from "./store";
+
+export type Reply = "accepted" | "declined" | "maybe" | "none";
+export type Platform = "zoom" | "google_meet" | "teams" | "slack" | "phone" | "in_person" | "other";
+
+export interface Attendee {
+  name: string | null;
+  email: string;
+  reply: Reply | null;
+}
+
 export interface CalendarEvent {
   id: string;
   title: string;
   start: string;
   end: string;
   link: string | null;
-  attendees: { name: string | null; email: string }[];
+  attendees: Attendee[];
+  /** The recurring event this is one of. */
+  series: string | null;
+  /** "You", or their name. */
+  organizer: string | null;
+  platform: Platform | null;
+  place: string | null;
+  /** The description as plain text, without dial-in codes. */
+  agenda: string | null;
+  attachments: { title: string; url: string }[];
+}
+
+/** What the calendar and the detected call say about a note. */
+export interface NoteDetails {
+  event: CalendarEvent | null;
+  platform: Platform | null;
+  /** The last note about the same recurring meeting. */
+  previous: MeetingSummary | null;
 }
 
 export interface CalendarView {
@@ -23,19 +51,36 @@ export interface CalendarView {
 
 export const calendar = {
   view: () => invoke<CalendarView>("calendar_view"),
+  /** Reads the calendar now; resolves once that's done, also if it failed (see `view().error`). */
+  refresh: () => invoke<void>("refresh_calendar"),
   /** Opens Google in the browser; resolves once the events are here. */
   connect: () => invoke<void>("connect_calendar"),
   disconnect: () => invoke<void>("disconnect_calendar"),
   /** The meeting's note, made if there isn't one yet. */
   openEvent: (id: string) => invoke<string>("open_event", { id }),
+  details: (id: string) => invoke<NoteDetails>("note_details", { id }),
+  /** Events around the note's time, closest first. */
+  choices: (id: string) => invoke<CalendarEvent[]>("event_choices", { id }),
+  /** Says which event a note is about; null: none. */
+  choose: (id: string, event: string | null) => invoke<void>("choose_event", { id, event }),
 };
+
+const PLATFORMS: Record<Platform, string> = {
+  zoom: "Zoom", google_meet: "Google Meet", teams: "Teams", slack: "Slack", phone: "Phone call", in_person: "In person", other: "Online",
+};
+export const platformName = (p: Platform) => PLATFORMS[p];
+
+/** "Dana", or "Lee Wong" for lee.wong@example.com. */
+export const nameOf = (a: Attendee) =>
+  a.name ??
+  (a.email.split("@")[0].split(/[^\p{L}]+/u).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") || a.email);
 
 /** The events, the account or the sync's state changed. */
 export function onCalendar(handler: () => void): Promise<UnlistenFn> {
   return listen("calendar", () => handler());
 }
 
-/** A note that just started was matched to its calendar event. */
+/** What a note's event or call says about it changed; it may have a new name. */
 export function onNoteLinked(handler: (id: string) => void): Promise<UnlistenFn> {
   return listen<string>("note-linked", (e) => handler(e.payload));
 }

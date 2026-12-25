@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { reminder, type ReminderMeeting } from "../lib/calendar";
-import { autoStop, detect, type CallApp, type AutoStopCountdown, type DetectedMeeting } from "../lib/detect";
+import { autoStop, detect, type AutoStopCountdown, type DetectedMeeting } from "../lib/detect";
 import { recording } from "../lib/recording";
 import { ChevronIcon } from "./icons";
 
@@ -140,28 +140,6 @@ export function ReminderCard({ meeting, onHold }: { meeting: ReminderMeeting; on
       )}
     </Card>
   );
-}
-
-const icons = new Map<CallApp, Promise<string | null>>();
-/** The call app's own logo, asked for once. */
-export function useAppIcon(app: CallApp | null | undefined) {
-  const [icon, setIcon] = useState<string | null>(null);
-  useEffect(() => {
-    setIcon(null);
-    if (!app) return;
-    let current = true;
-    const asked = icons.get(app) ?? detect.icon(app).catch(() => null);
-    icons.set(app, asked);
-    void asked.then((i) => {
-      // Offline, say: ask again next time.
-      if (!i) icons.delete(app);
-      if (current) setIcon(i);
-    });
-    return () => {
-      current = false;
-    };
-  }, [app]);
-  return icon;
 }
 
 /** Rust owns the deadline and stops the recording; this only shows it. */

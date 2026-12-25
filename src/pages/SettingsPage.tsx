@@ -169,6 +169,8 @@ export function SettingsPage({ onChanged }: { onChanged?: () => void }) {
         </Field>
       </Section>
 
+      <OldTitles />
+
       <TemplatesSection />
 
       <TrashSection />
@@ -389,7 +391,7 @@ function CalendarSection({ remind, onRemind }: { remind: boolean; onRemind: (on:
   return (
     <Section
       title="Calendar"
-      hint="Shows your next meetings on Home and names notes after them. Notabo can only read your main calendar, and your events stay on this Mac."
+      hint="Shows your next meetings on Home and names notes after them. Notabo can only read your main calendar, and events are kept on this Mac. When notes are written or you ask a question, the participants, place and agenda of that meeting are sent to the AI model, without emails, call links or dial-in codes."
     >
       <div className="field">
         <span className="field__label">Account</span>
@@ -518,6 +520,45 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
 const EMPTY: Template = { id: "", name: "", instructions: "", built_in: false };
 
 /** Built-in templates (read-only, can be duplicated) and custom ones. */
+/** Names for notes from before Notabo named them. Only there when there are any. */
+function OldTitles() {
+  const [count, setCount] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  useEffect(() => {
+    store.countUnnamed().then(setCount, () => {});
+  }, []);
+  const name = async () => {
+    setBusy(true);
+    setDone(null);
+    try {
+      const n = await store.nameOldNotes();
+      setDone(n === 1 ? "1 note has a new title." : `${n} notes have new titles.`);
+    } catch (e) {
+      setDone(`Couldn't name them all: ${e}`);
+    }
+    setBusy(false);
+    store.countUnnamed().then(setCount, () => {});
+  };
+  if (!count && !done) return null;
+  return (
+    <Section
+      title="Note titles"
+      hint="Notes that aren't in your calendar get a title from the AI model when their notes are written. Older ones can get one too: this sends their text to the AI model. Titles you typed are never changed."
+    >
+      <div className="field">
+        <span className="field__label">{count === 1 ? "1 note without a real title" : `${count} notes without a real title`}</span>
+        <span className="settings__row">
+          <button className="btn" onClick={() => void name()} disabled={busy || !count}>
+            {busy ? "Naming…" : count === 1 ? "Name it" : "Name them"}
+          </button>
+          {done && <span role="status">{done}</span>}
+        </span>
+      </div>
+    </Section>
+  );
+}
+
 function TemplatesSection() {
   const [list, setList] = useState<Template[] | null>(null);
   const [draft, setDraft] = useState<Template | null>(null);

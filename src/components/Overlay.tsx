@@ -2,12 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { reminder as reminders } from "../lib/calendar";
 import { consent, detect, onConsent, type CallApp, type ConsentPost } from "../lib/detect";
 import { onOverlay, onOverlayMouse, overlay, type OverlayView, type Rect } from "../lib/overlay";
-import { onLive, recording } from "../lib/recording";
+import { onNoteLinked } from "../lib/calendar";
+import { onLive, recording, trimLine } from "../lib/recording";
 import { useSpeakers, type Speaker } from "../lib/speakers";
 import { store, type Channel } from "../lib/store";
 import { Bars } from "./Bars";
 import { CloseIcon, Logo, StopIcon } from "./icons";
-import { DetectedCard, EndingCard, ReminderCard, startsIn, useAppIcon, useNow } from "./OverlayCards";
+import { DetectedCard, EndingCard, ReminderCard, startsIn, useNow } from "./OverlayCards";
+import { useAppIcon } from "../lib/useAppIcon";
 import { Transcript, type Line } from "./Transcript";
 
 /** Enough to scroll back a little; the note has everything. */
@@ -423,6 +425,17 @@ function useLiveNote(on: boolean) {
     };
   }, [on]);
 
+  // The calendar named it after it started.
+  useEffect(() => {
+    if (!noteId) return;
+    const unlisten = onNoteLinked((id) => {
+      if (id === noteId) void store.getMeeting(id).then((r) => r && setTitle(r.meeting.title));
+    });
+    return () => {
+      void unlisten.then((f) => f());
+    };
+  }, [noteId]);
+
   useEffect(() => {
     const unlisten = onLive((e) => {
       switch (e.type) {
@@ -432,6 +445,9 @@ function useLiveNote(on: boolean) {
             setLines((l) => [...l, e].slice(-KEEP_LINES));
             setError(null);
           }
+          break;
+        case "trimmed":
+          setLines((l) => trimLine(l, e));
           break;
         case "level":
           setLevels((l) => ({ ...l, [e.channel]: e.level }));
