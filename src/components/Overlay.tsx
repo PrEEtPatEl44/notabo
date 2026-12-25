@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import { consent, onConsent, type ConsentPost } from "../lib/detect";
+import { reminder as reminders } from "../lib/calendar";
+import { consent, detect, onConsent, type CallApp, type ConsentPost } from "../lib/detect";
 import { onOverlay, onOverlayMouse, overlay, type OverlayView, type Rect } from "../lib/overlay";
 import { onNoteLinked } from "../lib/calendar";
 import { onLive, recording, trimLine } from "../lib/recording";
 import { useSpeakers, type Speaker } from "../lib/speakers";
 import { store, type Channel } from "../lib/store";
 import { Bars } from "./Bars";
-import { Logo, StopIcon } from "./icons";
-import { DetectedCard, EndingCard, ReminderCard, startsIn, useNow } from "./OverlayCards";
+import { CloseIcon, Logo, StopIcon } from "./icons";
+import { DetectedCard, EndingCard, ReminderCard, startsIn, useAppIcon, useNow } from "./OverlayCards";
 import { Transcript, type Line } from "./Transcript";
 
 /** Enough to scroll back a little; the note has everything. */
@@ -19,7 +20,10 @@ const DRAG_PX = 4;
  *  src-tauri/src/overlay.rs. */
 const STAGE = { w: 720, h: 520 };
 const PILL = { w: 32, h: 56 };
+const ROW = { w: 224, h: 36 };
 const CARD_W = 296;
+/** The close button hangs over the card's corner by this much. */
+const CLOSE_OUT = 8;
 const LIVE = { w: 280, h: 208 };
 /** Between the pill and the transcript beside it. */
 const GAP = 6;
@@ -28,12 +32,16 @@ const GAP = 6;
 const OPEN_MS = 140;
 /** Long enough to cross the gap, or to slip off and come back. */
 const CLOSE_MS = 280;
-/** A card nobody touches gets small after this. */
+/** A card nobody points at folds into a row after this… */
+const SHOW_MS = 7_000;
+/** …and right after they stop pointing at it. */
+const FOLD_MS = 700;
+/** The row gets small after this. */
 const WAIT_MS = 20_000;
 /** How long the old contents take to fade while the shape changes. */
 const SWAP_MS = 200;
 
-type Shape = "pill" | "small" | "detected" | "reminder" | "ending";
+type Shape = "pill" | "small" | "row" | "detected" | "reminder" | "ending";
 type Prompt = "detected" | "reminder" | "ending";
 
 const clock = (secs: number) => {
@@ -51,6 +59,11 @@ export function Overlay() {
   const [dragging, setDragging] = useState(false);
   /** The card that got small because nobody touched it. */
   const [waited, setWaited] = useState<string | null>(null);
+  /** The card that folded into a row. */
+  const [folded, setFolded] = useState<string | null>(null);
+  /** The card that has been pointed at. */
+  const [seen, setSeen] = useState<string | null>(null);
+  const [hold, setHold] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -71,7 +84,8 @@ export function Overlay() {
   const promptKey =
     prompt === "detected" ? `detected ${detected?.label}` : prompt === "reminder" ? `reminder ${reminder?.title} ${reminder?.start}` : prompt;
   const small = promptKey !== null && waited === promptKey;
-  const shape: Shape | null = prompt && !small ? prompt : view?.recording ? "pill" : prompt ? "small" : null;
+  const row = promptKey !== null && folded === promptKey;
+  const shape: Shape | null = prompt && !small ? (row ? "row" : prompt) : view?.recording ? "pill" : prompt ? "small" : null;
 
   // Not touching it isn't a no: it gets small and waits.
   useEffect(() => {
@@ -82,6 +96,33 @@ export function Overlay() {
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [promptKey, small, over]);
+
+  // It opens under the mouse and folds once the mouse is gone.
+  const reopen = () => {
+    setFolded(null);
+    setWaited(null);
+  };
+  useEffect(() => {
+    if (promptKey === null) {
+      setFolded(null);
+      return setSeen(null);
+    }
+    if (prompt === "ending") return;
+    if (over) {
+      setSeen(promptKey);
+      // Over the pill, the mouse is there for the transcript.
+      if (shape !== "row" && shape !== "small") return;
+      const t = setTimeout(reopen, OPEN_MS);
+      return () => clearTimeout(t);
+    }
+    if (row || hold || dragging) return;
+    const t = setTimeout(() => setFolded(promptKey), seen === promptKey ? FOLD_MS : SHOW_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [promptKey, over, shape, hold, dragging]);
+
+  const app = prompt === "detected" ? detected?.app : prompt === "reminder" ? reminder?.app : undefined;
+  const dismiss = prompt === "detected" ? detect.dismiss : prompt === "reminder" ? reminders.dismiss : null;
 
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -95,8 +136,16 @@ export function Overlay() {
     setDragging(true);
     void overlay.drag().finally(() => setDragging(false));
   };
-  const mouse = { onPointerEnter: () => setOver(true), onPointerLeave: () => setOver(false) };
+  // What's under the mouse can go away while it's there, and then never says
+  // the mouse left. So the stage looks at what it's over instead.
+  const look = (e: PointerEvent) => setOver((e.target as Element).closest(".oplace, .olive") !== null);
+  const mouse = {
+    onPointerOver: look,
+    onPointerMove: look,
+    onPointerLeave: () => setOver(false),
+  };
 
+  const show = promptKey?.startsWith("detected") ? "Show the meeting that was detected" : "Show the meeting that's starting";
   const contents = (s: Shape): ReactNode => {
     switch (s) {
       case "pill":
@@ -113,19 +162,21 @@ export function Overlay() {
         );
       case "small":
         return (
-          <PillButton
-            label={promptKey?.startsWith("detected") ? "Show the meeting that was detected" : "Show the meeting that's starting"}
-            onClick={() => setWaited(null)}
-            onDrag={drag}
-          >
-            <Logo />
+          <PillButton label={show} onClick={reopen} onDrag={drag}>
             <span className="opill__dot" />
           </PillButton>
         );
+      case "row":
+        return (
+          <PillButton className="orow" label={show} onClick={reopen} onDrag={drag}>
+            <strong>{prompt === "reminder" ? reminder?.title : detected?.label}</strong>
+            {prompt === "reminder" && reminder ? <StartsIn start={reminder.start} short /> : <span>On now</span>}
+          </PillButton>
+        );
       case "detected":
-        return detected && <DetectedCard meeting={detected} />;
+        return detected && <DetectedCard meeting={detected} onHold={setHold} />;
       case "reminder":
-        return reminder && <ReminderCard key={reminder.start} meeting={reminder} />;
+        return reminder && <ReminderCard key={reminder.start} meeting={reminder} onHold={setHold} />;
       case "ending":
         return ending && <EndingCard countdown={ending} />;
     }
@@ -134,8 +185,8 @@ export function Overlay() {
   const side = view?.side ?? "right";
   const room = view?.room ?? STAGE.h / 2;
   return (
-    <div className="stage" data-side={side}>
-      <Surface shape={shape} side={side} room={room} open={open} mouse={mouse} onDrag={drag}>
+    <div className="stage" data-side={side} {...mouse}>
+      <Surface shape={shape} side={side} room={room} open={open} onDrag={drag} app={app} over={over} onDismiss={dismiss}>
         {contents}
       </Surface>
       {view && shape === "pill" && (
@@ -144,10 +195,9 @@ export function Overlay() {
           data-open={open}
           aria-label="Live transcript"
           style={place(liveRect(side, room))}
-          {...mouse}
         >
           {small && reminder && (
-            <button className="olive__next" onClick={() => setWaited(null)}>
+            <button className="olive__next" onClick={reopen}>
               <strong>{reminder.title}</strong>
               <StartsIn start={reminder.start} />
             </button>
@@ -177,8 +227,9 @@ export function Overlay() {
   );
 }
 
-function StartsIn({ start }: { start: string }) {
-  return <span>{startsIn(start, useNow(1000))}</span>;
+function StartsIn({ start, short }: { start: string; short?: boolean }) {
+  const text = startsIn(start, useNow(1000));
+  return <span>{short ? text.replace(/^Starts in /, "in ").replace(/^Starting now$/, "Now").replace(/^Started /, "") : text}</span>;
 }
 
 /** The last value that wasn't missing. */
@@ -198,6 +249,13 @@ function liveRect(side: OverlayView["side"], room: number): Rect {
   const pill = shapeRect(PILL, side, room);
   return { ...LIVE, x: side === "right" ? pill.x - GAP - LIVE.w : pill.x + PILL.w + GAP, y: top(LIVE.h, room) };
 }
+/** On the card's corner away from the side of the screen. */
+const closeRect = (card: Rect, side: OverlayView["side"]): Rect => ({
+  x: side === "right" ? card.x - CLOSE_OUT : card.x + card.w - 22 + CLOSE_OUT,
+  y: card.y - CLOSE_OUT,
+  w: 22,
+  h: 22,
+});
 const place = ({ x, y, w, h }: Rect): CSSProperties => ({ left: x, top: y, width: w, height: h });
 
 /** The shape itself. It slides in from its side of the screen, slides back out
@@ -208,8 +266,10 @@ function Surface({
   side,
   room,
   open,
-  mouse,
   onDrag,
+  app,
+  over,
+  onDismiss,
   children,
 }: {
   shape: Shape | null;
@@ -217,8 +277,11 @@ function Surface({
   room: number;
   /** The transcript is open beside it. */
   open: boolean;
-  mouse: { onPointerEnter: () => void; onPointerLeave: () => void };
   onDrag: () => void;
+  /** Whose logo it carries from shape to shape. */
+  app: CallApp | null | undefined;
+  over: boolean;
+  onDismiss: (() => Promise<void>) | null;
   children: (s: Shape) => ReactNode;
 }) {
   const shown = useLast(shape);
@@ -241,7 +304,7 @@ function Surface({
     return () => clearTimeout(t);
   }, [shape === null]);
 
-  const card = shown !== null && shown !== "pill" && shown !== "small";
+  const card = shown === "detected" || shown === "reminder" || shown === "ending";
   const [cardH, setCardH] = useState(64);
   const measured = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -254,7 +317,8 @@ function Surface({
     return () => o.disconnect();
   }, [card, shown]);
 
-  const rect = shapeRect(card ? { w: CARD_W, h: cardH } : PILL, side, room);
+  const rect = shapeRect(card ? { w: CARD_W, h: cardH } : shown === "row" ? ROW : PILL, side, room);
+  const closable = card && shown !== "ending";
 
   // Clicks anywhere else go to the app behind.
   const beside = liveRect(side, room);
@@ -262,7 +326,9 @@ function Surface({
     ? []
     : open
       ? [rect, { ...beside, x: side === "right" ? beside.x : beside.x - GAP, w: beside.w + GAP }]
-      : [rect];
+      : closable
+        ? [rect, closeRect(rect, side)]
+        : [rect];
   const solidKey = JSON.stringify(solid);
   useEffect(() => void overlay.solid(JSON.parse(solidKey) as Rect[]), [solidKey]);
 
@@ -272,7 +338,6 @@ function Surface({
       className="oplace"
       data-in={entered && shape !== null}
       style={{ transform: `translate(${rect.x}px, ${rect.y}px)` }}
-      {...mouse}
     >
       <div
         className="oshape"
@@ -289,8 +354,34 @@ function Surface({
         <div key={shown} ref={measured} className="olayer" data-card={card} data-swapped={old !== null}>
           {children(shown)}
         </div>
+        <Mark app={app} on={shown} />
       </div>
+      {closable && onDismiss && (
+        <button
+          className="oclose"
+          data-on={over && shape !== null}
+          title="Dismiss"
+          aria-label="Dismiss"
+          onClick={() => void onDismiss()}
+        >
+          <CloseIcon />
+        </button>
+      )}
     </div>
+  );
+}
+
+/** The logo stays one thing while the shape around it changes: it moves and
+ *  grows with it, and gives way to the pill. */
+function Mark({ app, on }: { app: CallApp | null | undefined; on: Shape }) {
+  // Still there while the shape turns into the pill or slides out.
+  const last = useRef(app);
+  if (app !== undefined) last.current = app;
+  const icon = useAppIcon(last.current);
+  return (
+    <span className="omark" data-on={on} data-app={last.current} aria-hidden>
+      {icon ? <img key={icon} src={icon} alt="" draggable={false} /> : <Logo />}
+    </span>
   );
 }
 
@@ -447,11 +538,13 @@ function Lines({
 
 /** A button that can also be dragged to move the overlay. */
 function PillButton({
+  className = "opill",
   label,
   onClick,
   onDrag,
   children,
 }: {
+  className?: string;
   label: string;
   onClick: () => void;
   onDrag: () => void;
@@ -465,7 +558,7 @@ function PillButton({
   };
   return (
     <button
-      className="opill"
+      className={className}
       aria-label={label}
       onPointerDown={(e) => (from.current = e.button === 0 ? { x: e.clientX, y: e.clientY } : null)}
       onPointerMove={move}

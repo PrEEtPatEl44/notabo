@@ -121,6 +121,8 @@ fn store_ts_matches_the_rust_commands() {
         }
         "templateId" => json!("standup"),
         "label" => json!("speaker_0"),
+        // Not Google Meet, whose logo comes from the web.
+        "of" => json!("safari"),
         "person" | "event" => Value::Null,
         "name" => json!("Sam"),
         "question" => json!("What did I miss?"),

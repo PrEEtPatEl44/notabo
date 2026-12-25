@@ -12,6 +12,7 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use notabo_core::event::Event;
 
+use crate::app_icon::CallApp;
 use crate::calendar;
 use crate::commands::{self, Db, Recorder, Result};
 use crate::overlay;
@@ -141,6 +142,8 @@ pub struct ReminderView {
     start: DateTime<Utc>,
     /// There's a call to join.
     can_join: bool,
+    /// Whose logo to show.
+    app: Option<CallApp>,
     /// When the reminder goes away by itself.
     until: DateTime<Utc>,
 }
@@ -154,6 +157,7 @@ pub fn view<R: Runtime>(app: &AppHandle<R>) -> Option<ReminderView> {
             title: e.title.clone(),
             start: e.start,
             can_join: e.link.is_some(),
+            app: e.link.as_deref().and_then(CallApp::of_link),
             until: (e.start + AFTER).min(e.end),
         })
 }

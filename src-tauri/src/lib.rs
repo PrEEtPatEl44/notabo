@@ -1,3 +1,4 @@
+mod app_icon;
 mod autostop;
 mod brain;
 mod calendar;
@@ -40,6 +41,7 @@ fn with_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         reminder::dismiss_reminder,
         reminder::snooze_reminder,
         reminder::join_reminder,
+        app_icon::app_icon,
         overlay::overlay_view,
         overlay::overlay_solid,
         overlay::open_recording_note,

@@ -1,5 +1,6 @@
 // Typed wrappers for the calendar commands in src-tauri/src/calendar.rs.
 // Google's tokens stay in Rust and the Keychain.
+import type { CallApp } from "./detect";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
@@ -94,6 +95,8 @@ export interface ReminderMeeting {
   start: string;
   /** There's a call to join. */
   can_join: boolean;
+  /** Whose logo to show; null for Notabo's own. */
+  app: CallApp | null;
   /** When the reminder goes away by itself. */
   until: string;
 }

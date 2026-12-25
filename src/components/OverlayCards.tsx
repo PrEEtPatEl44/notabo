@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { reminder, type ReminderMeeting } from "../lib/calendar";
-import { autoStop, detect, type AutoStopCountdown, type DetectedMeeting } from "../lib/detect";
+import { autoStop, detect, type CallApp, type AutoStopCountdown, type DetectedMeeting } from "../lib/detect";
 import { recording } from "../lib/recording";
-import { ChevronIcon, CloseIcon, Logo } from "./icons";
+import { ChevronIcon } from "./icons";
 
 /** "Remind me again", the same as SNOOZE in src-tauri/src/reminder.rs. */
 const SNOOZE_MS = 2 * 60_000;
@@ -40,12 +40,12 @@ export function startsIn(start: string, now: number) {
 
 function Card({
   name,
-  mark = <span className="card-mark"><Logo /></span>,
+  /** The logo is drawn by the shape itself, over this space. */
+  mark = <span className="ocard__mark" />,
   small,
   title,
   side,
   error = null,
-  onDismiss,
   children,
 }: {
   name: string;
@@ -55,7 +55,6 @@ function Card({
   /** Goes on the same line as the title. */
   side?: ReactNode;
   error?: string | null;
-  onDismiss?: () => void;
   children?: ReactNode;
 }) {
   return (
@@ -67,11 +66,6 @@ function Card({
           <strong>{title}</strong>
         </div>
         {side}
-        {onDismiss && (
-          <button className="iconbtn" title="Dismiss" aria-label="Dismiss" onClick={onDismiss}>
-            <CloseIcon />
-          </button>
-        )}
       </div>
       {error && (
         <p className="ocard__error" role="alert">
@@ -83,15 +77,24 @@ function Card({
   );
 }
 
-export function DetectedCard({ meeting }: { meeting: DetectedMeeting }) {
+/** Tells the overlay not to fold a card that is working or has a problem to show. */
+type Hold = (on: boolean) => void;
+function useHold(on: boolean, onHold: Hold) {
+  useEffect(() => {
+    onHold(on);
+    return () => onHold(false);
+  }, [on, onHold]);
+}
+
+export function DetectedCard({ meeting, onHold }: { meeting: DetectedMeeting; onHold: Hold }) {
   const { busy, error, run } = useAction();
+  useHold(busy || error !== null, onHold);
   return (
     <Card
       name="Meeting detected"
       small="Meeting detected"
       title={meeting.label}
       error={error}
-      onDismiss={() => void detect.dismiss()}
       side={
         <button className="btn btn--primary" disabled={busy} onClick={() => run(detect.takeNotes)}>
           Take notes
@@ -101,8 +104,9 @@ export function DetectedCard({ meeting }: { meeting: DetectedMeeting }) {
   );
 }
 
-export function ReminderCard({ meeting }: { meeting: ReminderMeeting }) {
+export function ReminderCard({ meeting, onHold }: { meeting: ReminderMeeting; onHold: Hold }) {
   const { busy, error, run } = useAction();
+  useHold(busy || error !== null, onHold);
   const [more, setMore] = useState(false);
   const now = useNow(1000);
   // There has to be a reminder left to come back to.
@@ -113,7 +117,6 @@ export function ReminderCard({ meeting }: { meeting: ReminderMeeting }) {
       small={startsIn(meeting.start, now)}
       title={meeting.title}
       error={error}
-      onDismiss={() => void reminder.dismiss()}
     >
       <div className="ocard__actions">
         <button className="btn btn--primary" disabled={busy} onClick={() => run(() => reminder.join(true))}>
@@ -137,6 +140,28 @@ export function ReminderCard({ meeting }: { meeting: ReminderMeeting }) {
       )}
     </Card>
   );
+}
+
+const icons = new Map<CallApp, Promise<string | null>>();
+/** The call app's own logo, asked for once. */
+export function useAppIcon(app: CallApp | null | undefined) {
+  const [icon, setIcon] = useState<string | null>(null);
+  useEffect(() => {
+    setIcon(null);
+    if (!app) return;
+    let current = true;
+    const asked = icons.get(app) ?? detect.icon(app).catch(() => null);
+    icons.set(app, asked);
+    void asked.then((i) => {
+      // Offline, say: ask again next time.
+      if (!i) icons.delete(app);
+      if (current) setIcon(i);
+    });
+    return () => {
+      current = false;
+    };
+  }, [app]);
+  return icon;
 }
 
 /** Rust owns the deadline and stops the recording; this only shows it. */
