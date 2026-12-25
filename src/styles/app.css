@@ -153,12 +153,10 @@ kbd { padding: 0 5px; border: 1px solid var(--border-strong); border-radius: 4px
 .row__end { flex: none; margin-left: auto; color: var(--fg-muted); white-space: nowrap; font-variant-numeric: tabular-nums; transition: opacity var(--fast) var(--ease); }
 .rowitem:hover .row__end, .rowitem:has(.row__action:focus-visible) .row__end { opacity: 0; }
 /* Read after the name, shown before it. */
-.platform { order: -1; display: grid; place-items: center; flex: none; width: 32px; height: 32px; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--bg-raised); color: var(--fg-muted); }
-.platform svg { width: 16px; height: 16px; }
-.platform[data-platform="zoom"] svg, .platform[data-platform="google_meet"] svg { width: 20px; height: 20px; }
-.platform[data-platform="zoom"] { border-color: transparent; background: #0b5cff; color: #fff; }
-.platform[data-platform="teams"] { border-color: transparent; background: #5059c9; color: #fff; }
-.platform[data-platform="slack"] { border-color: transparent; background: #4a154b; color: #fff; }
+.platform { order: -1; flex: none; width: 32px; height: 32px; object-fit: contain; }
+/* App icons have room around them; this one comes without. */
+.platform[data-platform="google_meet"] { padding: 3px; }
+.platform--plain { display: grid; place-items: center; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--bg-raised); color: var(--fg-muted); }
 @media (max-width: 860px) {
   .day { grid-template-columns: minmax(0, 1fr); }
   .day__label { padding-bottom: 0; }

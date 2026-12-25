@@ -617,6 +617,8 @@ export function install() {
       }
       // Real logos come from the Mac or from Google; this one is made up.
       case "app_icon":
+        // `?demo&icons`: the real ones, from files kept out of git.
+        if (location.search.includes("icons")) return ["zoom", "google_meet"].includes(a.of) ? `/reference/icons/${a.of}.png` : null;
         return (window as any).__mockIcons?.[a.of] ?? mockIcon;
       case "overlay_view":
         return { ...overlayView };

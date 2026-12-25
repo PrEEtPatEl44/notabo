@@ -9,7 +9,7 @@ export interface DetectedMeeting {
 }
 
 /** The apps in src-tauri/src/app_icon.rs. */
-export type CallApp = "zoom" | "google_meet" | "chrome" | "arc" | "edge" | "brave" | "safari" | "firefox";
+export type CallApp = "zoom" | "google_meet" | "teams" | "slack" | "chrome" | "arc" | "edge" | "brave" | "safari" | "firefox";
 
 export const detect = {
   takeNotes: () => invoke<void>("take_notes_for_detected"),
