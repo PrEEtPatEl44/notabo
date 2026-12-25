@@ -6,8 +6,10 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate, TimeZone, Utc};
 use notabo_core::{MeetingId, RecipeScope};
 use notabo_llm::library::{Input, Meeting, Place, prompt, words};
+use notabo_store::{LibraryChat, LibraryExchange};
 use serde::Serialize;
-use tauri::{Emitter, Manager};
+use tauri::{Emitter, Manager, State};
+use uuid::Uuid;
 
 use crate::commands::{Db, ai_client, expand_recipe, load_settings};
 
@@ -30,6 +32,8 @@ enum Event {
 
 #[derive(Serialize, Debug)]
 pub struct Answer {
+    /// The saved chat it's in; null if that was deleted meanwhile.
+    chat: Option<Uuid>,
     content: String,
     /// Where each `[T#]` in the answer points.
     cites: BTreeMap<u32, Place>,
@@ -45,7 +49,8 @@ struct Looked {
 
 /// Answers a question from the meetings it's about. `history` is the
 /// conversation so far (role, text) and `previous` the meetings its last answer
-/// came from: a follow-up is about those too. The conversation isn't saved.
+/// came from: a follow-up is about those too. The answer is saved in the chat
+/// `chat_id`, or in a new one without it, even if the UI has moved on.
 #[tauri::command]
 pub async fn ask_library<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -54,11 +59,12 @@ pub async fn ask_library<R: tauri::Runtime>(
     recipe_command: Option<String>,
     history: Vec<(String, String)>,
     previous: Vec<MeetingId>,
+    chat_id: Option<Uuid>,
 ) -> Result<Answer> {
     let db = app.state::<Db>();
     let typed = question.trim().to_string();
     let weekly = recipe_command.as_deref() == Some("weekly-recap");
-    let (question, _) = expand_recipe(
+    let (question, label) = expand_recipe(
         &db,
         typed.clone(),
         recipe_command.as_deref(),
@@ -132,21 +138,50 @@ pub async fn ask_library<R: tauri::Runtime>(
     if content.is_empty() {
         return Err("The AI model returned an empty answer; try again".into());
     }
-    let cites = notabo_llm::chat::cited(&content, &vec![(0, 0); places.len()])
-        .into_keys()
-        .map(|n| (n, places[n as usize - 1].clone()))
+    let cites: BTreeMap<u32, Place> =
+        notabo_llm::chat::cited(&content, &vec![(0, 0); places.len()])
+            .into_keys()
+            .map(|n| (n, places[n as usize - 1].clone()))
+            .collect();
+    let meetings: Vec<Looked> = meetings
+        .iter()
+        .map(|m| Looked {
+            id: m.id,
+            title: m.title.into(),
+        })
         .collect();
+    let json = |v: serde_json::Result<serde_json::Value>| v.map_err(|e| e.to_string());
+    let exchange = LibraryExchange {
+        // A recipe's own prompt isn't something the user asked.
+        question: typed,
+        label,
+        answer: content.clone(),
+        cites: json(serde_json::to_value(&cites))?,
+        meetings: json(serde_json::to_value(&meetings))?,
+    };
+    let chat = db.run(|s| s.append_library_exchange(chat_id, &exchange))?;
     Ok(Answer {
+        chat,
         content,
         cites,
-        meetings: meetings
-            .iter()
-            .map(|m| Looked {
-                id: m.id,
-                title: m.title.into(),
-            })
-            .collect(),
+        meetings,
     })
+}
+
+/// Saved chats about all meetings, the last one used first.
+#[tauri::command]
+pub fn list_library_chats(db: State<'_, Db>) -> Result<Vec<LibraryChat>> {
+    db.run(|s| s.library_chats())
+}
+
+#[tauri::command]
+pub fn get_library_chat(db: State<'_, Db>, chat_id: Uuid) -> Result<Vec<LibraryExchange>> {
+    db.run(|s| s.library_chat(chat_id))
+}
+
+#[tauri::command]
+pub fn delete_library_chat(db: State<'_, Db>, chat_id: Uuid) -> Result<()> {
+    db.run(|s| s.delete_library_chat(chat_id))
 }
 
 /// The meetings to answer from.

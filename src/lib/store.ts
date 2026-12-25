@@ -1,6 +1,7 @@
 // Typed wrappers for the store commands in src-tauri/src/commands.rs.
 // Tests replace these calls with mockIPC from @tauri-apps/api/mocks.
 import { invoke } from "@tauri-apps/api/core";
+import type { Platform } from "./calendar";
 
 export type Channel = "mic" | "system";
 
@@ -9,7 +10,7 @@ export interface Meeting {
   title: string;
   started_at: string;
   ended_at: string | null;
-  platform: string | null;
+  platform: Platform | null;
   kind: string | null;
   calendar_event_id: string | null;
   template_id: string | null;
@@ -21,6 +22,8 @@ export interface MeetingSummary {
   started_at: string;
   ended_at: string | null;
   deleted_at: string | null;
+  /** Where the call was: as detected, or else as planned. */
+  platform: Platform | null;
 }
 
 export type SourceRef =
@@ -78,9 +81,8 @@ export const store = {
   getMeeting: (id: string) => invoke<MeetingRecord | null>("get_meeting", { id }),
   listMeetings: (limit = 50, offset = 0) =>
     invoke<MeetingSummary[]>("list_meetings", { limit, offset }),
-  /** By meeting id; meetings where nothing was said are left out. */
-  /** Who spoke in each meeting, besides you, as far as their names are known. */
-  whoSpoke: () => invoke<Record<string, string[]>>("who_spoke"),
+  /** Who was in each meeting, besides you, as far as their names are known. */
+  whoWasIn: () => invoke<Record<string, string[]>>("who_was_in"),
   renameMeeting: (id: string, title: string) => changing(invoke<void>("rename_meeting", { id, title })),
   /** Old notes without a real name that say enough to get one. */
   countUnnamed: () => invoke<number>("count_unnamed"),
@@ -92,5 +94,5 @@ export const store = {
   trashMeeting: (id: string) => changing(invoke<void>("trash_meeting", { id })),
   restoreMeeting: (id: string) => changing(invoke<void>("restore_meeting", { id })),
   listTrash: () => invoke<MeetingSummary[]>("list_trash"),
-  emptyTrash: () => invoke<number>("empty_trash"),
+  emptyTrash: () => changing(invoke<number>("empty_trash")),
 };

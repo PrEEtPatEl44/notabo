@@ -7,7 +7,7 @@ import { onNotesChanged, store, type MeetingSummary } from "./store";
 export interface Meetings {
   /** Newest first; null until loaded. */
   notes: MeetingSummary[] | null;
-  /** Names of who spoke in each note, by its id. */
+  /** Names of who was in each meeting, by its note's id. */
   people: Record<string, string[]>;
   /** The note being recorded now. */
   recordingId: string | null;
@@ -19,7 +19,7 @@ export function useMeetings(): Meetings {
   const [recordingId, setRecordingId] = useState<string | null>(null);
   const load = useCallback(() => {
     store.listMeetings(200).then(setNotes, () => setNotes([]));
-    store.whoSpoke().then(setPeople, () => setPeople({}));
+    store.whoWasIn().then(setPeople, () => setPeople({}));
     recording.status().then((s) => setRecordingId(s?.meeting_id ?? null), () => setRecordingId(null));
   }, []);
   useEffect(() => {

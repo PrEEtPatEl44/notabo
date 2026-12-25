@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
-import { calendar, isOn, nameOf, onCalendar, platformName, type CalendarEvent, type CalendarView } from "../lib/calendar";
-import { CalendarIcon } from "./icons";
-import { duration, someNames } from "../lib/meetings";
-import { initial } from "../lib/speakers";
+import { calendar, isOn, onCalendar, type CalendarEvent, type CalendarView } from "../lib/calendar";
+import { CalendarIcon, RedoIcon } from "./icons";
+import { PlatformIcon } from "./PlatformIcon";
 
-/** What's left of today, and tomorrow, side by side. One click opens an event's note. */
+/** What's left of today, then tomorrow. One click opens an event's note. */
 export function ComingUp({
   onOpenNote,
   onOpenSettings,
@@ -28,6 +27,26 @@ export function ComingUp({
     };
   }, []);
 
+  const [refresh, setRefresh] = useState<"busy" | "done" | null>(null);
+  useEffect(() => {
+    if (refresh !== "done") return;
+    const t = setTimeout(() => setRefresh(null), 2500);
+    return () => clearTimeout(t);
+  }, [refresh]);
+  const readNow = async () => {
+    setRefresh("busy");
+    try {
+      await calendar.refresh();
+      const latest = await calendar.view();
+      setView(latest);
+      setError(null);
+      setRefresh(latest.error ? null : "done");
+    } catch (e) {
+      setError(String(e));
+      setRefresh(null);
+    }
+  };
+
   const open = (e: CalendarEvent) =>
     calendar.openEvent(e.id).then(
       (id) => onOpenNote(id, isOn(e)),
@@ -38,6 +57,15 @@ export function ComingUp({
   const problem = error ?? view.error;
   return (
     <section aria-label="Coming up">
+      {view.account && (
+        <div className="coming">
+          <h2>Coming up</h2>
+          <span role="status">{refresh === "done" && "Up to date"}</span>
+          <button className="iconbtn" aria-label="Refresh calendar" title="Refresh calendar" aria-busy={refresh === "busy"} disabled={refresh === "busy"} onClick={() => void readNow()}>
+            <RedoIcon />
+          </button>
+        </div>
+      )}
       {problem && (
         <p className="alert" role="alert">
           {problem}
@@ -54,33 +82,21 @@ export function ComingUp({
       ) : (
         <div className="days">
           {twoDays(view.upcoming).map(({ name, date, events }) => (
-            <section key={name} aria-label={name}>
-              <h2>
+            <section key={name} className="day" aria-label={name}>
+              <h3 className="day__label">
                 {name} <span>{date}</span>
-              </h2>
-              {events.length === 0 && <p>{name === "Today" ? "Nothing else today" : "No meetings tomorrow"}</p>}
+              </h3>
+              {events.length === 0 && <p>{name === "Today" ? "Nothing else today" : "No meetings"}</p>}
               <ul>
                 {events.map((e) => (
                   <li key={e.id}>
-                    <button className="event" data-row data-on={isOn(e) || undefined} onClick={() => void open(e)}>
-                      <span className="event__text">
-                        <span className="event__title">{e.title}</span>
-                        <span className="event__who">{[e.platform && platformName(e.platform), e.attendees.length ? someNames(e.attendees.map(nameOf)) : duration(e.start, e.end)]
-                            .filter(Boolean)
-                            .join(" · ")}</span>
+                    <button className="row" data-row data-on={isOn(e) || undefined} onClick={() => void open(e)}>
+                      <span className="row__text">
+                        <span className="row__title">{e.title}</span>
+                        <span className="row__sub">{[time.format(new Date(e.start)), isOn(e) && startsIn(e)].filter(Boolean).join(" · ")}</span>
                       </span>
-                      <span className="event__at">{isOn(e) ? startsIn(e) : time.format(new Date(e.start))}</span>
-                      {isOn(e) ? (
-                        <span className="btn btn--primary">Take notes</span>
-                      ) : (
-                        <span className="faces" aria-hidden>
-                          {e.attendees.slice(0, 4).map((a, i) => (
-                            <span key={a.email} className="avatar" data-voice={(i % 5) + 1}>
-                              {initial(nameOf(a))}
-                            </span>
-                          ))}
-                        </span>
-                      )}
+                      <PlatformIcon platform={e.platform} event />
+                      {isOn(e) && <span className="btn btn--primary">Take notes</span>}
                     </button>
                   </li>
                 ))}

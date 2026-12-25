@@ -128,6 +128,7 @@ fn store_ts_matches_the_rust_commands() {
         "run" => json!(1),
         "history" => json!([["user", "Hi"]]),
         "previous" => json!([id]),
+        "chatId" => json!(id),
         "recipe" => json!({ "id": "", "slash_command": "/my-recap", "name": "My recap",
                             "prompt": "Recap", "scope": "single_meeting", "built_in": false }),
         "blocks" => json!([{ "text": "- a", "ai_generated": true, "sources": [] }]),

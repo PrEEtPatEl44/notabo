@@ -3,10 +3,11 @@ import { ConfirmTrash } from "../components/ConfirmTrash";
 import { ComingUp } from "../components/ComingUp";
 import { ChatBox } from "../components/ChatBox";
 import { ExpandIcon, PlusIcon, ServerIcon, TrashIcon } from "../components/icons";
+import { PlatformIcon } from "../components/PlatformIcon";
 import { AskAll, Conversation } from "../components/LibraryChat";
 import type { Place } from "../lib/chat";
 import type { LibraryChat } from "../lib/libraryChat";
-import { byDay, clockTime, duration, someNames, type Meetings } from "../lib/meetings";
+import { byDay, clockTime, type Meetings } from "../lib/meetings";
 import { store, type MeetingSummary } from "../lib/store";
 
 export function HomePage({
@@ -81,19 +82,18 @@ export function HomePage({
             // The card above has what's left of today.
             const day = label === "Today" ? "Earlier today" : label;
             return (
-              <section key={day} aria-label={day}>
+              <section key={day} className="day" aria-label={day}>
                 <h3 className="day__label">{day}</h3>
                 <ul className="rows">
                   {items.map((n) => (
                     <li key={n.id} className="rowitem">
-                      <button className="pastnote" data-row onClick={() => onOpenNote(n.id)}>
-                        <span className="pastnote__text">
-                          <span className="pastnote__title">{n.title || "Untitled"}</span>
-                          <span className="pastnote__meta">
-                            {[clockTime(n.started_at), n.ended_at && duration(n.started_at, n.ended_at)].filter(Boolean).join(", ")}
-                          </span>
+                      <button className="row pastnote" data-row onClick={() => onOpenNote(n.id)}>
+                        <span className="row__text">
+                          <span className="row__title">{n.title || "Untitled"}</span>
+                          {people[n.id]?.length > 0 && <span className="row__sub">{people[n.id].join(", ")}</span>}
                         </span>
-                        <span className="pastnote__who">{someNames(people[n.id] ?? [])}</span>
+                        <PlatformIcon platform={n.platform} />
+                        <span className="row__end">{clockTime(n.started_at)}</span>
                       </button>
                       <button
                         className="iconbtn row__action"

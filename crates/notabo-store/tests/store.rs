@@ -7,10 +7,10 @@ use notabo_core::{
     Channel, Meeting, MeetingId, MeetingKind, MeetingPlatform, NoteBlock, Recipe, RecipeScope,
     SourceRef, Template, TranscriptSegment,
 };
-use notabo_store::{Store, StoreError};
+use notabo_store::{LibraryExchange, Store, StoreError};
 use uuid::Uuid;
 
-const LATEST: usize = 10;
+const LATEST: usize = 11;
 
 fn segment(id: MeetingId, channel: Channel, at: u64, text: &str) -> TranscriptSegment {
     TranscriptSegment {
@@ -985,4 +985,128 @@ fn how_posting_the_consent_message_went_is_kept_until_the_note_is_deleted() {
     store.trash(id).unwrap();
     store.empty_trash().unwrap();
     assert_eq!(store.consent_post(id).unwrap(), None);
+}
+
+fn exchange(question: &str, about: &[MeetingId]) -> LibraryExchange {
+    let meetings: Vec<_> = about
+        .iter()
+        .map(|id| serde_json::json!({ "id": id, "title": "Garden" }))
+        .collect();
+    LibraryExchange {
+        question: question.into(),
+        label: None,
+        answer: "Tulips [T1]".into(),
+        cites: serde_json::json!({ "1": { "meeting_id": about[0], "title": "Garden", "span": [0, 300] } }),
+        meetings: meetings.into(),
+    }
+}
+
+#[test]
+fn chats_about_all_meetings_are_kept_and_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notes.db");
+    let id = Uuid::now_v7();
+    let (first, second) = {
+        let store = Store::open(&path).unwrap();
+        let first = store
+            .append_library_exchange(None, &exchange("What about tulips?", &[id]))
+            .unwrap()
+            .unwrap();
+        let mut recipe = exchange("The whole prompt", &[id]);
+        recipe.label = Some("/weekly-recap".into());
+        let second = store
+            .append_library_exchange(None, &recipe)
+            .unwrap()
+            .unwrap();
+        // Carrying on with the first makes it the latest, under the same name.
+        let same = store
+            .append_library_exchange(Some(first), &exchange("And roses?", &[id]))
+            .unwrap();
+        assert_eq!(same, Some(first));
+        (first, second)
+    };
+
+    let store = Store::open(&path).unwrap();
+    let titles = |s: &Store| -> Vec<String> {
+        s.library_chats()
+            .unwrap()
+            .into_iter()
+            .map(|c| c.title)
+            .collect()
+    };
+    assert_eq!(titles(&store), ["What about tulips?", "/weekly-recap"]);
+    let kept = store.library_chat(first).unwrap();
+    assert_eq!(
+        kept,
+        [
+            exchange("What about tulips?", &[id]),
+            exchange("And roses?", &[id])
+        ]
+    );
+
+    store.delete_library_chat(first).unwrap();
+    assert_eq!(titles(&store), ["/weekly-recap"]);
+    assert!(store.library_chat(first).unwrap().is_empty());
+    assert_eq!(store.library_chat(second).unwrap().len(), 1);
+    // An answer that arrives after its chat was deleted doesn't bring it back.
+    let late = store.append_library_exchange(Some(first), &exchange("Late", &[id]));
+    assert_eq!(late.unwrap(), None);
+    assert_eq!(titles(&store), ["/weekly-recap"]);
+}
+
+#[test]
+fn deleting_a_meeting_for_good_deletes_the_answers_that_drew_on_it() {
+    let store = Store::open_in_memory().unwrap();
+    let gone = meeting_at("Gone", Utc::now());
+    let stays = meeting_at("Stays", Utc::now());
+    store.insert_meeting(&gone).unwrap();
+    store.insert_meeting(&stays).unwrap();
+    let mixed = store
+        .append_library_exchange(None, &exchange("Keep", &[stays.id]))
+        .unwrap()
+        .unwrap();
+    store
+        .append_library_exchange(Some(mixed), &exchange("Both", &[stays.id, gone.id]))
+        .unwrap();
+    store
+        .append_library_exchange(None, &exchange("Only gone", &[gone.id]))
+        .unwrap();
+
+    store.trash(gone.id).unwrap();
+    assert_eq!(
+        store.library_chats().unwrap().len(),
+        2,
+        "trash can be undone"
+    );
+    store.purge(gone.id).unwrap();
+    let left = store.library_chats().unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].id, mixed);
+    assert_eq!(
+        store.library_chat(mixed).unwrap(),
+        [exchange("Keep", &[stays.id])]
+    );
+}
+
+#[test]
+fn lists_say_where_a_meeting_was_and_who_was_in_it() {
+    let store = Store::open_in_memory().unwrap();
+    let note = store.create_meeting("Garden").unwrap();
+    let event: notabo_core::event::Event = serde_json::from_value(serde_json::json!({
+        "id": "e1", "title": "Garden", "start": Utc::now(), "end": Utc::now(),
+        "platform": "google_meet",
+        "attendees": [
+            { "name": "Ada", "email": "ada@example.com", "reply": "accepted" },
+            { "name": "Bo", "email": "bo@example.com", "reply": "declined" },
+            { "name": null, "email": "sam.lee@example.com", "reply": "none" },
+        ],
+    }))
+    .unwrap();
+    store.link_event(note.id, &event, false).unwrap();
+    let platform = || store.list_meetings(1, 0).unwrap()[0].platform;
+    assert_eq!(platform(), Some(MeetingPlatform::GoogleMeet), "as planned");
+    store.set_platform(note.id, MeetingPlatform::Zoom).unwrap();
+    assert_eq!(platform(), Some(MeetingPlatform::Zoom), "as detected");
+    assert_eq!(store.who_was_in().unwrap()[&note.id], ["Ada", "Sam Lee"]);
+    assert!(store.who_spoke().unwrap().is_empty());
 }

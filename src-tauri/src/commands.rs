@@ -77,8 +77,8 @@ pub fn list_meetings(
 }
 
 #[tauri::command]
-pub fn who_spoke(db: State<'_, Db>) -> Result<std::collections::HashMap<MeetingId, Vec<String>>> {
-    with(&db, |s| s.who_spoke())
+pub fn who_was_in(db: State<'_, Db>) -> Result<std::collections::HashMap<MeetingId, Vec<String>>> {
+    with(&db, |s| s.who_was_in())
 }
 
 #[tauri::command]

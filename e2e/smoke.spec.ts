@@ -13,7 +13,7 @@ const TODAY = /^(Earlier today|Yesterday)$/;
 const stop = (page: Page) => page.getByRole("button", { name: "Stop", exact: true }).click();
 /** The note's tabs: "AI notes", "My notes" or "Transcript". */
 const tab = (page: Page, name: string) => page.locator(".tabs").getByRole("button", { name, exact: true }).click();
-/** The sidebar lists recent notes too, so rows are looked up in the page itself. */
+/** Rows are looked up in the page itself, not the sidebar. */
 const main = (page: Page) => page.getByRole("main");
 const newNote = (page: Page) => page.locator(".hometop").getByRole("button", { name: "New note" }).click();
 /** Waits for the scripted call's last line, then goes back to the notes. */
@@ -115,7 +115,9 @@ test("Home, its chat and the chat page keep the same margins", async ({ page }) 
     const column = await edges(".days");
     expect(await edges(".askbar")).toEqual(column);
     expect((await edges(".hometop h1"))[0]).toBe(column[0]);
-    expect((await edges(".pastnote__title"))[0]).toBe(column[0]);
+    expect((await edges(".past ~ .day .day__label"))[0]).toBe(column[0]);
+    // Past meetings line up with the ones in the card.
+    expect(await edges(".past ~ .day .row__title")).toEqual([(await edges(".days .row__title"))[0], expect.any(Number)]);
 
     const ask = page.getByRole("textbox", { name: "Ask about your meetings" });
     await ask.fill("What do I owe people?");
@@ -129,6 +131,50 @@ test("Home, its chat and the chat page keep the same margins", async ({ page }) 
     await page.getByRole("button", { name: "New chat" }).click();
     await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Home", exact: true }).click();
   }
+});
+
+test("chats are saved: open, carry on with and delete earlier ones", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/?demo");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const talk = page.getByRole("log", { name: "Chat about all meetings" });
+  const ask = page.getByRole("textbox", { name: "Ask about your meetings" });
+  const french = "When does the French version ship?";
+
+  // The button opens the page; the arrow next to it only lists chats.
+  await nav.getByRole("button", { name: "Recent chats" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Meetings");
+  await nav.getByRole("button", { name: french }).click();
+  await expect(talk).toContainText("first week of February");
+  await expect(nav.getByRole("button", { name: french })).toHaveAttribute("aria-current", "page");
+  await ask.fill("And who tells the customer?");
+  await ask.press("Enter");
+  await expect(talk.getByRole("button", { name: "Copy" })).toHaveCount(2);
+  await expect(nav.getByRole("list", { name: "Recent chats" }).getByRole("listitem")).toHaveCount(4);
+
+  // Leaving while it answers: the answer is in its own chat, not on screen.
+  await page.getByRole("button", { name: "New chat" }).click();
+  await ask.fill("What is late?");
+  await ask.press("Enter");
+  await page.getByRole("main").getByRole("button", { name: "Recent chats" }).click();
+  await page.getByRole("menuitemradio", { name: /What did Maya ask for/ }).click();
+  await expect(talk).toContainText("real customer data before it ships");
+  await expect(nav.getByRole("button", { name: "What is late?" })).toBeVisible();
+  await expect(talk).not.toContainText("What is late?");
+  await nav.getByRole("button", { name: "What is late?" }).click();
+  await expect(talk).toContainText("You owe two things");
+
+  // The page starts with earlier chats and recipes.
+  await page.getByRole("button", { name: "New chat" }).click();
+  const recent = page.getByRole("region", { name: "Recent chats" });
+  await expect(recent.getByRole("listitem")).toHaveCount(5);
+  await recent.getByRole("button", { name: "Delete What is late?" }).click();
+  await page.getByRole("button", { name: "Delete chat" }).click();
+  await expect(recent.getByRole("listitem")).toHaveCount(4);
+  await page.getByRole("region", { name: "Recipes" }).getByRole("button", { name: "Weekly recap" }).click();
+  await expect(talk.getByText("/weekly-recap", { exact: true })).toBeVisible();
+  await expect(talk.getByRole("button", { name: "Copy" })).toHaveCount(1);
+  expect(errors).toEqual([]);
 });
 
 test("my notes: what I typed last is kept when the note closes at once", async ({ page }) => {
@@ -149,6 +195,9 @@ test("sidebar hides and comes back, and stays as it was left", async ({ page }) 
   await page.reload();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Meetings");
   await expect(nav).toHaveCount(0);
+  // The page is the whole window: no second edge inside the window's own.
+  expect(await page.getByRole("main").boundingBox()).toEqual({ x: 0, y: 0, width: 1200, height: 800 });
+  await expect(page.getByRole("main")).toHaveCSS("border-top-width", "0px");
   await page.getByRole("button", { name: "Show sidebar" }).click();
   await expect(nav).toBeVisible();
   await page.keyboard.press("ControlOrMeta+\\");
@@ -907,6 +956,13 @@ test("calendar: connect in Settings, start the next meeting's note from Home", a
   await expect(next.getByRole("region", { name: "Tomorrow" })).toContainText("Design review");
   await expect(next.getByText("Planning")).toHaveCount(0);
 
+  // Reads the calendar at once, not at the next sync.
+  await page.evaluate(() => ((window as any).__mockNewEvents = ["Just added"]));
+  await expect(next.getByText("Just added")).toHaveCount(0);
+  await next.getByRole("button", { name: "Refresh calendar" }).click();
+  await expect(next.getByRole("region", { name: "Tomorrow" })).toContainText("Just added");
+  await expect(next.getByRole("status")).toHaveText("Up to date");
+
   // Time set aside for myself: a note, but nothing to transcribe.
   await next.getByRole("button", { name: /Write the proposal/ }).click();
   await expect(page.getByLabel("Note title")).toHaveValue("Write the proposal");
@@ -943,19 +999,21 @@ test("titles: old notes get one when asked, and one I typed stays", async ({ pag
   await stop(page);
   const title = page.getByLabel("Note title");
   const nav = page.locator(".sidebar");
+  const listed = async (name: string) => {
+    await nav.getByRole("button", { name: "Home" }).click();
+    await expect(main(page).locator(".pastnote")).toContainText(name);
+  };
   const named = (to: string) => page.evaluate((to) => (window as any).__mockName(to), to);
   // Looking at the title isn't naming the note.
   await title.click();
   await named("Roof repairs");
   await expect(title).toHaveValue("Roof repairs");
   await title.blur();
-  await expect(nav.getByText("Roof repairs")).toBeVisible();
   // Nor is a new title put under what I'm typing.
   await title.fill("My own");
   await named("Something else");
   await expect(title).toHaveValue("My own");
   await title.press("Enter");
-  await expect(nav.getByText("My own")).toBeVisible();
 
   await tab(page, "My notes");
   await page.getByRole("textbox", { name: "My notes" }).fill("the pump leaks");
@@ -963,7 +1021,7 @@ test("titles: old notes get one when asked, and one I typed stays", async ({ pag
   await nav.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Name it" }).click();
   await expect(page.getByRole("status")).toHaveText("1 note has a new title.");
-  await expect(nav.getByText("Pump repairs")).toBeVisible();
+  await listed("Pump repairs");
 });
 
 test("details: what the calendar says about a note, and linking it by hand", async ({ page }) => {

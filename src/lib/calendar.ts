@@ -50,6 +50,8 @@ export interface CalendarView {
 
 export const calendar = {
   view: () => invoke<CalendarView>("calendar_view"),
+  /** Reads the calendar now; resolves once that's done, also if it failed (see `view().error`). */
+  refresh: () => invoke<void>("refresh_calendar"),
   /** Opens Google in the browser; resolves once the events are here. */
   connect: () => invoke<void>("connect_calendar"),
   disconnect: () => invoke<void>("disconnect_calendar"),

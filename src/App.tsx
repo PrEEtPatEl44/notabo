@@ -88,10 +88,9 @@ export default function App() {
       ) : (
       <Sidebar
         route={route}
-        noteId={noteId}
-        meetings={meetings}
+        recording={meetings.recordingId !== null}
+        chat={chat}
         onNavigate={setRoute}
-        onOpenNote={openNote}
         onSearch={() => setSearching(true)}
         onHide={() => setWide(true)}
       />
@@ -117,7 +116,7 @@ export default function App() {
         {route === "note" && noteId && (
           <NotePage key={noteId} meetingId={noteId} startNow={noteId === startId} at={at} onHome={() => setRoute("home")} onOpenNote={openNote} />
         )}
-        {route === "chat" && <ChatPage chat={chat} onOpenPlace={openPlace} />}
+        {route === "chat" && <ChatPage chat={chat} onOpenPlace={openPlace} onOpenRecipes={() => setRoute("recipes")} />}
         {route === "recipes" && <RecipesPage />}
         {route === "settings" && <SettingsPage onChanged={refreshStatus} />}
       </main>

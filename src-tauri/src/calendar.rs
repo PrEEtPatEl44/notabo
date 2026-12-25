@@ -585,6 +585,14 @@ pub fn calendar_view(db: State<'_, Db>, calendar: State<'_, Calendar>) -> Result
     })
 }
 
+/// Reads the calendar now, rather than at the next sync. What went wrong, if
+/// anything, is in `calendar_view`.
+#[tauri::command]
+pub async fn refresh_calendar<R: Runtime>(app: AppHandle<R>) -> Result<()> {
+    sync(&app).await;
+    Ok(())
+}
+
 /// Asks for read-only calendar access in the browser, then reads the events.
 #[tauri::command]
 pub async fn connect_calendar<R: Runtime>(app: AppHandle<R>) -> Result<()> {
