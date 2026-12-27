@@ -760,6 +760,8 @@ async function openOverlay(page: Page, query = "") {
   await page.goto(`/${query}#overlay`);
   // Before it slides in it waits further out, where the mouse would miss it a moment later.
   await expect(page.locator('.oplace[data-in="true"]')).toBeVisible();
+  // …and while it slides, a slow machine can point at where it was.
+  await page.locator(".oshape").evaluate((el) => Promise.allSettled(el.getAnimations().map((a) => a.finished)));
 }
 const pill = (page: Page) => page.getByRole("button", { name: /^Open Notabo/ });
 
