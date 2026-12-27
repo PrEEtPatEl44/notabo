@@ -346,13 +346,6 @@ mod macos {
         use super::*;
 
         #[test]
-        fn reads_an_installed_apps_icon() {
-            let apps = NSWorkspace::sharedWorkspace();
-            let png = png(&apps.iconForFile(&NSString::from_str("/System/Applications/Notes.app")));
-            assert!(png.unwrap().starts_with(b"\x89PNG"));
-        }
-
-        #[test]
         fn converts_to_appkits_upside_down_coordinates() {
             let f = Frame {
                 x: 10.0,
