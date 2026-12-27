@@ -6,7 +6,8 @@ its allowlist and gives the app a session token (kept in the Keychain). With
 it, the app:
 
 - gets a short-lived Deepgram token (10 minutes by default) for each live
-  transcription connection, kept in memory only;
+  transcription connection, kept in memory only. This is only when Deepgram is
+  chosen in Settings: by default, transcription runs on the Mac;
 - sends AI requests (notes, chat) through the server, which adds the
   OpenRouter key and streams the answer back.
 

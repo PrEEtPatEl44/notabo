@@ -120,7 +120,8 @@ function startScript(id: string) {
       setTimeout(() => {
         if (!live || live.paused) return;
         send({ type: "level", channel, level: 0.7 });
-        const speaker = channel === "system" ? "speaker_0" : null;
+        // On-device transcription doesn't tell voices apart.
+        const speaker = channel === "system" && !(window as any).__mockOneGuest ? "speaker_0" : null;
         if (is_final) (transcripts[id] ??= []).push({ channel, text, start_ms: at, speaker });
         send({ type: "transcript", meeting_id: id, channel, speaker, start_ms: at, end_ms: at + 300, text, is_final });
       }, at),
@@ -219,7 +220,7 @@ const consentPosts: Record<string, unknown> = {};
 let settings: Settings = {
   server_url: null,
   appearance: "system",
-  transcription: { provider: "deepgram", model: "nova-3", language: "multi", keep_recordings: false, show_overlay: true },
+  transcription: { engine: "local", model: "nova-3", language: "multi", keep_recordings: false, show_overlay: true },
   ai: { notes_model: "openai/gpt-6-sol", chat_model: "openai/gpt-6-sol" },
   consent: { post_in_chat: false, message: "I'm using Notabo to transcribe this meeting and take notes." },
   detection: { detect_meetings: true, zoom: true, meet: true, auto_stop: true, remind: true },
@@ -461,7 +462,8 @@ export function install() {
           const name = named[`${a.id}/${label}`];
           return {
             label, person_id: name ?? null, named: !!name,
-            name: name ?? (labels.length > 1 ? `Speaker ${i + 1}` : "Them"),
+            // Tests set `__mockOneGuest` to the only person invited.
+            name: name ?? (labels.length > 1 ? `Speaker ${i + 1}` : ((window as any).__mockOneGuest ?? "Them")),
           };
         });
       }

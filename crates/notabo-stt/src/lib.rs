@@ -5,9 +5,10 @@
 //! Implementations land in their own stories:
 //! - Deepgram streaming (default cloud provider)
 //! - OpenRouter speech-to-text (batch fallback)
-//! - Local on-device model (offline / private mode)
+//! - Parakeet Ultra on this Mac (private mode, being tested)
 
 pub mod deepgram;
+pub mod parakeet;
 pub mod token;
 
 use async_trait::async_trait;

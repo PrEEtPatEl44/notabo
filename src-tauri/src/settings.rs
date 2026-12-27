@@ -12,9 +12,11 @@ const KEY: &str = "app";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum TranscriptionProvider {
-    #[default]
+    /// Through the user's Notabo server, which holds the key.
     Deepgram,
     Openrouter,
+    /// Parakeet Ultra on this Mac.
+    #[default]
     Local,
 }
 
@@ -42,9 +44,13 @@ impl Appearance {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Transcription {
-    pub provider: TranscriptionProvider,
+    /// What transcribes. (Named `provider` while Deepgram was the default;
+    /// that old value, saved as `deepgram` for everyone, is deliberately
+    /// ignored.)
+    pub engine: TranscriptionProvider,
+    /// Deepgram's model. The one on this Mac is fixed.
     pub model: String,
-    /// BCP-47 language, or "multi" for automatic.
+    /// BCP-47 language, or "multi" for automatic. Only for Deepgram.
     pub language: String,
     /// Save the meeting audio on this Mac (`recordings/` next to the
     /// database), to play back and reuse. Off by default: audio is only
@@ -57,7 +63,7 @@ pub struct Transcription {
 impl Default for Transcription {
     fn default() -> Self {
         Self {
-            provider: TranscriptionProvider::Deepgram,
+            engine: TranscriptionProvider::default(),
             model: DEFAULT_TRANSCRIPTION_MODEL.into(),
             language: "multi".into(),
             keep_recordings: false,
@@ -197,6 +203,7 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         let s = Settings::load(&store).unwrap();
         assert_eq!(s.ai.chat_model, "openai/gpt-6-sol");
+        assert_eq!(s.transcription.engine, TranscriptionProvider::Local);
         assert_eq!(s.transcription.model, "nova-3");
         assert_eq!(s.transcription.language, "multi");
         assert_eq!(s.server_url, None);
@@ -233,6 +240,23 @@ mod tests {
             assert_eq!(s.consent.message, shown);
             assert!(s.consent.post_in_chat);
         }
+    }
+
+    #[test]
+    fn the_old_default_provider_becomes_this_mac_but_choosing_deepgram_sticks() {
+        let store = Store::open_in_memory().unwrap();
+        let old = r#"{"server_url":"https://p.example.com","transcription":{"provider":"deepgram","model":"nova-3","language":"en","keep_recordings":true,"show_overlay":false}}"#;
+        store.set_setting(KEY, old).unwrap();
+        let mut s = Settings::load(&store).unwrap();
+        assert_eq!(s.transcription.engine, TranscriptionProvider::Local);
+        assert_eq!(s.server_url.as_deref(), Some("https://p.example.com"));
+        assert_eq!(s.transcription.language, "en");
+        assert!(s.transcription.keep_recordings && !s.transcription.show_overlay);
+
+        s.transcription.engine = TranscriptionProvider::Deepgram;
+        s.save(&store).unwrap();
+        let back = Settings::load(&store).unwrap();
+        assert_eq!(back.transcription.engine, TranscriptionProvider::Deepgram);
     }
 
     #[test]

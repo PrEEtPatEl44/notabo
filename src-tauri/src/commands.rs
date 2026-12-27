@@ -415,7 +415,7 @@ pub(crate) fn emit_live<R: tauri::Runtime>(
 }
 
 /// Starts recording `id`: the mic as "Me" and system audio as "Them",
-/// transcribed through the user's Notabo server.
+/// transcribed through the user's Notabo server or on this Mac.
 #[tauri::command]
 pub async fn start_recording<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -426,6 +426,7 @@ pub async fn start_recording<R: tauri::Runtime>(
     id: MeetingId,
 ) -> Result<()> {
     use crate::recording::{Save, Session, Source};
+    use crate::settings::TranscriptionProvider;
     use notabo_stt::deepgram::{DeepgramConfig, DeepgramProvider};
     use notabo_stt::token::ServerTokenSource;
     use std::sync::Arc;
@@ -444,22 +445,31 @@ pub async fn start_recording<R: tauri::Runtime>(
         return Err("This note no longer exists".into());
     }
     let settings = load_settings(&db);
-    let Some(url) = effective_url(&settings, &dev) else {
-        return Err("Connect your Notabo server in Settings first".into());
-    };
-    let Some(token) = effective_token(&secrets, &dev)? else {
-        return Err("Sign in to your Notabo server in Settings first".into());
-    };
-    if settings.transcription.provider != crate::settings::TranscriptionProvider::Deepgram {
-        return Err("Only Deepgram transcription is available so far".into());
-    }
-    let mut config = DeepgramConfig::with_token_source(Arc::new(ServerTokenSource::deepgram(
-        &url,
-        token.clone(),
-    )));
-    config.model = settings.transcription.model.clone();
-    config.language = Some(settings.transcription.language.clone()).filter(|l| !l.is_empty());
-    let provider = Arc::new(DeepgramProvider::new(config));
+    let url = effective_url(&settings, &dev);
+    let (provider, server): (Arc<dyn notabo_stt::SttProvider>, _) =
+        match settings.transcription.engine {
+            TranscriptionProvider::Deepgram => {
+                let url = url.ok_or("Connect your Notabo server in Settings first")?;
+                let token = effective_token(&secrets, &dev)?
+                    .ok_or("Sign in to your Notabo server in Settings first")?;
+                let mut config = DeepgramConfig::with_token_source(Arc::new(
+                    ServerTokenSource::deepgram(&url, token.clone()),
+                ));
+                config.model = settings.transcription.model.clone();
+                config.language =
+                    Some(settings.transcription.language.clone()).filter(|l| !l.is_empty());
+                (Arc::new(DeepgramProvider::new(config)), Some((url, token)))
+            }
+            // Works without a server. If there is one, it's still asked how
+            // to read who's talking in Meet.
+            TranscriptionProvider::Local => (
+                Arc::new(crate::local_stt::provider(&app)?),
+                url.zip(effective_token(&secrets, &dev).ok().flatten()),
+            ),
+            TranscriptionProvider::Openrouter => {
+                return Err("OpenRouter transcription isn't available yet".into());
+            }
+        };
 
     let mut mic = notabo_audio::mic::start().map_err(|e| format!("Microphone: {e}"))?;
     // The capture handle stays alive as the source's guard; its chunks are
@@ -542,7 +552,10 @@ pub async fn start_recording<R: tauri::Runtime>(
     *slot = Some(session);
     #[cfg(target_os = "macos")]
     tauri::async_runtime::spawn(async move {
-        let markers = crate::talking::markers(&url, &token).await;
+        let markers = match server {
+            Some((url, token)) => crate::talking::markers(&url, &token).await,
+            None => Default::default(),
+        };
         crate::talking::watch(&talking, markers);
     });
     recorder.active.store(true, Ordering::Relaxed);

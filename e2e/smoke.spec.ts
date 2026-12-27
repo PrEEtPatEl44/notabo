@@ -600,11 +600,11 @@ test("settings: connect a server, sign in with Google, test the connection", asy
   await page.getByRole("button", { name: "Open Settings" }).click();
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
 
-  // Defaults the user chose: GPT-6 Sol for chat and notes, Deepgram nova-3.
+  // Defaults the user chose: GPT-6 Sol for chat and notes, transcription on this Mac.
   await expect(page.getByLabel("Chat", { exact: true })).toHaveValue("openai/gpt-6-sol");
   await expect(page.getByLabel("Notes", { exact: true })).toHaveValue("openai/gpt-6-sol");
-  await expect(page.getByLabel("Model", { exact: true })).toHaveValue("nova-3");
-  await expect(page.getByRole("combobox", { name: /^Language/ })).toHaveValue("multi");
+  await expect(page.getByRole("combobox", { name: /^Provider/ })).toHaveValue("local");
+  await expect(page.getByLabel("Model", { exact: true })).toHaveCount(0);
 
   // Testing before anything is set explains what's missing.
   await page.getByRole("button", { name: "Test connection" }).click();
@@ -654,6 +654,10 @@ test("settings: toggles and model changes persist across visits", async ({ page 
   const keep = page.getByRole("switch", { name: /Save meeting audio/ });
   await expect(keep).not.toBeChecked();
   await keep.check({ force: true });
+  // Deepgram is a choice, with its own model and language.
+  await page.getByRole("combobox", { name: /^Provider/ }).selectOption("deepgram");
+  await expect(page.getByLabel("Model", { exact: true })).toHaveValue("nova-3");
+  await expect(page.getByRole("combobox", { name: /^Language/ })).toHaveValue("multi");
   const chat = page.getByLabel("Chat", { exact: true });
   await chat.fill("openai/gpt-6.2-sol");
   await chat.press("Enter");
@@ -664,6 +668,7 @@ test("settings: toggles and model changes persist across visits", async ({ page 
   await expect(page.getByLabel("Chat", { exact: true })).toHaveValue("openai/gpt-6.2-sol");
   await expect(page.getByRole("switch", { name: /Stop transcribing by itself/ })).not.toBeChecked();
   await expect(page.getByRole("switch", { name: /Save meeting audio/ })).toBeChecked();
+  await expect(page.getByRole("combobox", { name: /^Provider/ })).toHaveValue("deepgram");
 });
 
 test("settings: appearance follows the Mac until I pick light or dark", async ({ page }) => {
@@ -755,6 +760,8 @@ async function openOverlay(page: Page, query = "") {
   await page.goto(`/${query}#overlay`);
   // Before it slides in it waits further out, where the mouse would miss it a moment later.
   await expect(page.locator('.oplace[data-in="true"]')).toBeVisible();
+  // …and while it slides, a slow machine can point at where it was.
+  await page.locator(".oshape").evaluate((el) => Promise.allSettled(el.getAnimations().map((a) => a.finished)));
 }
 const pill = (page: Page) => page.getByRole("button", { name: /^Open Notabo/ });
 
@@ -1164,5 +1171,17 @@ test("speakers: name a voice from the guest list or by typing, for the whole mee
   await names.nth(2).getByRole("button").click();
   await page.getByRole("button", { name: "Remove name" }).click();
   await expect(names).toHaveText(["Dana", "Me", "Speaker 2", "Dana"]);
+  expect(errors).toEqual([]);
+});
+
+test("speakers: the only guest is named during the call, also without voice numbers", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.addInitScript(() => ((window as any).__mockOneGuest = "Dana"));
+  await page.goto("/");
+  await newNote(page);
+  await tab(page, "Transcript");
+  const transcript = page.getByRole("region", { name: "Transcript" });
+  await expect(transcript.getByText("pricing is my main question.")).toBeVisible();
+  await expect(transcript.locator(".tline__who")).toHaveText(["Dana", "Me"]);
   expect(errors).toEqual([]);
 });

@@ -35,7 +35,8 @@ type Said = { channel: Channel; speaker?: string | null };
 /** The meeting's speakers, kept up to date as new voices are heard. */
 export function useSpeakers(id: string | null, lines: Said[]): Speaker[] {
   const [list, setList] = useState<Speaker[]>([]);
-  const heard = [...new Set(lines.filter((l) => l.channel === "system").map((l) => l.speaker ?? ""))].join("\n");
+  // As JSON, so a voice without a label isn't the same as nobody yet.
+  const heard = JSON.stringify([...new Set(lines.filter((l) => l.channel === "system").map((l) => l.speaker ?? ""))]);
   const load = useCallback(() => {
     if (id) speakers.list(id).then(setList, () => {});
   }, [id]);

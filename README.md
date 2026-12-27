@@ -14,7 +14,7 @@ recipes, and expose everything to agents like Claude through MCP.
 | Area | What it does |
 |---|---|
 | Capture | Mic ("Me") + system audio ("Them"), no meeting bot; in-person mode (mic only) |
-| Transcription | Deepgram streaming (default), OpenRouter speech-to-text, or a local on-device model |
+| Transcription | On this Mac with Parakeet Ultra (default), or Deepgram streaming through your server; OpenRouter speech-to-text later |
 | Notes | Your notes in black, AI additions in grey, per-line source links; templates; `/` picker |
 | Detection | Detects Zoom and Google Meet calls, prompts to take notes, auto-stops |
 | Consent | Posts "this meeting is being transcribed" into the Zoom / Meet chat |
