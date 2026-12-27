@@ -39,10 +39,27 @@ export interface Place {
 
 /** An answer from src-tauri/src/library.rs. */
 export interface LibraryAnswer {
+  /** The saved chat it's in; null if that was deleted meanwhile. */
+  chat: string | null;
   content: string;
   cites: Record<string, Place>;
   /** The meetings it was answered from, best first. */
   meetings: { id: string; title: string }[];
+}
+
+/** A saved chat about all meetings. */
+export interface SavedChat {
+  id: string;
+  /** The first question. */
+  title: string;
+  updated_at: string;
+}
+
+/** A question in a saved chat, and its answer. */
+export interface Exchange extends Pick<LibraryAnswer, "cites" | "meetings"> {
+  question: string;
+  label: string | null;
+  answer: string;
 }
 
 export type LibraryEvent =
@@ -50,9 +67,13 @@ export type LibraryEvent =
   | { type: "delta"; run: number; text: string };
 
 export const library = {
-  /** `previous`: the meetings the last answer came from. */
-  ask: (run: number, question: string, recipeCommand: string | null, history: [string, string][], previous: string[]) =>
-    invoke<LibraryAnswer>("ask_library", { run, question, recipeCommand, history, previous }),
+  /** `previous`: the meetings the last answer came from. Saved in `chatId`, or in a new chat. */
+  ask: (run: number, question: string, recipeCommand: string | null, history: [string, string][], previous: string[], chatId: string | null) =>
+    invoke<LibraryAnswer>("ask_library", { run, question, recipeCommand, history, previous, chatId }),
+  /** The last one used first. */
+  chats: () => invoke<SavedChat[]>("list_library_chats"),
+  get: (chatId: string) => invoke<Exchange[]>("get_library_chat", { chatId }),
+  remove: (chatId: string) => invoke<void>("delete_library_chat", { chatId }),
   onEvent: (handler: (e: LibraryEvent) => void) => listen<LibraryEvent>("library-chat", (e) => handler(e.payload)),
 };
 

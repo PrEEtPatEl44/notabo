@@ -2986,7 +2986,9 @@ name = "notabo-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "regex-lite",
  "serde",
+ "serde_json",
  "uuid",
 ]
 

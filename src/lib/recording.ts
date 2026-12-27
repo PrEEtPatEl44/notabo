@@ -17,6 +17,8 @@ export type LiveEvent =
       text: string;
       is_final: boolean;
     }
+  /** What's left of a "Me" line once the call's echo is taken out; empty: remove it. */
+  | { type: "trimmed"; meeting_id: string; start_ms: number; text: string }
   | { type: "level"; channel: Channel; level: number }
   | { type: "state"; meeting_id: string; state: RecordingState }
   | { type: "warning"; message: string | null }
@@ -38,4 +40,15 @@ export const recording = {
 
 export function onLive(handler: (e: LiveEvent) => void): Promise<UnlistenFn> {
   return listen<LiveEvent>("recording", (e) => handler(e.payload));
+}
+
+/** Lines with one of the user's own cut down to what they said. */
+export function trimLine<L extends { channel: Channel; start_ms: number; text: string }>(
+  lines: L[],
+  e: { start_ms: number; text: string },
+): L[] {
+  return lines.flatMap((l) => {
+    if (l.channel !== "mic" || l.start_ms !== e.start_ms) return [l];
+    return e.text ? [{ ...l, text: e.text }] : [];
+  });
 }

@@ -1,8 +1,28 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 /** Asks before a note goes to the trash. */
-export function ConfirmTrash({ title, live, onConfirm, onCancel }: { title: string; live?: boolean; onConfirm: () => void; onCancel: () => void }) {
+export function ConfirmTrash({ title, live, ...on }: { title: string; live?: boolean; onConfirm: () => void; onCancel: () => void }) {
+  return (
+    <Confirm title={`Move “${title || "Untitled"}” to trash?`} action="Move to trash" {...on}>
+      {live ? "Recording stops. " : ""}You can restore it in Settings.
+    </Confirm>
+  );
+}
+
+export function Confirm({
+  title,
+  action,
+  children,
+  onConfirm,
+  onCancel,
+}: {
+  title: string;
+  action: string;
+  children: ReactNode;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
@@ -25,14 +45,14 @@ export function ConfirmTrash({ title, live, onConfirm, onCancel }: { title: stri
       }}
     >
       <div className="confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text">
-        <h2 id="confirm-title">Move “{title || "Untitled"}” to trash?</h2>
-        <p id="confirm-text">{live ? "Recording stops. " : ""}You can restore it in Settings.</p>
+        <h2 id="confirm-title">{title}</h2>
+        <p id="confirm-text">{children}</p>
         <div className="confirm__buttons">
           <button className="btn" onClick={onCancel}>
             Cancel
           </button>
           <button ref={ref} className="btn btn--primary" onClick={onConfirm}>
-            Move to trash
+            {action}
           </button>
         </div>
       </div>

@@ -31,7 +31,7 @@ use tokio::task::JoinHandle;
 const HEARING_DBFS: f32 = -55.0;
 /// "Not hearing audio" after this long without sound on both channels.
 pub const SILENCE_WARNING: Duration = Duration::from_secs(30);
-/// How many recent final system segments are kept for echo checks.
+/// How many recent final segments of each side are kept for echo checks.
 const ECHO_HISTORY: usize = 40;
 /// How long stopping waits for the provider's last final results.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -56,6 +56,13 @@ pub enum LiveEvent {
     Level {
         channel: Channel,
         level: f32,
+    },
+    /// Part of a "Me" line already sent turned out to be an echo of the call:
+    /// `text` is what's left of it. Empty removes the line.
+    Trimmed {
+        meeting_id: MeetingId,
+        start_ms: u64,
+        text: String,
     },
     State {
         meeting_id: MeetingId,
@@ -85,6 +92,8 @@ pub type Saver = Arc<dyn Fn(Save) + Send + Sync>;
 #[derive(Clone, Copy)]
 pub enum Save<'a> {
     Line(&'a TranscriptSegment),
+    /// A saved "Me" line, and what's left of it without the echo.
+    Trim(&'a TranscriptSegment, &'a str),
     /// Whose voice a speaker label is, or that it isn't clear after all.
     Voice(&'a str, Option<&'a str>),
 }
@@ -152,7 +161,7 @@ impl Session {
         let started = Instant::now();
         // Milliseconds since `started` when each side last heard sound.
         let heard = Arc::new(AtomicU64::new(0));
-        let system_recent: Arc<Mutex<VecDeque<TranscriptSegment>>> = Arc::default();
+        let recent = Arc::<Mutex<Recent>>::default();
 
         let mut pumps = Vec::new();
         let mut readers = Vec::new();
@@ -180,7 +189,7 @@ impl Session {
                 meeting_id,
                 offset_ms,
                 events,
-                system_recent.clone(),
+                recent.clone(),
                 save.clone(),
                 sink.clone(),
                 talking.clone(),
@@ -339,7 +348,7 @@ async fn read(
     meeting_id: MeetingId,
     offset_ms: u64,
     mut events: notabo_stt::EventReceiver,
-    system_recent: Arc<Mutex<VecDeque<TranscriptSegment>>>,
+    recent: Arc<Mutex<Recent>>,
     save: Saver,
     sink: Sink,
     talking: Option<Arc<Talking>>,
@@ -380,22 +389,14 @@ async fn read(
             text: e.text,
             is_final: e.is_final,
         };
+        // Held until the line is saved, so the other side can't look at it
+        // in between.
+        let mut recent = recent.lock().unwrap();
+        match seg.channel {
+            Channel::System => recent.theirs(&seg, &save, &sink),
+            Channel::Mic => recent.mine(&mut seg),
+        }
         if seg.is_final {
-            match seg.channel {
-                Channel::System => {
-                    let mut recent = system_recent.lock().unwrap();
-                    recent.push_back(seg.clone());
-                    while recent.len() > ECHO_HISTORY {
-                        recent.pop_front();
-                    }
-                }
-                Channel::Mic => {
-                    let recent: Vec<_> = system_recent.lock().unwrap().iter().cloned().collect();
-                    if echo::is_echo(&seg, &recent) {
-                        seg.text.clear();
-                    }
-                }
-            }
             if !seg.text.trim().is_empty() {
                 save(Save::Line(&seg));
             }
@@ -419,6 +420,68 @@ async fn read(
             text: seg.text,
             is_final: seg.is_final,
         });
+    }
+}
+
+/// The latest lines, to find echoes: on speakers the mic hears the call too.
+#[derive(Default)]
+struct Recent {
+    system: VecDeque<TranscriptSegment>,
+    /// What they're saying now, not final yet.
+    saying: Option<TranscriptSegment>,
+    /// The mic's lines as heard, and what was kept of each.
+    mic: VecDeque<(TranscriptSegment, String)>,
+    /// The mic hears the call.
+    speakers: bool,
+}
+
+impl Recent {
+    /// Takes what the call just said out of a mic line.
+    fn mine(&mut self, seg: &mut TranscriptSegment) {
+        let heard = seg.clone();
+        let mut system: Vec<_> = self.system.iter().cloned().collect();
+        // Final lines wait for their final words; see `theirs`.
+        system.extend(self.saying.clone().filter(|_| !seg.is_final));
+        seg.text = echo::own_words(seg, &system, self.speakers);
+        if seg.is_final {
+            push(&mut self.mic, (heard, seg.text.clone()));
+        }
+    }
+
+    /// Something the call said. The mic's line with its echo can come first, so
+    /// those are looked at again.
+    fn theirs(&mut self, seg: &TranscriptSegment, save: &Saver, sink: &Sink) {
+        if !seg.is_final {
+            self.saying = Some(seg.clone());
+            return;
+        }
+        self.saying = None;
+        push(&mut self.system, seg.clone());
+        let system = self.system.make_contiguous();
+        self.speakers |= echo::on_speakers(self.mic.iter().map(|(heard, _)| heard), system);
+        for (heard, kept) in &mut self.mic {
+            let text = echo::own_words(heard, system, self.speakers);
+            if text.len() >= kept.len() {
+                continue;
+            }
+            let shown = TranscriptSegment {
+                text: std::mem::replace(kept, text.clone()),
+                ..heard.clone()
+            };
+            save(Save::Trim(&shown, &text));
+            sink(LiveEvent::Trimmed {
+                meeting_id: shown.meeting_id,
+                start_ms: shown.start_ms,
+                text,
+            });
+        }
+    }
+}
+
+fn push<T>(list: &mut VecDeque<T>, item: T) {
+    list.push_back(item);
+    if list.len() > ECHO_HISTORY {
+        list.pop_front();
     }
 }
 
@@ -551,6 +614,18 @@ mod tests {
             Arc::new(provider),
             Arc::new(move |s| match s {
                 Save::Line(s) => sv.lock().unwrap().push(s.clone()),
+                Save::Trim(line, text) => {
+                    let mut saved = sv.lock().unwrap();
+                    let at = saved
+                        .iter()
+                        .position(|s| {
+                            (s.start_ms, &s.text) == (line.start_ms, &line.text)
+                                && s.channel == Channel::Mic
+                        })
+                        .expect("saved before");
+                    saved[at].text = text.into();
+                    saved.retain(|s| !s.text.is_empty());
+                }
                 Save::Voice(v, n) => vc.lock().unwrap().push((v.into(), n.map(String::from))),
             }),
             Arc::new(move |e| ev.lock().unwrap().push(e)),
@@ -660,6 +735,42 @@ mod tests {
         let saved = h.saved.lock().unwrap().clone();
         assert_eq!(saved.len(), 1, "{saved:?}");
         assert_eq!(saved[0].channel, Channel::System);
+    }
+
+    #[tokio::test]
+    async fn an_echo_that_comes_before_its_source_is_taken_back() {
+        for (mic_text, left) in [
+            ("we should ship the new pricing next week", ""),
+            (
+                "we should ship the new pricing next week hang on is it ready",
+                "Hang on is it ready",
+            ),
+        ] {
+            let h = harness(FakeProvider {
+                mic_text,
+                system_text: "we should ship the new pricing next week",
+            })
+            .await;
+            // Twice, so it's clear that the mic hears the call.
+            h.mic.send(loud()).await.unwrap();
+            h.mic.send(loud()).await.unwrap();
+            settle().await;
+            assert_eq!(
+                h.saved.lock().unwrap()[0].text,
+                mic_text,
+                "nothing to compare with"
+            );
+            h.system.send(loud()).await.unwrap();
+            settle().await;
+            h.session.stop().await;
+            let saved = h.saved.lock().unwrap().clone();
+            let mine: Vec<_> = saved.iter().filter(|s| s.channel == Channel::Mic).collect();
+            assert_eq!(mine.len(), if left.is_empty() { 0 } else { 2 });
+            assert!(mine.iter().all(|s| s.text == left), "{mine:?}");
+            assert!(h.events.lock().unwrap().iter().any(
+                |e| matches!(e, LiveEvent::Trimmed { start_ms: 0, text, .. } if text == left)
+            ));
+        }
     }
 
     #[tokio::test]

@@ -9,8 +9,9 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
-# GitHub is often short of Macs and fails a job it can't find one for, so only
-# the `app` job uses one.
+# GitHub is often short of Macs and cancels a job it can't find one for within
+# 15 minutes. That's mostly its Apple silicon ones (`macos-latest`), so the only
+# job that needs a Mac, `app`, runs on Intel.
 jobs:
   rust:
     name: Rust crates
@@ -30,7 +31,7 @@ jobs:
 
   app:
     name: Frontend + Tauri check
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

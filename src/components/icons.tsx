@@ -36,7 +36,7 @@ export const RecipeIcon = () => (
   <svg {...base}><path d="M4 2.5h6.5L13 5v8.5H4Z" /><path d="M6.5 7.5h4M6.5 10h4" /></svg>
 );
 export const SettingsIcon = () => (
-  <svg {...base}><circle cx="8" cy="8" r="2" /><path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7 3.6 3.6" /></svg>
+  <svg {...base} strokeWidth={1.3}><path d="M6.6 3.5L6.8 1.8L9.2 1.8L9.4 3.5L10.2 3.8L11.5 2.8L13.2 4.5L12.2 5.8L12.5 6.6L14.2 6.8L14.2 9.2L12.5 9.4L12.2 10.2L13.2 11.5L11.5 13.2L10.2 12.2L9.4 12.5L9.2 14.2L6.8 14.2L6.6 12.5L5.8 12.2L4.5 13.2L2.8 11.5L3.8 10.2L3.5 9.4L1.8 9.2L1.8 6.8L3.5 6.6L3.8 5.8L2.8 4.5L4.5 2.8L5.8 3.8Z" /><circle cx="8" cy="8" r="2" /></svg>
 );
 export const SearchIcon = () => (
   <svg {...base} width={14} height={14}><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg>
@@ -88,4 +88,19 @@ export const DownIcon = () => (
 );
 export const CrumbIcon = () => (
   <svg {...base} className="crumb__sep"><path d="m6.5 5 3 3-3 3" /></svg>
+);
+export const CallIcon = () => (
+  <svg {...base}><rect x="1.8" y="4" width="8.4" height="8" rx="1.8" /><path d="m10.2 7.2 4-2.2v6l-4-2.2" /></svg>
+);
+export const PlaceIcon = () => (
+  <svg {...base}><path d="M8 14s4.5-4.2 4.5-7.5a4.5 4.5 0 0 0-9 0C3.5 9.800 8 14 8 14Z" /><circle cx="8" cy="6.5" r="1.5" /></svg>
+);
+export const RepeatIcon = () => (
+  <svg {...base}><path d="M3 7.500V6a2 2 0 0 1 2-2h7.500M10.500 2l2 2-2 2M13 8.500V10a2 2 0 0 1-2 2H3.500M5.500 14l-2-2 2-2" /></svg>
+);
+export const LinkIcon = () => (
+  <svg {...base}><path d="M6.500 9.500 9.500 6.500M7.500 4.500l1-1a2.800 2.800 0 0 1 4 4l-1 1M8.500 11.500l-1 1a2.800 2.800 0 0 1-4-4l1-1" /></svg>
+);
+export const PhoneIcon = () => (
+  <svg {...base}><path d="M5.600 2.500H3.500a1 1 0 0 0-1 1.100 10.500 10.500 0 0 0 9.900 9.900 1 1 0 0 0 1.100-1v-2.100l-2.900-1.100-1.300 1.300a8 8 0 0 1-3.900-3.900l1.300-1.300Z" /></svg>
 );

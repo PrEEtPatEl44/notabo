@@ -123,6 +123,8 @@ pub fn wants_prompt(settings: &Settings, s: Source) -> bool {
         }
 }
 
+pub const MEET: &str = "Google Meet";
+
 /// What to call a call, or `None` if it isn't one (a browser using the mic
 /// with no Meet call open). A browser that can't be checked (Firefox, or
 /// Automation permission refused) is offered with a generic label.
@@ -131,7 +133,7 @@ pub fn label(s: Source, meet_open: impl FnOnce(Browser) -> Option<bool>) -> Opti
     match s {
         Source::Zoom => Some("Zoom".into()),
         Source::Browser(b) => match meet_open(b) {
-            Some(true) => Some("Google Meet".into()),
+            Some(true) => Some(MEET.into()),
             Some(false) => None,
             None => Some(format!("a call in {}", short(b))),
         },

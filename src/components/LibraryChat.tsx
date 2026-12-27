@@ -60,7 +60,19 @@ function Text({ content, lookup, onOpenPlace }: { content: string; lookup: (n: n
 }
 
 /** The box to ask in, with a few questions to start from and the recipes. */
-export function AskAll({ chat, onOpen, autoFocus }: { chat: LibraryChat; /** The box is in use, so the conversation belongs on screen. */ onOpen?: () => void; autoFocus?: boolean }) {
+export function AskAll({
+  chat,
+  onOpen,
+  autoFocus,
+  noRecipes,
+}: {
+  chat: LibraryChat;
+  /** The box is in use, so the conversation belongs on screen. */
+  onOpen?: () => void;
+  autoFocus?: boolean;
+  /** The page lists the recipes itself. */
+  noRecipes?: boolean;
+}) {
   const [question, setQuestion] = useState("");
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [active, setActive] = useState(0);
@@ -120,7 +132,7 @@ export function AskAll({ chat, onOpen, autoFocus }: { chat: LibraryChat; /** The
           ))}
         </ul>
       )}
-      {chat.turns.length === 0 && (
+      {chat.id === null && chat.turns.length === 0 && (
         // Clicking one must not take focus from the box: Home hides these without it.
         <div className="starters" onMouseDown={(e) => e.preventDefault()}>
           {starters.map(([name, q]) => (
@@ -129,7 +141,7 @@ export function AskAll({ chat, onOpen, autoFocus }: { chat: LibraryChat; /** The
             </button>
           ))}
           <span className="spacer" />
-          {recipes.length > 0 && (
+          {!noRecipes && recipes.length > 0 && (
             <button
               className="btn"
               onClick={() => {

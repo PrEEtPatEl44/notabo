@@ -13,6 +13,8 @@ pub struct Meeting<'a> {
     /// When it was, as the user would read it.
     pub when: String,
     pub people: Vec<String>,
+    /// What the calendar says about it (`Event::brief`).
+    pub calendar: Option<&'a str>,
     pub raw_notes: &'a str,
     pub enhanced: Option<&'a [NoteBlock]>,
     pub transcript: &'a [TranscriptSegment],
@@ -97,6 +99,11 @@ fn add_meeting(m: &Meeting, words: &[String], out: &mut String, places: &mut Vec
     out.push_str(&format!("\n# {} ({})\n", m.title, m.when));
     if !m.people.is_empty() {
         out.push_str(&format!("With: {}\n", m.people.join(", ")));
+    }
+    if let Some(calendar) = m.calendar {
+        out.push_str(&format!(
+            "Calendar, written before the meeting:\n{calendar}"
+        ));
     }
 
     let written = m.enhanced.filter(|b| !b.is_empty());
@@ -271,6 +278,7 @@ mod tests {
                 title: "Acme",
                 when: "Mon, Dec 21".into(),
                 people: vec!["Luis".into()],
+                calendar: None,
                 raw_notes: "",
                 enhanced: Some(&notes),
                 transcript: &long,
@@ -280,6 +288,7 @@ mod tests {
                 title: "No notes",
                 when: "Today".into(),
                 people: vec![],
+                calendar: None,
                 raw_notes: "",
                 enhanced: None,
                 transcript: &short,
@@ -312,6 +321,7 @@ mod tests {
             title: "Sync",
             when: "Today".into(),
             people: vec![],
+            calendar: None,
             raw_notes: "",
             enhanced: Some(&notes),
             transcript: &transcript,

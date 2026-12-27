@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { store, type Channel, type NoteBlock, type SourceRef, type TranscriptSegment } from "../lib/store";
-import { onLive, recording, type RecordingState } from "../lib/recording";
+import { onLive, recording, trimLine, type RecordingState } from "../lib/recording";
 import { notes as notesApi, onEnhance, stripTags } from "../lib/notes";
 import { MeetingChat } from "../components/MeetingChat";
 import { ConsentNotice } from "../components/ConsentNotice";
 import { Bars } from "../components/Bars";
 import { NoteAudio } from "../components/NoteAudio";
+import { Agenda, EventDetails, People, Planned, useDetails } from "../components/MeetingDetails";
 import { ConfirmTrash } from "../components/ConfirmTrash";
 import { Panel } from "../components/Panel";
 import { stamp, Transcript, type Line, type Span } from "../components/Transcript";
@@ -22,7 +23,7 @@ import {
 } from "../components/icons";
 import { pieces, plain, type ChatMessage } from "../lib/chat";
 import { onNoteLinked } from "../lib/calendar";
-import { initial, useSpeakers, voice, who, type Speaker } from "../lib/speakers";
+import { useSpeakers, who, type Speaker } from "../lib/speakers";
 import { clockTime, dayLabel } from "../lib/meetings";
 import { useMenu } from "../lib/useMenu";
 import { GENERAL, templates as templatesApi, type Template } from "../lib/templates";
@@ -34,14 +35,18 @@ export function NotePage({
   startNow = false,
   at = null,
   onHome,
+  onOpenNote,
 }: {
   meetingId: string;
   startNow?: boolean;
   /** Opens on this moment of the transcript. */
   at?: [number, number] | null;
   onHome: () => void;
+  onOpenNote: (id: string) => void;
 }) {
+  const details = useDetails(meetingId);
   const [title, setTitle] = useState("");
+  const typedTitle = useRef(false);
   const [notes, setNotes] = useState<string | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const speakers = useSpeakers(meetingId, lines);
@@ -123,7 +128,9 @@ export function NotePage({
       if (id !== meetingId) return;
       void store.getMeeting(id).then((r) => {
         if (!r) return;
-        setTitle(r.meeting.title);
+        // Not under someone typing a name.
+        if (!typedTitle.current) setTitle(r.meeting.title);
+        setStartedAt(r.meeting.started_at);
         setTemplateId(r.meeting.template_id ?? GENERAL);
       });
     });
@@ -145,6 +152,10 @@ export function NotePage({
           } else {
             setInterim((i) => ({ ...i, [e.channel]: e.text }));
           }
+          break;
+        case "trimmed":
+          if (e.meeting_id !== meetingId) return;
+          setLines((l) => trimLine(l, e));
           break;
         case "level":
           setLevels((l) => ({ ...l, [e.channel]: e.level }));
@@ -355,19 +366,6 @@ export function NotePage({
       title={<span className="head__title">{title || "New note"}</span>}
       actions={
         <>
-          {state === "recording" ? (
-            <span className="livepill" role="group" aria-label="Transcribing">
-              <Bars levels={levels} paused={false} />
-              Recording
-              <button className="livepill__stop" onClick={() => run(recording.stop)} aria-label="Stop" title="Stop">
-                <StopIcon />
-              </button>
-            </span>
-          ) : (
-            <button className="btn" onClick={() => (state === "paused" ? run(() => recording.pause(false)) : start())}>
-              {live || lines.length ? "Resume" : "Start"}
-            </button>
-          )}
           <MoreMenu onDiscard={() => setConfirmTrash(true)} />
           {confirmTrash && (
             <ConfirmTrash
@@ -389,6 +387,19 @@ export function NotePage({
           {tab("transcript", "Transcript")}
           <span className="spacer" />
           {view === "transcript" && lines.length > 0 && <CopyButton lines={lines} speakers={speakers} />}
+          {state === "recording" ? (
+            <span className="livepill" role="group" aria-label="Transcribing">
+              <Bars levels={levels} paused={false} />
+              Recording
+              <button className="livepill__stop" onClick={() => run(recording.stop)} aria-label="Stop" title="Stop">
+                <StopIcon />
+              </button>
+            </span>
+          ) : (
+            <button className="btn" onClick={() => (state === "paused" ? run(() => recording.pause(false)) : start())}>
+              {live || lines.length ? "Resume" : "Start"}
+            </button>
+          )}
         </>
       }
       footer={
@@ -410,9 +421,16 @@ export function NotePage({
             value={title}
             placeholder="New note"
             aria-label="Note title"
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => {
+              typedTitle.current = true;
+              setTitle(e.target.value);
+            }}
             onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-            onBlur={() => title.trim() && store.renameMeeting(meetingId, title.trim())}
+            onBlur={() => {
+              // Only a name that was typed is mine; it's never replaced.
+              if (typedTitle.current && title.trim()) void store.renameMeeting(meetingId, title.trim());
+              typedTitle.current = false;
+            }}
           />
 
           <ConsentNotice meetingId={meetingId} />
@@ -490,25 +508,21 @@ export function NotePage({
               {length(lines)}
             </span>
           )}
+          {details?.event && (
+            <Planned
+              event={details.event}
+              end={startedAt && !live && lines.length ? Date.parse(startedAt) + Math.max(...lines.map((l) => l.end_ms)) : null}
+            />
+          )}
           <TemplateMenu
             templates={templateList}
             templateId={templateId}
             onTemplate={chooseTemplate}
             onRegenerate={hasEnhanced && canGenerate ? () => (edited ? askToRegenerate() : void generate()) : undefined}
           />
-          {lines.length > 0 && (
-            <>
-              <h2 className="props__label">People</h2>
-              {people(lines, speakers).map((name) => (
-                <span className="prop" key={name}>
-                  <span className="avatar" data-voice={voice(name, speakers)} aria-hidden>
-                    {initial(name)}
-                  </span>
-                  {name}
-                </span>
-              ))}
-            </>
-          )}
+          {details && <EventDetails id={meetingId} details={details} onOpenNote={onOpenNote} />}
+          <People heard={people(lines, speakers)} speakers={speakers} event={details?.event ?? null} />
+          <Agenda event={details?.event ?? null} />
         </aside>
       </div>
     </Panel>

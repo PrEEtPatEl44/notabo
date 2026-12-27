@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub mod echo;
+pub mod event;
 pub mod recipes;
 pub mod templates;
 
@@ -40,6 +41,7 @@ pub enum MeetingPlatform {
     GoogleMeet,
     Teams,
     Slack,
+    Phone,
     InPerson,
     Other,
 }

@@ -56,6 +56,7 @@ async fn main() {
     }];
     let meetings = [
         Meeting {
+            calendar: None,
             id: MeetingId::from_u128(1),
             title: "Q3 launch sync",
             when: "Monday, August 3, 2026, 10:00 AM".into(),
@@ -65,6 +66,7 @@ async fn main() {
             transcript: &[],
         },
         Meeting {
+            calendar: None,
             id: MeetingId::from_u128(2),
             title: "Support handover",
             when: "Tuesday, August 4, 2026, 2:00 PM".into(),

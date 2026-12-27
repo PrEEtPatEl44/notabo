@@ -10,3 +10,7 @@ publish.workspace = true
 serde.workspace = true
 chrono.workspace = true
 uuid.workspace = true
+regex-lite = "0.1"
+
+[dev-dependencies]
+serde_json.workspace = true

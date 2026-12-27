@@ -57,6 +57,7 @@ async fn main() {
         "When does the onboarding redesign ship, and what do I owe?",
     ] {
         let (messages, spans) = chat::prompt(&chat::Input {
+            calendar: None,
             title: "Q3 launch sync",
             raw_notes: "onboarding redesign status",
             enhanced: None,
